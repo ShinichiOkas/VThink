@@ -74,26 +74,22 @@ var VT = window.VT || (window.VT = {});
     return true;
   };
 
-  app.createNodeAt = function (wx, wy, parentId) {
-    var mm = VT.Text.measure(VT.DEFAULT_TEXT);
-    var cid = VT.newId('c'), nid = VT.newId('n');
-    app.model.apply({
-      type: 'addNode',
-      content: { id: cid, text: VT.DEFAULT_TEXT }, // every new box starts as no name
-      // inside a group's outline = a new box of that group
-      node: { id: nid, type: 'text', parentId: parentId || (app.groupAt ? app.groupAt({ x: wx, y: wy }) : 'root'), contentId: cid, x: wx - mm.w / 2, y: wy - mm.h / 2, w: mm.w, h: mm.h }
-    });
-    return nid;
+  // A new node of `kind` (kinds.js; default the base box) centered at (wx, wy). Every new one starts as
+  // "no name" (its kind's default content); inside a group's outline = a new node of that group.
+  app.createNodeAt = function (wx, wy, parentId, kind) {
+    var made = VT.Kinds.newNode(kind || VT.Kinds.BASE, wx, wy, parentId || (app.groupAt ? app.groupAt({ x: wx, y: wy }) : 'root'));
+    app.model.apply({ type: 'addNode', content: made.content, node: made.node });
+    return made.node.id;
   };
 
   // toAnchor: 'n'|'e'|'s'|'w' when the line was dropped on one of the target's handles
-  app.connect = function (fromId, toId, toAnchor) {
+  // edgeKind: an edge kind other than the base 'line' (kinds.js VT.EdgeKinds); the base is stored as no `type`
+  app.connect = function (fromId, toId, toAnchor, edgeKind) {
     if (fromId === toId) return null;
     var id = VT.newId('e');
-    app.model.apply({
-      type: 'addEdge',
-      edge: { id: id, from: { nodeId: fromId, anchor: 'auto' }, to: { nodeId: toId, anchor: toAnchor || 'auto' }, label: '', dir: 'forward' }
-    });
+    var edge = { id: id, from: { nodeId: fromId, anchor: 'auto' }, to: { nodeId: toId, anchor: toAnchor || 'auto' }, label: '', dir: 'forward' };
+    if (edgeKind && edgeKind !== VT.EdgeKinds.BASE) edge.type = edgeKind;
+    app.model.apply({ type: 'addEdge', edge: edge });
     return id;
   };
 

@@ -57,6 +57,8 @@ VT.Interaction.prototype.hit = function (target) {
   if (am) return { kind: 'avatar-mark', nodeId: am.getAttribute('data-node-id') };
   var gg = t.closest('.group-grab'); // a group's outline or title strip
   if (gg) return { kind: 'group', nodeId: gg.getAttribute('data-node-id') };
+  var rg = t.closest('.resize-grip'); // a resizable kind's grip (kinds.js `resizable`)
+  if (rg) return { kind: 'resize', nodeId: rg.getAttribute('data-node-id') };
   var h = t.closest('.handle');
   if (h) return { kind: 'handle', nodeId: h.getAttribute('data-node-id'), anchor: h.getAttribute('data-anchor') };
   var tb = t.closest('[data-tb]'); // tables (stage 5, tableview.js)
@@ -129,6 +131,16 @@ VT.Interaction.prototype.onDown = function (e) {
   }
   if (h.kind === 'tpart') { // a cell, row header or column header: a click selects it (Shift: add / remove)
     if (shiftOf(e)) app.sel.toggle('node', h.nodeId); else app.sel.only('node', h.nodeId);
+    app.requestRender();
+    return;
+  }
+  if (h.kind === 'resize') { // drag the grip of a doc / class node: its size follows the pointer
+    var rn = app.model.node(h.nodeId);
+    if (!rn || app.deniedByLock(h.nodeId)) { try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ } return; }
+    app.presence.acquire(h.nodeId, 'move');
+    app.sel.only('node', h.nodeId);
+    this.mode = 'resize';
+    this.drag = { nodeId: h.nodeId, startWorld: wp, w0: rn.w, h0: rn.h, moved: false };
     app.requestRender();
     return;
   }
@@ -238,6 +250,14 @@ VT.Interaction.prototype.onMove = function (e) {
     app.model.apply({ type: 'batch', ops: ops }); // one transaction: others see the group move as one
     var tg = app.dropTarget(d.mv, d.nodeId); // the group a drop here puts it in: highlighted
     app.ui.dropGroupId = tg !== 'root' ? tg : null;
+  } else if (this.mode === 'resize') {
+    var rz = app.model.node(d.nodeId);
+    if (!rz) return;
+    var min = VT.Kinds.minSizeOf(rz, app.model.doc.contents[rz.contentId]);
+    var nw = Math.round(Math.max(min.w, d.w0 + (wp.x - d.startWorld.x))), nh = Math.round(Math.max(min.h, d.h0 + (wp.y - d.startWorld.y)));
+    if (!d.moved && nw === rz.w && nh === rz.h) return;
+    d.moved = true;
+    app.model.apply({ type: 'updateNode', id: d.nodeId, patch: { w: nw, h: nh } });
   } else if (this.mode === 'tres') {
     var T = VT.Table, v = d.axis === 'col' ? wp.x - d.startWorld.x : wp.y - d.startWorld.y;
     if (!d.moved && Math.abs(v) < 1) return;
@@ -296,6 +316,8 @@ VT.Interaction.prototype.onUp = function (e) {
       // dropped outside its group = leaves it; onto another group = joins it
       app.endMove(d.mv);
     }
+  } else if (mode === 'resize') {
+    app.presence.release();
   } else if (mode === 'marquee') {
     app.ui.marquee = null;
   } else if (mode === 'link') {
@@ -351,6 +373,7 @@ VT.Interaction.prototype.cancel = function () {
   this.app.ui.marquee = null;
   this.app.ui.dropAnchor = null;
   if (mode === 'move' && d) { this.app.presence.release(); this.app.abortMove(); }
+  if (mode === 'resize') this.app.presence.release();
   this.app.requestRender();
 };
 
@@ -421,7 +444,9 @@ VT.Interaction.prototype.onDblClick = function (e) {
   // pointer capture retargets click/dblclick to the svg, so hit-test by position
   var h = this.hit(document.elementFromPoint(e.clientX, e.clientY));
   if (h.kind === 'node' || h.kind === 'band' || h.kind === 'handle' || h.kind === 'group') {
-    app.editor.begin(h.nodeId, false); // refuses (with a toast) if someone else holds the box; a group: its title
+    // refuses (with a toast) if someone else holds the box; a group: its title; a class node: the compartment under the pointer
+    var dn = app.model.node(h.nodeId), dwp = this.toWorld(this.screenPt(e));
+    app.editor.begin(h.nodeId, false, dn && !VT.Kinds.get(dn).composite ? VT.Kinds.get(dn).fieldAt(dn, app.model.doc.contents[dn.contentId] || {}, { x: dwp.x - dn.x, y: dwp.y - dn.y }) : undefined);
   } else if (h.kind === 'tpart') {
     if (h.part === 'cell') app.editor.begin(h.nodeId, false); // a cell's text; refuses if someone else is editing it
   } else if (h.kind === 'edge') {

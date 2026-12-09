@@ -108,10 +108,11 @@ VT.View.prototype.renderNodes = function (model, ui, cam) {
   var nodes = model.doc.nodes, seen = {};
   // avatars: how many nodes share each content (spec 3.3)
   var share = {};
-  for (var sid in nodes) if (nodes[sid].type !== 'group' && nodes[sid].type !== 'table') share[nodes[sid].contentId] = (share[nodes[sid].contentId] || 0) + 1;
+  var Kd = VT.Kinds;
+  for (var sid in nodes) if (Kd.can(nodes[sid], 'avatar')) share[nodes[sid].contentId] = (share[nodes[sid].contentId] || 0) + 1;
   for (var id in nodes) {
-    var n = nodes[id];
-    if (n.type === 'group' || n.type === 'table') continue; // drawn by renderGroups / renderTables
+    var n = nodes[id], kind = Kd.get(n);
+    if (kind.composite) continue; // group / table: drawn by renderGroups / renderTables
     seen[id] = true;
     var g = this.nodeEls[id];
     if (!g) {
@@ -130,7 +131,8 @@ VT.View.prototype.renderNodes = function (model, ui, cam) {
       g._text = null;
       this.nodeEls[id] = g;
     }
-    var cls = 'node';
+    var cls = 'node k-' + kind.name; // the kind's name is a CSS class (shadow, fonts ...) and data-kind (tests)
+    g.setAttribute('data-kind', kind.name);
     var lk = ui.locks && ui.locks[id];
     if (lk && lk.clientID === ui.me) lk = null;
     if (lk) cls += ' locked';
@@ -146,14 +148,18 @@ VT.View.prototype.renderNodes = function (model, ui, cam) {
     var box = g.childNodes[0], label = g.childNodes[1], band = g.childNodes[2];
     box.setAttribute('width', n.w); box.setAttribute('height', n.h);
     band.setAttribute('width', n.w); band.setAttribute('height', n.h);
+    var look = Kd.lookOf(n); // the node's own style attributes over its kind's defaults
+    box.setAttribute('rx', look.rx); box.setAttribute('ry', look.rx);
+    band.setAttribute('rx', look.rx); band.setAttribute('ry', look.rx);
+    label.style.display = kind.ownLabel ? 'none' : ''; // doc / class draw their own text (kind.render)
     var text = model.textOf(id), st = VT.Text.styleOf(model.doc.contents[n.contentId]), sig = VT.Text.styleSig(st);
-    if (g._text !== text || g._w !== n.w || g._h !== n.h || g._sig !== sig) {
+    if (!kind.ownLabel && (g._text !== text || g._w !== n.w || g._h !== n.h || g._sig !== sig)) {
       VT.Text.applyTo(label, st);
       label.style.fill = st.color;
       this.layoutLabel(label, text, n, st);
       g._text = text; g._w = n.w; g._h = n.h; g._sig = sig;
     }
-    VT.View.applyBoxStyle(g, n);
+    VT.View.applyBoxStyle(g, look);
     var cnt = share[n.contentId] || 1, mark = g._mark;
     if (cnt > 1) {
       cls += ' avatar';
@@ -176,8 +182,13 @@ VT.View.prototype.renderNodes = function (model, ui, cam) {
       h.setAttribute('class', onAnchor ? 'handle drop-anchor' : 'handle');
       if (onAnchor) h.setAttribute('r', r * 1.6);
     }
-    if (n.type === 'image' || n.type === 'file') VT.Attach.renderFace(this, g, n, model); // web/js/attachments.js
+    if (kind.render) kind.render(this, g, n, model, ui, cam); // the kind's face: picture, folded corner, Markdown, class compartments
     if (g.lastChild !== mark) g.appendChild(mark); // the avatar mark stays on top of the picture
+    if (kind.resizable) { // grip at the bottom right (interaction.js: mode 'resize'), just below the avatar mark
+      if (!g._grip) g._grip = this.el('path', { 'class': 'resize-grip', d: 'M-14,0 L0,-14 L0,0 Z', 'data-node-id': id }, g);
+      g._grip.setAttribute('transform', 'translate(' + n.w + ',' + n.h + ') scale(' + (1 / cam.k) + ')');
+      if (g._grip.nextSibling !== mark) g.insertBefore(g._grip, mark);
+    }
   }
   for (var oid in this.nodeEls) {
     if (!seen[oid]) { this.layerNodes.removeChild(this.nodeEls[oid]); delete this.nodeEls[oid]; }
@@ -304,12 +315,15 @@ VT.View.prototype.renderEdges = function (model, ui) {
     var pa = VT.Geo.pointsAttr(p.pts);
     g._line.setAttribute('points', pa);
     g._hit.setAttribute('points', pa);
-    var w = VT.View.edgeWidth(e), dir = e.dir || 'forward', s = VT.View.arrowSize(w);
+    var w = VT.View.edgeWidth(e), dir = VT.EdgeKinds.attr(e, 'dir') || 'forward', s = VT.View.arrowSize(w);
     var hasTo = dir === 'forward' || dir === 'both', hasFrom = dir === 'backward' || dir === 'both';
     g._stroke.setAttribute('points', VT.Geo.pointsAttr(VT.Geo.trimPath(p.pts, hasFrom ? s * 0.8 : 0, hasTo ? s * 0.8 : 0)));
     this.renderEdgeStyle(g, e, w, !!ui.selection.edges[id]);
     this.renderArrow(g._arrow, p, dir, w);
     this.renderEdgeLabel(g, p, e.label || '');
+    var ek = VT.EdgeKinds.get(e);
+    g.setAttribute('data-kind', ek.name);
+    if (ek.render) ek.render(this, g, e, p, model); // an edge kind's own extra drawing (none for the base line)
   }
   for (var oid in this.edgeEls) {
     if (!seen[oid]) { this.layerEdges.removeChild(this.edgeEls[oid]); delete this.edgeEls[oid]; }
@@ -318,8 +332,9 @@ VT.View.prototype.renderEdges = function (model, ui) {
 
 VT.View.EDGE_WIDTHS = [1, 2, 4, 6];
 VT.View.EDGE_STYLES = ['solid', 'dashed', 'dotted'];
-VT.View.edgeWidth = function (e) { var w = Number(e && e.width); return VT.View.EDGE_WIDTHS.indexOf(w) >= 0 ? w : 2; };
-VT.View.edgeStyle = function (e) { return VT.View.EDGE_STYLES.indexOf(e && e.style) >= 0 ? e.style : 'solid'; };
+// (the edge's own attribute, else its kind's default: VT.EdgeKinds, kinds.js)
+VT.View.edgeWidth = function (e) { var w = Number(VT.EdgeKinds.attr(e, 'width')); return VT.View.EDGE_WIDTHS.indexOf(w) >= 0 ? w : 2; };
+VT.View.edgeStyle = function (e) { var s = VT.EdgeKinds.attr(e, 'style'); return VT.View.EDGE_STYLES.indexOf(s) >= 0 ? s : 'solid'; };
 // arrowhead length (world units): 11 at the standard width 2, grows with the line
 VT.View.arrowSize = function (w) { return 8 + w * 1.5; };
 
@@ -332,7 +347,8 @@ VT.View.prototype.renderEdgeStyle = function (g, e, w, selected) {
   g._hit.style.strokeWidth = Math.max(10, w + 8);
   g.setAttribute('data-style', st);
   g.setAttribute('data-width', w);
-  if (e.color) g.style.setProperty('--ec', e.color); else g.style.removeProperty('--ec');
+  var ecol = VT.EdgeKinds.attr(e, 'color');
+  if (ecol) g.style.setProperty('--ec', ecol); else g.style.removeProperty('--ec');
 };
 
 // dash pattern of a line style at width w (edges and box frames)

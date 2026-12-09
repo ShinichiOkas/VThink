@@ -10,6 +10,7 @@ VT.Editor = function (app, textarea) {
   this.ta = textarea;
   this.nodeId = null;
   this.edgeId = null; // set while editing an edge label instead of a box
+  this.field = 'text'; // which content key a node edit writes (kinds.js `fields`: a class has text / props / ops)
   this.isNew = false;
   var self = this;
   textarea.addEventListener('input', function () { self.onInput(); });
@@ -22,18 +23,21 @@ VT.Editor = function (app, textarea) {
 
 VT.Editor.prototype.isEditing = function () { return this.nodeId !== null || !!this.edgeId; };
 
-VT.Editor.prototype.begin = function (nodeId, isNew) {
+// field: which content key to edit (a class node has 'text' = name, 'props', 'ops'); default the main text
+VT.Editor.prototype.begin = function (nodeId, isNew, field) {
   if (this.isEditing()) this.commit();
   var n = this.app.model.node(nodeId); // a table's cell is a node too (derived part, table.js)
   if (!n) return;
   if (n.type === 'row' || n.type === 'col') return; // nothing to type into
-  if (n.type === 'image' || n.type === 'file') { VT.Attach.open(nodeId); return; } // no text to edit: open / download
+  var kind = VT.Kinds.get(n);
+  if (kind.activate) { kind.activate(this.app, nodeId, field); return; } // picture / file: open / download
   if (this.app.deniedByLock(nodeId)) return; // someone else is moving/editing it
   this.app.presence.acquire(nodeId, 'edit');
   this.nodeId = nodeId;
   this.isNew = !!isNew;
+  this.field = field && VT.Kinds.fieldsOf(n).indexOf(field) >= 0 && !kind.composite ? field : 'text';
   this.app.ui.editingId = nodeId;
-  this.ta.value = this.app.model.textOf(nodeId);
+  this.ta.value = this.field === 'text' ? this.app.model.textOf(nodeId) : VT.Kinds.getField(this.app.model, n, this.field);
   this.ta.style.display = 'block';
   this.position();
   this.app.requestRender();
@@ -42,7 +46,7 @@ VT.Editor.prototype.begin = function (nodeId, isNew) {
     if (self.nodeId !== nodeId) return; // already committed (a quick next click)
     ta.focus();
     // a new box (or one still called "no name"): the whole text is selected, so typing replaces it
-    if (isNew || ta.value === VT.DEFAULT_TEXT) ta.setSelectionRange(0, ta.value.length);
+    if (isNew || ta.value === VT.DEFAULT_TEXT || ta.value === VT.Kinds.defaultText(n)) ta.setSelectionRange(0, ta.value.length);
     else ta.setSelectionRange(ta.value.length, ta.value.length);
   }, 0);
 };
@@ -110,6 +114,7 @@ VT.Editor.prototype.position = function () {
   if (!n) return;
   var cam = this.app.camera, T = VT.Text;
   var s = this.ta.style;
+  s.overflow = '';
   if (n.type === 'cell') { // a table cell: the textarea covers the cell, text from the top left
     s.textAlign = 'left';
     s.left = (n.x * cam.k + cam.x) + 'px';
@@ -143,6 +148,23 @@ VT.Editor.prototype.position = function () {
     s.padding = '0 ' + (6 * cam.k) + 'px';
     s.textAlign = 'left';
     s.fontFamily = s.fontWeight = s.fontStyle = s.textDecoration = s.color = '';
+    return;
+  }
+  var kind = VT.Kinds.get(n), content = this.app.model.doc.contents[n.contentId] || {};
+  if (kind.editor) { // a kind with its own editing area (doc: the whole page, class: one compartment)
+    var kst = T.styleOf(content), r = kind.editor(n, this.field, content, kst);
+    T.applyTo(this.ta, kst, cam.k);
+    s.textAlign = r.align || '';
+    s.left = (r.x * cam.k + cam.x) + 'px';
+    s.top = (r.y * cam.k + cam.y) + 'px';
+    s.width = (r.w * cam.k) + 'px';
+    s.height = (r.h * cam.k) + 'px';
+    s.fontSize = (r.size * cam.k) + 'px';
+    s.lineHeight = (r.lineH * cam.k) + 'px';
+    s.fontWeight = r.bold ? '700' : s.fontWeight;
+    s.color = kst.color;
+    s.padding = (r.padY * cam.k) + 'px ' + (r.padX * cam.k) + 'px';
+    s.overflow = r.scroll ? 'auto' : 'hidden';
     return;
   }
   s.textAlign = '';
@@ -186,20 +208,23 @@ VT.Editor.prototype.onInput = function () {
     this.position();
     return;
   }
-  this.applyText(n, text);
+  this.applyText(n, text, this.field);
   this.position();
 };
 
-// Set the text of a box's content; every avatar shows it, so resize them all, each around its own center.
-VT.Editor.prototype.applyText = function (n, text) {
+// Set one content key (default the main text) of a node's content; every avatar shows it, so resize
+// them all (kinds.js sizeFor: a box re-measures around its own center, doc / class only grow to fit).
+VT.Editor.prototype.applyText = function (n, text, field) {
   var model = this.app.model;
-  var m = VT.Text.measure(text, VT.Text.styleOf(model.doc.contents[n.contentId]));
-  var ops = [{ type: 'setText', contentId: n.contentId, text: text }], all = model.doc.nodes;
+  field = field || 'text';
+  var merged = Object.assign({}, model.doc.contents[n.contentId]);
+  merged[field] = text;
+  var ops = [field === 'text' ? { type: 'setText', contentId: n.contentId, text: text } : { type: 'updateContent', id: n.contentId, patch: (function () { var p = {}; p[field] = text; return p; })() }], all = model.doc.nodes;
   for (var id in all) {
     var o = all[id];
-    if (o.contentId !== n.contentId || o.type === 'group') continue;
-    var cx = o.x + o.w / 2, cy = o.y + o.h / 2; // grow/shrink around the center so the box does not jump
-    ops.push({ type: 'updateNode', id: id, patch: { w: m.w, h: m.h, x: cx - m.w / 2, y: cy - m.h / 2 } });
+    if (o.contentId !== n.contentId || VT.Kinds.get(o).composite) continue;
+    var patch = VT.Kinds.sizeFor(o, merged);
+    if (patch) ops.push({ type: 'updateNode', id: id, patch: patch });
   }
   model.apply({ type: 'batch', ops: ops });
 };
@@ -212,7 +237,11 @@ VT.Editor.prototype.onKeyDown = function (e) {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.moveCell(1, 0, false); return; }
     if (e.key === 'Tab') { e.preventDefault(); this.moveCell(0, e.shiftKey ? -1 : 1, true); return; }
   }
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.commit(); }
+  var nk = this.nodeId && !this.edgeId ? VT.Kinds.get(this.app.model.node(this.nodeId)) : null;
+  if (e.key === 'Enter' && !e.shiftKey) {
+    // a plain Enter commits (box, memo, a class's name); in a Markdown page / a class's lists it is a new line and Ctrl+Enter commits
+    if (!nk || nk.enterCommits(this.field) || e.ctrlKey || e.metaKey) { e.preventDefault(); this.commit(); }
+  }
   else if (e.key === 'Escape') { e.preventDefault(); this.commit(); }
 };
 
@@ -220,8 +249,9 @@ VT.Editor.prototype.onKeyDown = function (e) {
 VT.Editor.prototype.commit = function () {
   if (this.edgeId) { this.commitEdge(); return; }
   if (!this.nodeId) return;
-  var id = this.nodeId;
+  var id = this.nodeId, field = this.field;
   this.nodeId = null;
+  this.field = 'text';
   this.isNew = false;
   this.app.ui.editingId = null;
   this.app.presence.release(id);
@@ -229,9 +259,9 @@ VT.Editor.prototype.commit = function () {
   if (document.activeElement === this.ta) this.ta.blur();
   var text = this.app.model.textOf(id), n = this.app.model.node(id);
   if (n && (n.type === 'cell' || n.type === 'table')) { /* a cell / a table name may stay empty */ }
-  else if (n && text.trim() === '') { // never delete on commit: an emptied text goes back to the default
+  else if (n && field === 'text' && text.trim() === '') { // never delete on commit: an emptied text goes back to the kind's default
     if (n.type === 'group') this.app.model.apply({ type: 'setText', contentId: n.contentId, text: VT.DEFAULT_TEXT });
-    else this.applyText(n, VT.DEFAULT_TEXT);
+    else this.applyText(n, VT.Kinds.defaultText(n));
   }
   if (n) this.app.sel.only('node', id); else this.app.sel.remove('node', id);
   this.app.requestRender();

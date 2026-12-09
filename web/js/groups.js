@@ -357,7 +357,7 @@ VT.installGroups = function (app) {
     var N = nodes(), n = N[id];
     if (!n) return [];
     var r = [];
-    for (var k in N) if (N[k].contentId === n.contentId && N[k].type !== 'group') r.push(k);
+    for (var k in N) if (N[k].contentId === n.contentId && VT.Kinds.can(N[k], 'avatar')) r.push(k);
     r.sort();
     return r;
   };
@@ -365,7 +365,7 @@ VT.installGroups = function (app) {
   // A new avatar of node `id` (same content), offset by dx/dy, in parent `parentId`.
   app.makeAvatar = function (id, dx, dy, parentId) {
     var n = nodes()[id];
-    if (!n || n.type === 'group' || n.type === 'table') return null; // no avatars of groups / tables (3.3)
+    if (!n || !VT.Kinds.can(n, 'avatar')) return null; // no avatars of groups / tables (3.3): kind flag `avatar`
     var nid = VT.newId('n');
     app.model.apply({ type: 'addNode', node: { id: nid, type: n.type, parentId: parentId || n.parent || 'root',
       contentId: n.contentId, x: n.x + dx, y: n.y + dy, w: n.w, h: n.h } });
@@ -374,7 +374,7 @@ VT.installGroups = function (app) {
 
   // Ctrl+D: an avatar of each selected box, a little to the lower right.
   app.avatarSelection = function () {
-    var ids = app.selectedNodeIds().filter(function (id) { return nodes()[id].type !== 'group' && nodes()[id].type !== 'table'; });
+    var ids = app.selectedNodeIds().filter(function (id) { return VT.Kinds.can(nodes()[id], 'avatar'); });
     if (!ids.length) { app.toast('化身にする箱を選んでください'); return; }
     var made = ids.map(function (id) { return app.makeAvatar(id, 30, 30); });
     sel(made);
@@ -384,7 +384,7 @@ VT.installGroups = function (app) {
   // Ctrl+Shift+D: the selected avatars get their own copy of the content.
   app.unlinkSelection = function () {
     var N = nodes(), ops = [];
-    var ids = app.selectedNodeIds().filter(function (id) { return N[id].type !== 'group' && app.avatarsOf(id).length > 1; });
+    var ids = app.selectedNodeIds().filter(function (id) { return VT.Kinds.can(N[id], 'avatar') && app.avatarsOf(id).length > 1; });
     if (!ids.length) { app.toast('化身を選んでください'); return; }
     for (var i = 0; i < ids.length; i++) if (app.deniedByLock(ids[i])) return;
     ids.forEach(function (id) {

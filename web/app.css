@@ -285,3 +285,38 @@ body.has-banner .toolbar { top: 44px; }
 .tb-over .tb-hover { fill: rgba(43, 125, 233, 0.06); stroke: none; pointer-events: none; }
 .tb-over .handle { fill: #2b7de9; stroke: #fff; stroke-width: 1.5; opacity: 1; cursor: crosshair; }
 .tb-over .handle.drop-anchor { fill: #e5484d; }
+
+/* ---------- stage 6: node kinds (web/js/kinds.js, nodekinds.js, markdown.js) ---------- */
+.kind-face { pointer-events: none; }
+.node.editing .kind-face { visibility: hidden; }
+/* memo: sticky note = shadow + folded corner */
+.k-memo .box { filter: drop-shadow(2px 3px 2.5px rgba(60, 50, 0, 0.30)); }
+.memo-fold { fill: #e8cf55; stroke: #cfae1a; stroke-width: 1; stroke-linejoin: round; }
+/* doc: Markdown page, "paper" */
+.k-doc .box { filter: drop-shadow(0 1px 2px rgba(40, 50, 70, 0.22)); }
+.md-doc { box-sizing: border-box; width: 100%; height: 100%; overflow: hidden; padding: 8px 12px; font-size: 14px; line-height: 1.5; color: #222; word-wrap: break-word; overflow-wrap: anywhere; }
+.md-doc > :first-child { margin-top: 0; }
+.md-doc h1, .md-doc h2, .md-doc h3, .md-doc h4, .md-doc h5, .md-doc h6 { margin: 0.55em 0 0.25em; line-height: 1.25; }
+.md-doc h1 { font-size: 1.55em; border-bottom: 1px solid #d9dee6; padding-bottom: 0.12em; }
+.md-doc h2 { font-size: 1.3em; }
+.md-doc h3 { font-size: 1.12em; }
+.md-doc h4, .md-doc h5, .md-doc h6 { font-size: 1em; }
+.md-doc p { margin: 0.35em 0; }
+.md-doc ul, .md-doc ol { margin: 0.3em 0; padding-left: 1.5em; }
+.md-doc li { margin: 0.1em 0; }
+.md-doc code { font-family: "Cascadia Mono", Consolas, monospace; font-size: 0.92em; background: #eef1f5; border-radius: 3px; padding: 0 0.3em; }
+.md-doc pre { margin: 0.4em 0; background: #f1f3f7; border-radius: 4px; padding: 6px 8px; overflow: hidden; }
+.md-doc pre code { background: none; padding: 0; }
+.md-doc blockquote { margin: 0.4em 0; padding: 0.1em 0 0.1em 0.8em; border-left: 3px solid #b8c2d0; color: #555; }
+.md-doc hr { border: 0; border-top: 1px solid #c9d0da; margin: 0.6em 0; }
+.md-doc a { color: #1d63c4; text-decoration: underline; }
+.md-doc del { color: #888; }
+/* class: UML */
+.cls-rule { stroke: var(--bc, #3b6ea8); stroke-width: 1; }
+.cls-name { font-size: 14px; font-weight: 700; fill: #1b2b44; }
+.cls-line { font-size: 14px; fill: #222; }
+.cls-hint { font-size: 12px; fill: #9aa9bd; font-style: italic; }
+/* resizable kinds: the grip at the bottom right (only while hovering / selected) */
+.resize-grip { fill: #2b7de9; opacity: 0; pointer-events: none; cursor: nwse-resize; }
+.node:hover .resize-grip, .node.selected .resize-grip { opacity: 0.85; pointer-events: all; }
+.node.locked .resize-grip, .node.editing .resize-grip { display: none; }
