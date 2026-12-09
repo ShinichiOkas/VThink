@@ -12,8 +12,10 @@
 //             its children in rebuild(). A group's content is its title.)
 //             Avatars (spec 3.3) = several nodes with the same contentId.
 //   contents: Y.Map<id, Y.Map{id, text}>   (shared by avatar nodes in later stages)
-//   edges:    Y.Map<id, Y.Map{id, from:{nodeId, anchor}, to:{nodeId, anchor}, label, dir}>
-//             anchor: 'auto' | 'n' | 'e' | 's' | 'w'
+//   edges:    Y.Map<id, Y.Map{id, from:{nodeId, anchor, t?}, to:{nodeId, anchor, t?}, label, dir}>
+//             anchor: 'auto' | 'n' | 'e' | 's' | 'w';  t (0..1, only with n/e/s/w; missing = the midpoint) = the position along that side
+//             route:  'straight' (missing; today's line) | 'ortho' (horizontal / vertical segments only, route.js);
+//             waypoints: [{x, y}, ...] absolute world points a hand-bent ortho route goes through (missing = automatic route)
 //             label:  text drawn at the line's midpoint ('' = none)
 //             dir:    'forward' (arrowhead at the 'to' end; missing = forward) | 'none' | 'backward' | 'both'
 //             style:  'solid' (missing) | 'dashed' | 'dotted';  width: 1|2 (missing)|4|6;  color: '#rrggbb' (missing = grey)
@@ -241,10 +243,12 @@ VT.Model.prototype.applyOne = function (op) {
         var yr = E.get(op.id);
         if (!yr || (op.end !== 'from' && op.end !== 'to')) return;
         var other = yr.get(op.end === 'from' ? 'to' : 'from'), cur = yr.get(op.end), anc = op.anchor || 'auto';
+        // t (0..1, optional): where along the side n/e/s/w the end sits (missing = the midpoint); only with a fixed side
+        var tt = anc !== 'auto' && typeof op.t === 'number' && op.t >= 0 && op.t <= 1 ? op.t : null;
         if (!op.nodeId || !self.hasNode(op.nodeId)) return;
         if (other && other.nodeId === op.nodeId) return; // no loop onto the other end's own box
-        if (cur && cur.nodeId === op.nodeId && (cur.anchor || 'auto') === anc) return; // nothing changes
-        yr.set(op.end, { nodeId: op.nodeId, anchor: anc });
+        if (cur && cur.nodeId === op.nodeId && (cur.anchor || 'auto') === anc && (cur.t == null ? null : cur.t) === tt) return; // nothing changes
+        yr.set(op.end, tt === null ? { nodeId: op.nodeId, anchor: anc } : { nodeId: op.nodeId, anchor: anc, t: tt });
         break;
       }
       case 'removeEdge':

@@ -16,6 +16,7 @@ VT.View = function (svg) {
   this.layerEdgeEnds.setAttribute('id', 'layer-edge-ends');
   this.layerLocks.parentNode.insertBefore(this.layerEdgeEnds, this.layerLocks);
   this.edgeEndEls = {};
+  this.edgeSegEls = {}; // segment handles of selected orthogonal lines (drag = bend the route, interaction.js mode 'bend')
   this.layerCursors = svg.querySelector('#layer-cursors');
   this.tempLine = svg.querySelector('#temp-line');
   this.marquee = svg.querySelector('#marquee');
@@ -44,6 +45,7 @@ VT.View.prototype.render = function (app) {
   this.renderEdges(model, ui);
   this.renderNodes(model, ui, cam);
   this.renderEdgeEnds(model, ui, cam);
+  this.renderEdgeSegs(model, ui, cam);
   this.renderGuides(ui, cam);
   VT.Resize.renderTip(this, ui, cam);
   this.renderTemp(ui, cam);
@@ -87,7 +89,7 @@ VT.View.prototype.renderEdgeLock = function (model, id, l, cam) {
     rx: 4, ry: 4, stroke: l.color, 'stroke-width': 2.5 / cam.k
   }, L);
   var g = this.el('g', { 'class': 'lock-tag', 'data-edge-id': id, transform: 'translate(' + (b.x - pad) + ',' + (b.y - pad) + ') scale(' + (1 / cam.k) + ')' }, L);
-  var label = (l.name || '?') + (l.kind === 'reconnect' ? ' 付け替え中' : ' 編集中');
+  var label = (l.name || '?') + (l.kind === 'reconnect' ? ' 付け替え中' : l.kind === 'bend' ? ' 経路を調整中' : ' 編集中');
   var w = VT.Text.measureSmall(label) + 12;
   this.el('rect', { x: 0, y: -20, width: w, height: 18, rx: 4, ry: 4, fill: l.color }, g);
   var t = this.el('text', { 'class': 'lock-label', x: 6, y: -7 }, g);
@@ -287,7 +289,7 @@ VT.View.prototype.layoutLabel = function (label, text, n, st) {
 VT.View.prototype.renderEdges = function (model, ui) {
   var edges = model.doc.edges, seen = {};
   for (var id in edges) {
-    var e = edges[id];
+    var e = VT.View.edgeFor(ui, edges[id]);
     var p = VT.Geo.edgePoints(model, e);
     if (!p) continue;
     seen[id] = true;
@@ -314,7 +316,7 @@ VT.View.prototype.renderEdges = function (model, ui) {
     if (ui.editingEdgeId === id) cls += ' editing';
     if (ui.reconnect && ui.reconnect.edgeId === id) cls += ' reconnecting'; // its end is being dragged elsewhere
     g.setAttribute('class', cls);
-    var tip = lk ? lk.name + (lk.kind === 'reconnect' ? ' さんが付け替え中（操作できません）' : ' さんがラベルを編集中（操作できません）') : '';
+    var tip = lk ? lk.name + (lk.kind === 'reconnect' ? ' さんが付け替え中（操作できません）' : lk.kind === 'bend' ? ' さんが経路を調整中（操作できません）' : ' さんがラベルを編集中（操作できません）') : '';
     if (g._title.textContent !== tip) g._title.textContent = tip;
     var pa = VT.Geo.pointsAttr(p.pts);
     g._line.setAttribute('points', pa);
@@ -340,7 +342,7 @@ VT.View.prototype.renderEdges = function (model, ui) {
 VT.View.prototype.renderEdgeEnds = function (model, ui, cam) {
   var want = {}, L = this.layerEdgeEnds, r = 6 / cam.k;
   for (var id in ui.selection.edges) {
-    var e = model.edge(id), p = e && VT.Geo.edgePoints(model, e);
+    var e = model.edge(id), p = e && VT.Geo.edgePoints(model, VT.View.edgeFor(ui, e));
     var lk = ui.locks && ui.locks[id];
     if (!p || (lk && lk.clientID !== ui.me)) continue;
     if (ui.reconnect && ui.reconnect.edgeId === id) continue;
@@ -360,6 +362,44 @@ VT.View.prototype.renderEdgeEnds = function (model, ui, cam) {
   for (var k in this.edgeEndEls) {
     if (!want[k]) { L.removeChild(this.edgeEndEls[k]); delete this.edgeEndEls[k]; }
   }
+};
+
+// A square handle at the middle of every draggable segment of a selected orthogonal line. Dragging it moves the segment
+// sideways (interaction.js mode 'bend'; the hand-bent route is stored as edge.waypoints). Constant screen size; not offered
+// while someone else holds the line, nor while its end is being dragged.
+VT.View.prototype.renderEdgeSegs = function (model, ui, cam) {
+  var want = {}, L = this.layerEdgeEnds, sz = 9 / cam.k;
+  for (var id in ui.selection.edges) {
+    var e = model.edge(id), p = e && VT.Geo.edgePoints(model, VT.View.edgeFor(ui, e));
+    var lk = ui.locks && ui.locks[id];
+    if (!p || !p.ortho || (lk && lk.clientID !== ui.me)) continue;
+    if (ui.reconnect && ui.reconnect.edgeId === id) continue;
+    var segs = VT.Route.segments(p.chain);
+    for (var i = 0; i < segs.length; i++) {
+      var sg = segs[i];
+      if (sg.len * cam.k < 24) continue; // too short to grab: skip (its neighbours stay reachable)
+      var key = id + '|' + sg.i;
+      want[key] = true;
+      var r = this.edgeSegEls[key];
+      if (!r) {
+        r = this.el('rect', { 'class': 'edge-seg', 'data-edge-id': id, 'data-seg': sg.i }, L);
+        this.edgeSegEls[key] = r;
+      }
+      r.setAttribute('data-axis', sg.horiz ? 'h' : 'v');
+      r.setAttribute('x', sg.mx - sz / 2); r.setAttribute('y', sg.my - sz / 2);
+      r.setAttribute('width', sz); r.setAttribute('height', sz); r.setAttribute('stroke-width', 1.5 / cam.k);
+    }
+  }
+  for (var k in this.edgeSegEls) {
+    if (!want[k]) { L.removeChild(this.edgeSegEls[k]); delete this.edgeSegEls[k]; }
+  }
+};
+
+// The edge as drawn right now: while this client bends a route (ui.bend) the waypoints being dragged replace the stored
+// ones; nothing is written to the document until the mouse is released (one undo step).
+VT.View.edgeFor = function (ui, e) {
+  var b = ui.bend;
+  return b && b.edgeId === e.id ? Object.assign({}, e, { waypoints: b.waypoints }) : e;
 };
 
 VT.View.EDGE_WIDTHS = [1, 2, 4, 6];

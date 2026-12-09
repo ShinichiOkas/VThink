@@ -77,6 +77,11 @@ html, body {
 /* end handles of a selected line: drag one onto another box to reconnect it */
 .edge-end { fill: #fff; stroke: #2b7de9; cursor: grab; }
 .edge-end:hover { fill: #2b7de9; }
+/* orthogonal lines (E1): a segment handle bends the route; it moves sideways only */
+.edge-seg { fill: #fff; stroke: #2b7de9; cursor: move; }
+.edge-seg[data-axis="h"] { cursor: ns-resize; }
+.edge-seg[data-axis="v"] { cursor: ew-resize; }
+.edge-seg:hover { fill: #2b7de9; }
 .edge.reconnecting .stroke, .edge.reconnecting .arrow, .edge.reconnecting .edge-label { opacity: 0.3; }
 .temp-line { stroke: #2b7de9; stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
 .marquee { fill: rgba(43, 125, 233, 0.08); stroke: #2b7de9; stroke-width: 1; stroke-dasharray: 4 3; pointer-events: none; }
