@@ -11,6 +11,11 @@ VT.View = function (svg) {
   this.groupEls = {};
   this.layerGuides = svg.querySelector('#layer-guides');
   this.layerLocks = svg.querySelector('#layer-locks');
+  // end handles of selected lines (drag one onto another box = reconnect); above the boxes, below the lock tags
+  this.layerEdgeEnds = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  this.layerEdgeEnds.setAttribute('id', 'layer-edge-ends');
+  this.layerLocks.parentNode.insertBefore(this.layerEdgeEnds, this.layerLocks);
+  this.edgeEndEls = {};
   this.layerCursors = svg.querySelector('#layer-cursors');
   this.tempLine = svg.querySelector('#temp-line');
   this.marquee = svg.querySelector('#marquee');
@@ -38,6 +43,7 @@ VT.View.prototype.render = function (app) {
   this.renderTables(model, ui, cam); // stage 5: tableview.js
   this.renderEdges(model, ui);
   this.renderNodes(model, ui, cam);
+  this.renderEdgeEnds(model, ui, cam);
   this.renderGuides(ui, cam);
   this.renderTemp(ui, cam);
   this.renderMarquee(ui);
@@ -80,7 +86,7 @@ VT.View.prototype.renderEdgeLock = function (model, id, l, cam) {
     rx: 4, ry: 4, stroke: l.color, 'stroke-width': 2.5 / cam.k
   }, L);
   var g = this.el('g', { 'class': 'lock-tag', 'data-edge-id': id, transform: 'translate(' + (b.x - pad) + ',' + (b.y - pad) + ') scale(' + (1 / cam.k) + ')' }, L);
-  var label = (l.name || '?') + ' 編集中';
+  var label = (l.name || '?') + (l.kind === 'reconnect' ? ' 付け替え中' : ' 編集中');
   var w = VT.Text.measureSmall(label) + 12;
   this.el('rect', { x: 0, y: -20, width: w, height: 18, rx: 4, ry: 4, fill: l.color }, g);
   var t = this.el('text', { 'class': 'lock-label', x: 6, y: -7 }, g);
@@ -298,8 +304,9 @@ VT.View.prototype.renderEdges = function (model, ui) {
     if (lk && lk.clientID === ui.me) lk = null;
     if (lk) cls += ' locked';
     if (ui.editingEdgeId === id) cls += ' editing';
+    if (ui.reconnect && ui.reconnect.edgeId === id) cls += ' reconnecting'; // its end is being dragged elsewhere
     g.setAttribute('class', cls);
-    var tip = lk ? lk.name + ' さんがラベルを編集中（操作できません）' : '';
+    var tip = lk ? lk.name + (lk.kind === 'reconnect' ? ' さんが付け替え中（操作できません）' : ' さんがラベルを編集中（操作できません）') : '';
     if (g._title.textContent !== tip) g._title.textContent = tip;
     var pa = VT.Geo.pointsAttr(p.pts);
     g._line.setAttribute('points', pa);
@@ -313,6 +320,34 @@ VT.View.prototype.renderEdges = function (model, ui) {
   }
   for (var oid in this.edgeEls) {
     if (!seen[oid]) { this.layerEdges.removeChild(this.edgeEls[oid]); delete this.edgeEls[oid]; }
+  }
+};
+
+// Two end handles (data-end = 'from' | 'to') on every selected line, at the ends of its path. Dragging one
+// onto another box / midpoint handle reconnects that end (interaction.js, mode 'reconnect'). Constant
+// screen size; not offered while someone else holds the line, nor on the line being reconnected.
+VT.View.prototype.renderEdgeEnds = function (model, ui, cam) {
+  var want = {}, L = this.layerEdgeEnds, r = 6 / cam.k;
+  for (var id in ui.selection.edges) {
+    var e = model.edge(id), p = e && VT.Geo.edgePoints(model, e);
+    var lk = ui.locks && ui.locks[id];
+    if (!p || (lk && lk.clientID !== ui.me)) continue;
+    if (ui.reconnect && ui.reconnect.edgeId === id) continue;
+    var ends = [['from', p.x1, p.y1], ['to', p.x2, p.y2]];
+    for (var i = 0; i < 2; i++) {
+      var key = id + '|' + ends[i][0];
+      want[key] = true;
+      var c = this.edgeEndEls[key];
+      if (!c) {
+        c = this.el('circle', { 'class': 'edge-end', 'data-edge-id': id, 'data-end': ends[i][0] }, L);
+        this.edgeEndEls[key] = c;
+      }
+      c.setAttribute('cx', ends[i][1]); c.setAttribute('cy', ends[i][2]);
+      c.setAttribute('r', r); c.setAttribute('stroke-width', 2 / cam.k);
+    }
+  }
+  for (var k in this.edgeEndEls) {
+    if (!want[k]) { L.removeChild(this.edgeEndEls[k]); delete this.edgeEndEls[k]; }
   }
 };
 

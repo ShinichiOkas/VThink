@@ -155,6 +155,7 @@ VT.toYMap = toYMap;
 //   {type:'removeNode', id}                also removes its edges and orphaned content
 //   {type:'addEdge', edge}
 //   {type:'updateEdge', id, patch}         patch: any of label, dir, from, to
+//   {type:'reconnectEdge', id, end:'from'|'to', nodeId, anchor}   move one end onto another box / anchor
 //   {type:'removeEdge', id}
 //   {type:'clear'}
 //   {type:'load', doc}                     replace everything with a plain JSON doc
@@ -225,6 +226,16 @@ VT.Model.prototype.applyOne = function (op) {
         var ye = E.get(op.id);
         if (!ye) return;
         setAttrs(ye, op.patch);
+        break;
+      }
+      case 'reconnectEdge': { // move one end of a line onto another box / anchor (one atomic change)
+        var yr = E.get(op.id);
+        if (!yr || (op.end !== 'from' && op.end !== 'to')) return;
+        var other = yr.get(op.end === 'from' ? 'to' : 'from'), cur = yr.get(op.end), anc = op.anchor || 'auto';
+        if (!op.nodeId || !self.hasNode(op.nodeId)) return;
+        if (other && other.nodeId === op.nodeId) return; // no loop onto the other end's own box
+        if (cur && cur.nodeId === op.nodeId && (cur.anchor || 'auto') === anc) return; // nothing changes
+        yr.set(op.end, { nodeId: op.nodeId, anchor: anc });
         break;
       }
       case 'removeEdge':

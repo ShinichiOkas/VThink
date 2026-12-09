@@ -53,6 +53,8 @@ VT.Interaction.prototype.toWorld = function (p) {
 VT.Interaction.prototype.hit = function (target) {
   var t = target && target.closest ? target : null;
   if (!t) return { kind: 'empty' };
+  var ee = t.closest('.edge-end'); // an end handle of a selected line (view.js renderEdgeEnds)
+  if (ee) return { kind: 'edge-end', edgeId: ee.getAttribute('data-edge-id'), end: ee.getAttribute('data-end') };
   var am = t.closest('.avatar-mark');
   if (am) return { kind: 'avatar-mark', nodeId: am.getAttribute('data-node-id') };
   var gg = t.closest('.group-grab'); // a group's outline or title strip
@@ -110,10 +112,22 @@ VT.Interaction.prototype.onDown = function (e) {
     if (e.button === 2) { // remember what was under the pointer: a click without movement opens the menu there
       this.drag.right = true;
       this.drag.hit = this.hit(e.target);
+      if (this.drag.hit.kind === 'edge-end') this.drag.hit = { kind: 'edge', edgeId: this.drag.hit.edgeId }; // the line's own menu
     }
     return;
   }
   var h = this.hit(e.target);
+  if (h.kind === 'edge-end') { // drag a selected line's end handle onto another box: reconnect that end
+    var ed = app.model.edge(h.edgeId);
+    if (!ed || app.deniedByLock(h.edgeId)) { try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ } return; }
+    app.sel.only('edge', h.edgeId);
+    app.presence.acquire([h.edgeId], 'reconnect'); // others see the line as held (soft lock) until I let go
+    this.mode = 'reconnect';
+    this.drag = { edgeId: h.edgeId, end: h.end, startScreen: sp, moved: false };
+    app.ui.reconnect = { edgeId: h.edgeId, end: h.end };
+    app.requestRender();
+    return;
+  }
   if (h.kind === 'tins') { // "+" on a boundary: insert a row / column there (one atomic operation)
     try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     app.tableInsert(h.tableId, h.axis, h.idx);
@@ -253,6 +267,22 @@ VT.Interaction.prototype.onMove = function (e) {
     };
     this.selectInRect(d.base, d.startWorld, wp);
     app.requestRender();
+  } else if (this.mode === 'reconnect') {
+    var re = app.model.edge(d.edgeId);
+    if (!re) { this.cancel(); return; } // the line was deleted by someone else meanwhile
+    if (Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) >= this.LINK_MIN_PX) d.moved = true;
+    if (!d.moved) return;
+    var fixedEnd = d.end === 'from' ? re.to : re.from; // the end that stays
+    var fnode = app.model.node(fixedEnd.nodeId);
+    if (!fnode) return;
+    var rt = this.linkTarget(e, wp, fixedEnd.nodeId), rtarget = rt.id; // never the fixed end's own box (no loops)
+    app.ui.dropTargetId = rtarget;
+    app.ui.dropAnchor = rt.anchor;
+    var rtn = rtarget && app.model.node(rtarget);
+    var fixedPt = VT.Geo.endPoint(fnode, fixedEnd.anchor, rtn ? VT.Geo.refPoint(rtn, rt.anchor) : wp);
+    var freePt = rtn ? VT.Geo.endPoint(rtn, rt.anchor, VT.Geo.refPoint(fnode, fixedEnd.anchor)) : wp;
+    app.ui.tempLine = { x1: fixedPt.x, y1: fixedPt.y, x2: freePt.x, y2: freePt.y };
+    app.requestRender();
   } else if (this.mode === 'link') {
     var src = app.model.node(d.sourceId);
     if (!src) return;
@@ -300,8 +330,27 @@ VT.Interaction.prototype.onUp = function (e) {
     app.ui.marquee = null;
   } else if (mode === 'link') {
     this.finishLink(e, d, false);
+  } else if (mode === 'reconnect') {
+    this.finishReconnect(e, d);
   }
   app.requestRender();
+};
+
+// End of an end-handle drag: dropped on a box / group / table part (or one of its midpoint handles) = that end moves
+// there (one Model.apply = one undo step); dropped on empty space, or never really dragged = nothing changes.
+VT.Interaction.prototype.finishReconnect = function (e, d) {
+  var app = this.app;
+  app.ui.tempLine = null;
+  app.ui.dropTargetId = null;
+  app.ui.dropAnchor = null;
+  app.ui.reconnect = null;
+  app.presence.release(d.edgeId);
+  var re = app.model.edge(d.edgeId);
+  if (!d.moved || !re) return;
+  var fixedEnd = d.end === 'from' ? re.to : re.from;
+  var lt = this.linkTarget(e, this.toWorld(this.screenPt(e)), fixedEnd.nodeId);
+  if (!lt.id) return; // empty space: back where it was
+  app.model.apply({ type: 'reconnectEdge', id: d.edgeId, end: d.end, nodeId: lt.id, anchor: lt.anchor || 'auto' });
 };
 
 // End of a line drag (mouse released, or the click that drops a menu-started line).
@@ -350,6 +399,7 @@ VT.Interaction.prototype.cancel = function () {
   this.app.ui.dropTargetId = null;
   this.app.ui.marquee = null;
   this.app.ui.dropAnchor = null;
+  if (mode === 'reconnect' && d) { this.app.ui.reconnect = null; this.app.presence.release(d.edgeId); }
   if (mode === 'move' && d) { this.app.presence.release(); this.app.abortMove(); }
   this.app.requestRender();
 };
@@ -358,6 +408,7 @@ VT.Interaction.prototype.cancel = function () {
 // keep moving the rest. Nothing left -> stop the drag.
 VT.Interaction.prototype.dropFromGroup = function (nodeId) {
   var d = this.drag;
+  if (this.mode === 'reconnect' && d && d.edgeId === nodeId) { this.cancel(); return true; } // lost the line to someone else
   if (this.mode !== 'move' || !d || !d.group) return false;
   var before = d.group.length;
   d.group = d.group.filter(function (g) { return g.id !== nodeId; });
@@ -420,6 +471,7 @@ VT.Interaction.prototype.onDblClick = function (e) {
   var app = this.app;
   // pointer capture retargets click/dblclick to the svg, so hit-test by position
   var h = this.hit(document.elementFromPoint(e.clientX, e.clientY));
+  if (h.kind === 'edge-end') h = { kind: 'edge', edgeId: h.edgeId };
   if (h.kind === 'node' || h.kind === 'band' || h.kind === 'handle' || h.kind === 'group') {
     app.editor.begin(h.nodeId, false); // refuses (with a toast) if someone else holds the box; a group: its title
   } else if (h.kind === 'tpart') {
@@ -457,6 +509,7 @@ VT.Interaction.prototype.onKeyDown = function (e) {
   if (mod && z && !e.shiftKey) { e.preventDefault(); app.undo(); return; }
   if (mod && ((z && e.shiftKey) || y)) { e.preventDefault(); app.redo(); return; }
   if (e.key === 'Escape' && this.mode === 'link' && this.drag && this.drag.sticky) { e.preventDefault(); this.cancel(); return; }
+  if (e.key === 'Escape' && this.mode === 'reconnect') { e.preventDefault(); this.cancel(); return; } // put the end back
   app.history.mark(); // one key press = one undo step
   if (mod && e.code === 'KeyA') { e.preventDefault(); app.selectAll(); return; }
   // groups and avatars (stage 3); e.code so Shift does not change the key
