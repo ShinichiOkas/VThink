@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>VThink</title>
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/icons.css">
 </head>
 <body>
 <svg id="canvas" xmlns="http://www.w3.org/2000/svg">
@@ -30,6 +31,7 @@
   <button id="btn-clear" type="button">クリア</button>
   <button id="btn-attach" type="button" title="画像やファイルを選んで、画面の真ん中に置く">画像・ファイル…</button>
   <input id="attach-input" type="file" multiple style="display:none">
+  <button id="btn-icons" type="button" title="アイコンのパレットを開く（クリックで置く・ドラッグで好きな位置へ）">アイコン…</button>
 </div>
 <div id="layout-bar" class="layout-bar" style="display:none">
   <button type="button" data-layout="free" title="手で置いた位置のまま（既定）">自由</button>
@@ -83,6 +85,9 @@
 <script src="/js/editor.js"></script>
 <script src="/js/interaction.js"></script>
 <script src="/js/attachments.js"></script>
+<script src="/js/svgsanitize.js"></script>
+<script src="/js/icons.js"></script>
+<script src="/js/iconpalette.js"></script>
 <script src="/js/main.js"></script>
 <script src="/js/version.js"></script>
 </body>

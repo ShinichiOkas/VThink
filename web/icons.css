@@ -1,0 +1,40 @@
+/* slice I1: icon nodes and the icon palette */
+
+/* the icon node: label under the picture; the whole label block is clickable (selects / drags the node) */
+.icon-face .icon-art { pointer-events: none; }
+.icon-face .icon-label { font-size: 14px; fill: #222; pointer-events: none; }
+.icon-face .icon-labelhit { fill: transparent; stroke: none; pointer-events: all; }
+.icon-face .icon-missing { fill: none; stroke: #9aa5b5; stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
+.icon-face .icon-missing-mark { font-size: 22px; fill: #9aa5b5; pointer-events: none; }
+.node.editing .icon-label { display: none; }
+
+/* palette */
+#icon-panel {
+  position: fixed; top: 8px; right: 8px; bottom: 8px; width: 304px; z-index: 12;
+  display: flex; flex-direction: column; gap: 6px; padding: 8px;
+  background: rgba(255, 255, 255, 0.97); border: 1px solid #ccd3dd; border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(30, 40, 60, 0.18); font-size: 13px;
+}
+#icon-panel .ip-head { display: flex; align-items: center; gap: 8px; }
+#icon-panel .ip-count { color: #667; font-size: 12px; flex: 1; }
+#icon-panel .ip-close { border: none; background: transparent; cursor: pointer; font-size: 15px; color: #556; }
+#icon-panel .ip-search { font: inherit; padding: 4px 8px; border: 1px solid #c8d0db; border-radius: 4px; }
+#icon-panel .ip-tabs { display: flex; flex-wrap: wrap; gap: 3px; }
+#icon-panel .ip-tab { font: inherit; font-size: 12px; padding: 2px 8px; border: 1px solid #d4dae3; background: #f3f5f8; border-radius: 10px; cursor: pointer; }
+#icon-panel .ip-tab:hover { background: #e4ebf5; }
+#icon-panel .ip-tab.active { background: #2b7de9; border-color: #2b7de9; color: #fff; }
+#icon-panel .ip-grid { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; align-content: start; }
+#icon-panel .ip-item {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px 4px;
+  border: 1px solid transparent; background: #fff; border-radius: 6px; cursor: pointer; font: inherit; min-width: 0;
+}
+#icon-panel .ip-item:hover { background: #eef4fd; border-color: #b9d1f5; }
+#icon-panel .ip-item img, #icon-panel .ip-item .ip-thumb { width: 44px; height: 44px; pointer-events: none; }
+#icon-panel .ip-name { font-size: 10px; color: #445; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#icon-panel .ip-del { position: absolute; top: 0; right: 2px; font-size: 13px; color: #a33; display: none; cursor: pointer; }
+#icon-panel .ip-mine:hover .ip-del { display: block; }
+#icon-panel .ip-empty { grid-column: 1 / -1; color: #778; font-size: 12px; padding: 10px 4px; }
+#icon-panel .ip-foot { display: flex; flex-direction: column; gap: 4px; }
+#icon-panel .ip-import { font: inherit; padding: 3px 10px; cursor: pointer; }
+#icon-panel .ip-hint { color: #778; font-size: 11px; line-height: 1.4; }
+.toolbar button.on { background: #dbe8fb; }

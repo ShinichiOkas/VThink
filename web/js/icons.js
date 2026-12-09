@@ -1,0 +1,219 @@
+// Icons (slice I1): the node kind `icon` (a picture drawn from a single-colour SVG icon, with its label UNDER it),
+// the bundled icon set (web/icons/svg + catalog.json), icons the user imports (sanitized SVG, kept as a blob of the
+// sheet and, on request, in "マイアイコン" of the palette), and the placing function the palette (iconpalette.js) uses.
+//
+// The node:    type 'icon'   node attrs: icon ('<catalog id>' | 'b:<sha256 of a sanitized SVG blob>'), icolor ('#rrggbb',
+//              missing = the icon's own colours); the content holds the label (text). Frameless and transparent by default
+//              (look), the box is exactly the icon square, the label is drawn below it. Resizable, ratio kept (VT.Resize).
+// Never drawn from raw SVG: every icon text is parsed by svgsanitize.js and rebuilt from an allow-list.
+var VT = window.VT || (window.VT = {});
+
+VT.Icons = (function () {
+  var K = VT.Kinds;
+  var BUILTIN_RE = /^[a-z0-9]+_[a-z0-9-]{1,60}$/, BLOB_RE = /^b:[0-9a-f]{64}$/;
+  var MINE_KEY = 'vthink.myicons';
+  var I = {
+    DEFAULT_SIZE: 64,
+    IMPORT_SIDE: 96,
+    catalog: null,        // {categories, icons} once loaded
+    cache: {},            // icon id -> {state: 'ok', spec, vb} | {state: 'error'}   (absent = not asked yet)
+    pending: {},
+    uid: 0
+  };
+
+  I.isId = function (id) { return typeof id === 'string' && (BUILTIN_RE.test(id) || BLOB_RE.test(id)); };
+  I.urlOf = function (id) {
+    if (BLOB_RE.test(id)) return '/blob/' + id.slice(2) + '?sheet=' + encodeURIComponent(VT.app.sheet);
+    return '/icons/svg/' + id + '.svg';
+  };
+  I.isSvg = function (f) { return !!f && (/^image\/svg\+xml/i.test(f.type || '') || /\.svg$/i.test(f.name || '')); };
+  I.looksLikeSvgText = function (t) { return /^\s*(<\?xml[^>]*\?>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i.test(t || ''); };
+
+  // ---------- the catalog ----------
+  I.loadCatalog = function () {
+    if (I.catalogPromise) return I.catalogPromise;
+    I.catalogPromise = fetch('/icons/catalog.json').then(function (r) { return r.json(); }).then(function (c) {
+      I.catalog = c;
+      I.byId = {};
+      c.icons.forEach(function (ic) { I.byId[ic.id] = ic; });
+      return c;
+    }).catch(function () { I.catalogPromise = null; return { categories: [], icons: [] }; });
+    return I.catalogPromise;
+  };
+  I.displayName = function (id) {
+    var ic = I.byId && I.byId[id];
+    return ic ? (ic.ja || ic.name) : '';
+  };
+
+  // ---------- reading an icon: fetch -> sanitize -> cache (never drawn from the raw text) ----------
+  I.get = function (id) {
+    var e = I.cache[id];
+    if (e) return e;
+    if (!I.isId(id) || I.pending[id]) return null;
+    I.pending[id] = true;
+    fetch(I.urlOf(id)).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }).then(function (text) {
+      var p = VT.SvgSanitize.parse(text);
+      I.cache[id] = p.ok ? { state: 'ok', spec: p.spec, vb: p.viewBox } : { state: 'error' };
+    }, function () {
+      I.cache[id] = { state: 'error' };
+      setTimeout(function () { if (I.cache[id] && I.cache[id].state === 'error') { delete I.cache[id]; I.pending[id] = false; } }, 4000); // a blob may arrive late: ask again
+    }).then(function () { delete I.pending[id]; if (VT.app) VT.app.requestRender(); });
+    return null;
+  };
+  // Seed the cache from text we already hold (a just imported SVG), so the node draws at once.
+  I.remember = function (id, parsed) { I.cache[id] = { state: 'ok', spec: parsed.spec, vb: parsed.viewBox }; };
+
+  // The SVG elements of an icon at a colour ('' = its own), as a fresh fragment under a nested <svg> of size w x h.
+  I.draw = function (view, parent, ent, w, h, color) {
+    var vb = ent.vb;
+    var svg = view.el('svg', { 'class': 'icon-art', x: 0, y: 0, width: Math.max(1, w), height: Math.max(1, h), viewBox: vb.join(' '), preserveAspectRatio: 'xMidYMid meet' }, parent);
+    svg.appendChild(VT.SvgSanitize.build(ent.spec, { color: color || '', prefix: 'ic' + (++I.uid) + '-' }));
+    return svg;
+  };
+
+  // ---------- the kind ----------
+  function labelLines(c) { var t = c && c.text; return t ? String(t).split('\n') : []; }
+  K.define('icon', {
+    label: 'アイコン', creatable: false,
+    look: { bg: 'transparent', bwidth: 0, rx: 4 },
+    content: { text: '' }, // an emptied label stays empty (no "no name")
+    size: function () { return { w: I.DEFAULT_SIZE, h: I.DEFAULT_SIZE }; },
+    resizable: true, keepAspect: true, ownLabel: true,
+    minSize: function () { return { w: 24, h: 24 }; },
+    maxSize: function () { return { w: 1200, h: 1200 }; },
+    fit: function () { return { w: 0, h: 0 }; }, // editing the label never changes the icon's size
+    // the textarea sits right under the icon (where the label is drawn)
+    editor: function (n, field, c, st) {
+      var w = Math.max(n.w + 60, 140), lines = Math.max(1, labelLines(c).length);
+      return { x: n.x + n.w / 2 - w / 2, y: n.y + n.h + 2, w: w, h: lines * st.lineH + 8, align: 'center', padX: 4, padY: 2, size: st.size, lineH: st.lineH };
+    },
+    render: function (view, g, n, model) {
+      var c = model.doc.contents[n.contentId] || {}, st = VT.Text.styleOf(c), ent = I.get(n.icon);
+      var key = [n.icon, n.icolor || '', ent ? ent.state : 'loading', n.w, n.h, c.text, VT.Text.styleSig(st)].join('\u0001');
+      K.face(view, g, key, function (f) {
+        f.setAttribute('class', 'kind-face icon-face');
+        if (ent && ent.state === 'ok') I.draw(view, f, ent, n.w, n.h, n.icolor);
+        else {
+          view.el('rect', { 'class': 'icon-missing', x: 2, y: 2, width: Math.max(1, n.w - 4), height: Math.max(1, n.h - 4), rx: 6, ry: 6 }, f);
+          if (ent) { var q = view.el('text', { 'class': 'icon-missing-mark', x: n.w / 2, y: n.h / 2 + 6, 'text-anchor': 'middle' }, f); q.textContent = '?'; }
+        }
+        var lines = labelLines(c);
+        if (!lines.length) return;
+        var LH = st.lineH, top = n.h + 6, maxW = 0;
+        lines.forEach(function (s) { maxW = Math.max(maxW, VT.Text.measure(s, st).w - VT.Text.PAD_X * 2); });
+        view.el('rect', { 'class': 'icon-labelhit', x: n.w / 2 - maxW / 2 - 6, y: n.h, width: maxW + 12, height: lines.length * LH + 10 }, f);
+        var t = view.el('text', { 'class': 'icon-label', 'text-anchor': 'middle' }, f);
+        VT.Text.applyTo(t, st);
+        if (st.color) t.style.fill = st.color;
+        lines.forEach(function (s, i) { view.el('tspan', { x: n.w / 2, y: top + LH * i + LH * 0.75 }, t).textContent = s || '​'; });
+      });
+    },
+    // right-click: "アイコン色" next to 背景色, and (imported icons) "マイアイコンに登録"
+    menu: function (ctx, items, id) {
+      var app = ctx.app, n = app.model.node(id), why = ctx.lockReason([id], false);
+      var cur = n.icolor == null ? '' : n.icolor, at = -1;
+      items.forEach(function (it, i) { if (it.key === 'bg') at = i; });
+      var color = ctx.gate(why, { key: 'icolor', label: 'アイコン色', submenu: ctx.colorItems('icolor', cur, function (v) { app.setNodeAttr([id], { icolor: v }); }, why) });
+      var extra = [color];
+      if (BLOB_RE.test(n.icon || '')) {
+        extra.push({ key: 'icon-register', label: 'マイアイコンに登録', action: function () { I.registerMineFromNode(id); } });
+      }
+      extra.push({ key: 'icon-palette', label: 'アイコンパレットを開く', action: function () { VT.IconPalette && VT.IconPalette.open(); } });
+      items.splice.apply(items, [at + 1, 0].concat(extra));
+    }
+  });
+
+  // ---------- placing ----------
+  // A new icon node centred at world (wx, wy). `id` an icon id; `name` the label.
+  I.place = function (id, name, wx, wy, size) {
+    var app = VT.app, w = size && size.w || I.DEFAULT_SIZE, h = size && size.h || I.DEFAULT_SIZE;
+    var cid = VT.newId('c'), nid = VT.newId('n');
+    var parent = app.groupAt ? app.groupAt({ x: wx, y: wy }) : 'root';
+    app.history.mark(); // one icon = one undo step
+    app.model.apply({
+      type: 'addNode',
+      content: { id: cid, text: name || '' },
+      node: { id: nid, type: 'icon', parentId: parent, contentId: cid, icon: id, x: Math.round(wx - w / 2), y: Math.round(wy - h / 2), w: w, h: h }
+    });
+    app.sel.only('node', nid);
+    app.requestRender();
+    return nid;
+  };
+
+  // World point to place the next icon "in the middle of the view" (left of the open palette), a little cascaded.
+  I.nextCenter = function () {
+    var app = VT.app, r = app.svg.getBoundingClientRect(), cam = app.camera;
+    var panel = document.getElementById('icon-panel'), pw = panel && panel.style.display !== 'none' ? panel.getBoundingClientRect().width : 0;
+    var cx = (r.width - pw) / 2, cy = r.height / 2, k = I.cascade = ((I.cascade || 0) + 1) % 8, off = (k - 1) * 28;
+    return { x: (cx - cam.x) / cam.k + off / cam.k, y: (cy - cam.y) / cam.k + off / cam.k };
+  };
+  I.placeAtCenter = function (id, name) { var p = I.nextCenter(); return I.place(id, name, p.x, p.y); };
+
+  // ---------- user SVGs ----------
+  // File -> sanitized text -> blob of the sheet. Resolves {id:'b:<hash>', name, parsed, text} or null (a toast says why).
+  I.importFile = function (file) {
+    var app = VT.app, name = (file.name || 'icon.svg').replace(/\.svg$/i, '') || 'icon';
+    return file.text().then(function (raw) { return I.importText(raw, name); });
+  };
+  I.importText = function (raw, name) {
+    var app = VT.app, p = VT.SvgSanitize.parse(raw);
+    if (!p.ok) { app.toast('「' + name + '」を取り込めませんでした（' + p.error + '）'); return Promise.resolve(null); }
+    var text = VT.SvgSanitize.serialize(p.spec, p.viewBox);
+    return VT.Attach.upload(new File([text], name + '.svg', { type: 'image/svg+xml' })).then(function (info) {
+      var id = 'b:' + info.hash;
+      I.remember(id, p);
+      return { id: id, name: name, parsed: p, text: text };
+    }, function (e) { app.toast('「' + name + '」を送れませんでした（' + e.message + '）'); return null; });
+  };
+  // A dropped / pasted SVG file -> an icon node around world point wp (+ off)
+  I.addSvgFile = function (file, wp, off) {
+    return I.importFile(file).then(function (r) {
+      if (!r) return;
+      var vb = r.parsed.viewBox, s = I.IMPORT_SIDE / Math.max(vb[2], vb[3]);
+      var id = I.place(r.id, r.name, wp.x + off, wp.y + off, { w: Math.max(24, Math.round(vb[2] * s)), h: Math.max(24, Math.round(vb[3] * s)) });
+      VT.app.toast('SVG を取り込みました（右クリック→マイアイコンに登録で、パレットに残せます）');
+      return id;
+    });
+  };
+
+  // ---------- マイアイコン (localStorage: the sanitized SVG text itself, so it can be used in any sheet) ----------
+  I.mine = function () { try { return JSON.parse(localStorage.getItem(MINE_KEY) || '[]') || []; } catch (e) { return []; } };
+  I.saveMine = function (list) { try { localStorage.setItem(MINE_KEY, JSON.stringify(list)); } catch (e) { VT.app.toast('マイアイコンを保存できません（ブラウザの保存領域がいっぱいです）'); } };
+  I.addMine = function (name, text) {
+    var list = I.mine(), hit = list.filter(function (m) { return m.text === text; })[0];
+    if (hit) return hit;
+    var m = { id: 'm_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: name || 'icon', text: text };
+    list.push(m);
+    I.saveMine(list);
+    if (VT.IconPalette) VT.IconPalette.refresh();
+    return m;
+  };
+  I.removeMine = function (mid) { I.saveMine(I.mine().filter(function (m) { return m.id !== mid; })); if (VT.IconPalette) VT.IconPalette.refresh(); };
+  I.registerMineFromNode = function (nodeId) {
+    var app = VT.app, n = app.model.node(nodeId), ent = n && I.get(n.icon);
+    if (!ent || ent.state !== 'ok') { app.toast('アイコンを読み込み中です。少し待ってからもう一度'); return; }
+    I.addMine(app.model.textOf(nodeId) || 'icon', VT.SvgSanitize.serialize(ent.spec, ent.vb));
+    app.toast('マイアイコンに登録しました（パレットの「マイアイコン」）');
+  };
+  // Use a マイアイコン in this sheet: its text becomes a blob of the sheet, the node points to it
+  I.placeMine = function (m, wx, wy) {
+    var app = VT.app, p = VT.SvgSanitize.parse(m.text);
+    if (!p.ok) { app.toast('このアイコンは使えません（' + p.error + '）'); return Promise.resolve(null); }
+    return VT.Attach.upload(new File([m.text], m.name + '.svg', { type: 'image/svg+xml' })).then(function (info) {
+      var id = 'b:' + info.hash, vb = p.viewBox, s = I.DEFAULT_SIZE / Math.max(vb[2], vb[3]) * 1.0;
+      I.remember(id, p);
+      var pt = wx == null ? I.nextCenter() : { x: wx, y: wy };
+      return I.place(id, m.name, pt.x, pt.y, { w: Math.max(24, Math.round(vb[2] * s)), h: Math.max(24, Math.round(vb[3] * s)) });
+    }, function (e) { app.toast('送れませんでした（' + e.message + '）'); return null; });
+  };
+
+  // "アイコンを置く…" in the canvas right-click menu (appended after the "xxxを作る" items of the registry)
+  var createItems = K.createItems;
+  K.createItems = function (app, wp) {
+    var out = createItems.call(this, app, wp);
+    out.push({ key: 'create-icon', label: 'アイコンを置く…', action: function () { if (VT.IconPalette) VT.IconPalette.open(); } });
+    return out;
+  };
+
+  return I;
+})();

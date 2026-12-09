@@ -408,7 +408,7 @@ VT.installMenus = function (app) {
   // hook per kind of the chain (base -> derived). A new kind gets move / avatar / style / group / line / delete for free.
   function boxMenu(id, cp) {
     var n = nodes()[id], k = VT.Kinds.get(n), items = [];
-    var ctx = { app: app, gate: gate, lockReason: lockReason, short: short, cp: cp };
+    var ctx = { app: app, gate: gate, lockReason: lockReason, short: short, cp: cp, colorItems: colorItems };
     if (k.editItems) items = items.concat(k.editItems(ctx, id));
     else items.push(gate(lockReason([id]), { key: 'edit', label: '編集', shortcut: 'Enter / F2', action: function () { app.editor.begin(id, false); } }));
     if (k.avatar) items = items.concat(avatarItems(id));
