@@ -386,3 +386,14 @@ body:has(#icon-panel[style*="flex"]) .style-bar { right: 328px; } /* the icon pa
 .tool-palette .tp-glyph { display: block; }
 .tool-palette .tp-label { white-space: nowrap; }
 #canvas.tool-armed, #canvas.tool-armed * { cursor: crosshair; }
+
+/* ---------- link nodes: a pasted URL (web/js/linknode.js) ---------- */
+.link-face { pointer-events: none; }
+.link-face .link-open { pointer-events: all; fill: transparent; cursor: pointer; }
+.link-face .link-open:hover { fill: rgba(43, 125, 233, 0.12); }
+.link-thumb-bg { fill: #e4ebf5; stroke: #cfd8e6; stroke-width: 1; }
+.link-globe { fill: none; stroke: #8da3c2; stroke-width: 1.4; }
+.link-title { font-size: 13px; font-weight: 600; fill: #1d3a5c; }
+.link-host { font-size: 12px; fill: #2468b4; text-decoration: underline; }
+.link-ext { fill: none; stroke: #2468b4; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+#canvas.over-link, #canvas.over-link * { cursor: pointer; }
