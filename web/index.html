@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>VThink</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<svg id="canvas" xmlns="http://www.w3.org/2000/svg">
+  <g id="viewport">
+    <g id="layer-edges"></g>
+    <g id="layer-nodes"></g>
+    <g id="layer-guides"></g>
+    <line id="temp-line" class="temp-line" style="display:none"></line>
+  </g>
+</svg>
+<textarea id="editor" class="editor" spellcheck="false" style="display:none"></textarea>
+<div id="toolbar" class="toolbar">
+  <span class="title">VThink</span>
+  <button id="btn-clear" type="button">クリア</button>
+</div>
+<div id="help" class="help">
+  空白をダブルクリック: 箱を作る ／ 箱をダブルクリック: 文字を編集（Enter 確定・Shift+Enter 改行・Esc／外をクリックで確定）<br>
+  箱の縁や丸いハンドルからドラッグ: 線を引く（空白で離すと新しい箱）／ 選んで Delete: 消す ／ ホイール: ズーム ／ 空白ドラッグ・Space+ドラッグ: 移動
+</div>
+<script src="js/model.js"></script>
+<script src="js/storage.js"></script>
+<script src="js/geometry.js"></script>
+<script src="js/view.js"></script>
+<script src="js/editor.js"></script>
+<script src="js/interaction.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

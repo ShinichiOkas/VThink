@@ -1,0 +1,108 @@
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", "Hiragino Sans", sans-serif;
+  background: #f7f7f4;
+}
+
+#canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: default;
+  user-select: none;
+  background-image: radial-gradient(#d8d8d2 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+#canvas.panning { cursor: grabbing; }
+#canvas.space { cursor: grab; }
+
+/* nodes */
+.node .box {
+  fill: #ffffff;
+  stroke: #555;
+  stroke-width: 1.2;
+}
+.node.selected .box { stroke: #2b7de9; stroke-width: 2.2; }
+.node .edge-band {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 8;
+  pointer-events: stroke;
+  cursor: crosshair;
+}
+.node .label {
+  font-size: 14px;
+  fill: #222;
+  pointer-events: none;
+}
+.node.editing .label { display: none; }
+.node .handle {
+  fill: #2b7de9;
+  stroke: #fff;
+  stroke-width: 1.5;
+  opacity: 0;
+  cursor: crosshair;
+}
+.node:hover .handle, .node.selected .handle { opacity: 1; }
+.node.editing .handle { opacity: 0; pointer-events: none; }
+.node.drop-target .box { stroke: #2b7de9; stroke-width: 2.5; stroke-dasharray: 4 3; }
+
+/* edges */
+.edge .line { stroke: #555; stroke-width: 1.5; fill: none; pointer-events: none; }
+.edge .hit { stroke: transparent; stroke-width: 10; fill: none; pointer-events: stroke; cursor: pointer; }
+.edge.selected .line { stroke: #2b7de9; stroke-width: 2.5; }
+
+.temp-line { stroke: #2b7de9; stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
+.guide { stroke: #e5484d; stroke-width: 1; stroke-dasharray: 4 3; pointer-events: none; }
+
+/* text editor overlay */
+.editor {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  border: 2px solid #2b7de9;
+  border-radius: 4px;
+  background: #fff;
+  color: #222;
+  font-family: inherit;
+  line-height: 1.3;
+  text-align: center;
+  resize: none;
+  overflow: hidden;
+  outline: none;
+  z-index: 10;
+}
+
+.toolbar {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+.toolbar .title { font-weight: 600; color: #333; }
+.toolbar button { font: inherit; padding: 2px 10px; cursor: pointer; }
+
+.help {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  font-size: 11px;
+  color: #666;
+  background: rgba(255, 255, 255, 0.85);
+  border-radius: 4px;
+  padding: 4px 8px;
+  pointer-events: none;
+  line-height: 1.5;
+}

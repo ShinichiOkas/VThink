@@ -1,0 +1,132 @@
+// SVG rendering. Keyed reconcile of nodes and edges; per-client UI state
+// (camera, selection, editing, guides) is passed in and never stored in the model.
+var VT = window.VT || (window.VT = {});
+
+VT.View = function (svg) {
+  this.svg = svg;
+  this.viewport = svg.querySelector('#viewport');
+  this.layerNodes = svg.querySelector('#layer-nodes');
+  this.layerEdges = svg.querySelector('#layer-edges');
+  this.layerGuides = svg.querySelector('#layer-guides');
+  this.tempLine = svg.querySelector('#temp-line');
+  this.nodeEls = {};
+  this.edgeEls = {};
+};
+
+VT.View.NS = 'http://www.w3.org/2000/svg';
+
+VT.View.prototype.el = function (tag, attrs, parent) {
+  var e = document.createElementNS(VT.View.NS, tag);
+  if (attrs) for (var k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+};
+
+VT.View.prototype.render = function (app) {
+  var model = app.model, ui = app.ui, cam = app.camera;
+  this.viewport.setAttribute('transform', 'translate(' + cam.x + ',' + cam.y + ') scale(' + cam.k + ')');
+  this.renderEdges(model, ui);
+  this.renderNodes(model, ui, cam);
+  this.renderGuides(ui, cam);
+  this.renderTemp(ui, cam);
+};
+
+VT.View.prototype.renderNodes = function (model, ui, cam) {
+  var nodes = model.doc.nodes, seen = {};
+  for (var id in nodes) {
+    var n = nodes[id];
+    seen[id] = true;
+    var g = this.nodeEls[id];
+    if (!g) {
+      g = this.el('g', { 'class': 'node', 'data-node-id': id }, this.layerNodes);
+      this.el('rect', { 'class': 'box', rx: 6, ry: 6 }, g);
+      this.el('text', { 'class': 'label', 'text-anchor': 'middle' }, g);
+      this.el('rect', { 'class': 'edge-band', rx: 6, ry: 6, 'data-node-id': id }, g);
+      var anchors = ['n', 'e', 's', 'w'];
+      for (var i = 0; i < 4; i++) this.el('circle', { 'class': 'handle', r: 5, 'data-anchor': anchors[i], 'data-node-id': id }, g);
+      g._text = null;
+      this.nodeEls[id] = g;
+    }
+    var cls = 'node';
+    if (ui.selection && ui.selection.kind === 'node' && ui.selection.id === id) cls += ' selected';
+    if (ui.editingId === id) cls += ' editing';
+    if (ui.dropTargetId === id) cls += ' drop-target';
+    g.setAttribute('class', cls);
+    g.setAttribute('transform', 'translate(' + n.x + ',' + n.y + ')');
+    var box = g.childNodes[0], label = g.childNodes[1], band = g.childNodes[2];
+    box.setAttribute('width', n.w); box.setAttribute('height', n.h);
+    band.setAttribute('width', n.w); band.setAttribute('height', n.h);
+    var text = model.textOf(id);
+    if (g._text !== text || g._w !== n.w || g._h !== n.h) {
+      this.layoutLabel(label, text, n);
+      g._text = text; g._w = n.w; g._h = n.h;
+    }
+    var hp = [[n.w / 2, 0], [n.w, n.h / 2], [n.w / 2, n.h], [0, n.h / 2]];
+    // keep handles a constant screen size
+    var r = 5 / cam.k;
+    for (var j = 0; j < 4; j++) {
+      var h = g.childNodes[3 + j];
+      h.setAttribute('cx', hp[j][0]); h.setAttribute('cy', hp[j][1]); h.setAttribute('r', r);
+      h.setAttribute('stroke-width', 1.5 / cam.k);
+    }
+  }
+  for (var oid in this.nodeEls) {
+    if (!seen[oid]) { this.layerNodes.removeChild(this.nodeEls[oid]); delete this.nodeEls[oid]; }
+  }
+};
+
+VT.View.prototype.layoutLabel = function (label, text, n) {
+  while (label.firstChild) label.removeChild(label.firstChild);
+  var lines = (text || '').split('\n');
+  var T = VT.Text;
+  var total = lines.length * T.LINE_H;
+  var top = (n.h - total) / 2;
+  for (var i = 0; i < lines.length; i++) {
+    var ts = this.el('tspan', { x: n.w / 2, y: top + T.LINE_H * i + T.LINE_H * 0.75 }, label);
+    ts.textContent = lines[i] || '​';
+  }
+};
+
+VT.View.prototype.renderEdges = function (model, ui) {
+  var edges = model.doc.edges, seen = {};
+  for (var id in edges) {
+    var e = edges[id];
+    var p = VT.Geo.edgePoints(model, e);
+    if (!p) continue;
+    seen[id] = true;
+    var g = this.edgeEls[id];
+    if (!g) {
+      g = this.el('g', { 'class': 'edge', 'data-edge-id': id }, this.layerEdges);
+      this.el('line', { 'class': 'line' }, g);
+      this.el('line', { 'class': 'hit', 'data-edge-id': id }, g);
+      this.edgeEls[id] = g;
+    }
+    g.setAttribute('class', 'edge' + (ui.selection && ui.selection.kind === 'edge' && ui.selection.id === id ? ' selected' : ''));
+    for (var i = 0; i < 2; i++) {
+      var l = g.childNodes[i];
+      l.setAttribute('x1', p.x1); l.setAttribute('y1', p.y1);
+      l.setAttribute('x2', p.x2); l.setAttribute('y2', p.y2);
+    }
+  }
+  for (var oid in this.edgeEls) {
+    if (!seen[oid]) { this.layerEdges.removeChild(this.edgeEls[oid]); delete this.edgeEls[oid]; }
+  }
+};
+
+VT.View.prototype.renderGuides = function (ui, cam) {
+  while (this.layerGuides.firstChild) this.layerGuides.removeChild(this.layerGuides.firstChild);
+  var gs = ui.guides || [];
+  for (var i = 0; i < gs.length; i++) {
+    var l = this.el('line', { 'class': 'guide', x1: gs[i].x1, y1: gs[i].y1, x2: gs[i].x2, y2: gs[i].y2 }, this.layerGuides);
+    l.setAttribute('stroke-width', 1 / cam.k);
+  }
+};
+
+VT.View.prototype.renderTemp = function (ui, cam) {
+  var t = ui.tempLine;
+  if (!t) { this.tempLine.style.display = 'none'; return; }
+  this.tempLine.style.display = '';
+  this.tempLine.setAttribute('x1', t.x1); this.tempLine.setAttribute('y1', t.y1);
+  this.tempLine.setAttribute('x2', t.x2); this.tempLine.setAttribute('y2', t.y2);
+  this.tempLine.setAttribute('stroke-width', 1.5 / cam.k);
+};
