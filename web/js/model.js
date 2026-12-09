@@ -14,8 +14,8 @@
 //   contents: Y.Map<id, Y.Map{id, text}>   (shared by avatar nodes in later stages)
 //   edges:    Y.Map<id, Y.Map{id, from:{nodeId, anchor, t?}, to:{nodeId, anchor, t?}, label, dir}>
 //             anchor: 'auto' | 'n' | 'e' | 's' | 'w';  t (0..1, only with n/e/s/w; missing = the midpoint) = the position along that side
-//             route:  'straight' (missing; today's line) | 'ortho' (horizontal / vertical segments only, route.js);
-//             waypoints: [{x, y}, ...] absolute world points a hand-bent ortho route goes through (missing = automatic route)
+//             route:  'straight' (missing; today's line) | 'ortho' (horizontal / vertical segments only, route.js) | 'curve' (smooth Bezier, route.js);
+//             waypoints: [{x, y}, ...] absolute world points a hand-bent ortho route / a curve goes through (missing = automatic route)
 //             label:  text drawn at the line's midpoint ('' = none)
 //             dir:    'forward' (arrowhead at the 'to' end; missing = forward) | 'none' | 'backward' | 'both'
 //             style:  'solid' (missing) | 'dashed' | 'dotted';  width: 1|2 (missing)|4|6;  color: '#rrggbb' (missing = grey)
