@@ -239,3 +239,15 @@ html, body {
 .ctx-header { padding: 2px 12px; font-size: 11px; color: #8a8a8a; }
 .ctx-swatch { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 3px; border: 1px solid #9aa4b2; vertical-align: -2px; }
 .group.layout-center .group-outline { stroke-width: 3.4px !important; stroke: #1f4f99; }
+
+/* ---------- version badge + stale-build banner ---------- */
+.toolbar .build-badge { font-size: 11px; color: #667; background: #f1f3f6; border-radius: 10px; padding: 1px 8px; cursor: pointer; white-space: nowrap; font-family: Consolas, monospace; }
+.toolbar .build-badge.stale { background: #fff1d6; color: #8a5a00; }
+.stale-banner {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 40;
+  display: flex; gap: 12px; align-items: center; justify-content: center;
+  background: #fff1d6; color: #6b4500; border-bottom: 1px solid #e6c36a;
+  padding: 5px 12px; font-size: 13px;
+}
+.stale-banner button { font: inherit; padding: 1px 10px; cursor: pointer; }
+body.has-banner .toolbar { top: 44px; }

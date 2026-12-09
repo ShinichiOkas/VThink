@@ -50,6 +50,7 @@ const SHEETS_DIR = path.join(opts.dataDir, 'sheets');
 fs.mkdirSync(SHEETS_DIR, { recursive: true });
 const blobs = require('./blobs'); // images / attachments: <sheet>.blobs/<sha256>
 const handleBlob = blobs.create(SHEETS_DIR, SHEET_RE);
+const buildInfo = require('./buildinfo').create(ROOT); // version badge / stale detection
 
 // ---------- client bundle (Yjs + y-websocket provider), built in memory at start ----------
 function buildVendorBundle() {
@@ -223,8 +224,8 @@ const server = http.createServer((req, res) => {
   if (handleBlob(req, res, p, url)) return;
   if (p === '/') { res.writeHead(302, { Location: '/s/' + opts.sheet }); res.end(); return; }
   if (p === '/api/ping') {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ app: 'vthink', version: 2, maxBlobBytes: blobs.MAX_BYTES }));
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ app: 'vthink', version: 2, maxBlobBytes: blobs.MAX_BYTES, build: buildInfo.get(), bootCodeTime: buildInfo.bootCodeTime }));
     return;
   }
   if (p === '/vendor/yjs.js') {
@@ -292,6 +293,7 @@ server.listen(opts.port, opts.host, () => {
   const port = server.address().port;
   const url = 'http://localhost:' + port + '/s/' + opts.sheet;
   console.log('VThink host server');
+  console.log('  build: ' + buildInfo.line());
   console.log('  open:  ' + url);
   console.log('  data:  ' + SHEETS_DIR);
   console.log('  (only this PC can connect; press Ctrl+C to stop)');
