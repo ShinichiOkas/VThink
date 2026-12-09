@@ -136,7 +136,7 @@ VT.Clipboard = (function () {
       });
       var file = {
         format: 'vthink-sheet', version: 1, generator: 'VThink clipboard',
-        clip: { v: 1, sheet: app.sheet, origin: location.origin, box: box, roots: roots },
+        clip: { v: 1, id: VT.newId('k'), sheet: app.sheet, origin: location.origin, box: box, roots: roots },
         nodes: nlist, contents: clist, edges: elist
       };
       var payload = file;
@@ -283,7 +283,7 @@ VT.Clipboard = (function () {
       }
       if (!meta || !meta.box || !meta.roots || !parsed.file.nodes.length) { app.toast('貼り付けられるものがありません'); return Promise.resolve([]); }
       // the spot is fixed NOW (the pointer may move while attachments travel)
-      var wp = A.clientToWorld(where), k = app.camera.k || 1, key = strHash(text.length > 400 ? text.slice(0, 200) + text.slice(-200) : text);
+      var wp = A.clientToWorld(where), k = app.camera.k || 1, key = typeof meta.id === 'string' ? meta.id : strHash(text.length > 400 ? text.slice(0, 200) + text.slice(-200) : text); // one copy = one id (a repeat of it is shifted)
       var at = { x: wp.x, y: wp.y }, n = 0;
       var tol = 4 / k;
       if (last && last.key === key && Math.abs(last.x - wp.x) <= tol && Math.abs(last.y - wp.y) <= tol) {

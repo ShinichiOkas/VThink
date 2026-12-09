@@ -201,10 +201,93 @@ def run():
             tl4 = (min(allN[i]["x"] for i in p4["roots"]), min(allN[i]["y"] for i in p4["roots"]))
             check(abs(tl4[0] - ctr["x"]) <= 1 and abs(tl4[1] - ctr["y"]) <= 1, f"paste with the pointer off the sheet goes to the view centre {tl4} vs {ctr}")
 
-            print("PART 1 OK", flush=True)
+            # ------------------------------------------------------------ 2. every kind, whole
+            step("a fresh sheet content: a frame with two boxes + a line, a table, a memo with an inner node + a line on it, an image")
+            pa.evaluate("() => { VT.app.model.apply({type: 'clear'}); VT.app.history.um.clear(); VT.app.sel.clear(); VT.app.requestRender(); }")
+            i1 = make_box(pa, 200, 200, "in1")
+            i2 = make_box(pa, 200, 300, "in2")
+            connect(pa, i1, i2)
+            pa.evaluate("() => VT.app.createFrame(100, 130, 220, 250)")
+            fid = pa.evaluate("() => Object.keys(VT.app.model.doc.nodes).find(i => VT.app.model.doc.nodes[i].type === 'group')")
+            check(N(pa)[i1]["parent"] == fid and N(pa)[i2]["parent"] == fid, "in1 and in2 are inside the frame")
+            tid = pa.evaluate("() => VT.app.createTable(2, 2, {x: 450, y: 150}, [['a1', 'b1'], ['a2', 'b2']])")
+            memo = pa.evaluate("() => VT.app.createNodeAt(900, 220, undefined, 'memo')")
+            ctid = N(pa)[memo]["contentId"]
+            pa.evaluate("([c]) => VT.app.model.apply({type: 'setText', contentId: c, text: 'before {@k3x9a1}the range{/@k3x9a1} after'})", [ctid])
+            tgt = make_box(pa, 900, 420, "tgt")
+            pa.evaluate("([a, b]) => VT.app.connect(a, b, null, null, null, 'k3x9a1')", [tgt, memo])
+            check(any(e["to"].get("anchorId") == "k3x9a1" for e in E(pa).values()), "a line ends on the inner node of the memo")
+            drop_files(pa, 1150, 220, [("pic.png", "image/png", tiny_png())])
+            wait_att(pa, "image", 1)
+            img = att_nodes(pa, "image")[0]
+            pa.mouse.click(1300, 800)
+            shot(pa, "03_kinds_before")
+            before = N(pa)
+            before_e = E(pa)
+            nb = len(before)
+            pa.keyboard.press("Control+a")
+            check(len(selected(pa)) == nb, "Ctrl+A selected everything")
+            key_copy(pa)
+            pa.wait_for_function("() => VT.app.clipboard.lastCopy && VT.app.clipboard.lastCopy.nodes === " + str(nb))
+            pa.mouse.move(100, 520, steps=4)
+            key_paste(pa)
+            pa.wait_for_function(f"() => Object.keys(VT.app.model.doc.nodes).length === {nb * 2}")
+            after = N(pa)
+            nid = new_ids(before, after)
+            check(len(nid) == nb, f"{nb} new boxes")
+            check(all(before[i] == after[i] for i in before), "the originals are untouched (every field)")
+            # frame
+            nf = [i for i in nid if after[i]["type"] == "group"][0]
+            kids = [i for i in nid if after[i]["parent"] == nf]
+            check(sorted(after[i]["text"] for i in kids) == ["in1", "in2"], f"the new frame holds the copies of in1 / in2 {kids}")
+            check(N(pa)[i1]["parent"] == fid, "the originals stay in their own frame")
+            wp = world(pa, 100, 520)
+            roots = [i for i in nid if after[i]["parent"] == "root"]
+            tl = (min(after[i]["x"] for i in roots), min(after[i]["y"] for i in roots))
+            check(abs(tl[0] - wp["x"]) <= 1 and abs(tl[1] - wp["y"]) <= 1, f"whole selection's top-left at the pointer {tl} vs {wp}")
+            # table
+            nt = [i for i in nid if after[i]["type"] == "table"][0]
+            oc = pa.evaluate("id => VT.app.model.doc.nodes[id].cells", tid)
+            nc = pa.evaluate("id => VT.app.model.doc.nodes[id].cells", nt)
+            check(len(nc) == 4 and set(nc.values()).isdisjoint(oc.values()), "the table copy has its own 4 cell contents")
+            tx = pa.evaluate("([c]) => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, VT.app.model.doc.contents[v].text]))", [nc])
+            check(sorted(tx.values()) == ["a1", "a2", "b1", "b2"], f"cell texts copied {tx}")
+            # memo + inner node
+            nm = [i for i in nid if after[i]["type"] == "memo"][0]
+            mt = after[nm]["text"]
+            import re
+            mk = re.findall(r"\{@([a-z0-9]{3,12})\}", mt)
+            check(len(mk) == 1 and mk[0] != "k3x9a1" and "{/@" + mk[0] + "}" in mt, f"the copy's inner-node id is renewed ({mk})")
+            ntg = [i for i in nid if after[i]["text"] == "tgt"][0]
+            ne = [e for e in E(pa).values() if e["to"]["nodeId"] == nm]
+            check(len(ne) == 1 and ne[0]["from"]["nodeId"] == ntg and ne[0]["to"].get("anchorId") == mk[0], f"the copied line ends on the NEW inner node {ne[0]['to']}")
+            check(any(e["to"]["nodeId"] == memo and e["to"].get("anchorId") == "k3x9a1" for e in E(pa).values()), "the original line still ends on the original inner node")
+            # image
+            wait_att(pa, "image", 2)
+            ims = att_nodes(pa, "image")
+            check(len(ims) == 2 and ims[0]["hash"] == ims[1]["hash"] and all(i["loaded"] for i in ims), "both pictures show (the blob is shared on the same sheet)")
+            # all content ids distinct
+            cids = pa.evaluate("() => Object.values(VT.app.model.doc.nodes).map(n => n.contentId)")
+            check(len(set(cids)) == len(cids), "no two boxes share a content (the copies are not avatars)")
+            check(len(E(pa)) == len(before_e) * 2 and all(e["id"] in E(pa) for e in before_e.values()), f"lines doubled {len(E(pa))}")
+            shot(pa, "04_kinds_after")
+
+            step("edit the original table cell and the original memo: the copies do not change")
+            pa.evaluate("([c]) => VT.app.model.apply({type: 'setText', contentId: c, text: 'ORIGINAL EDIT'})", [list(oc.values())[0]])
+            pa.evaluate("([c]) => VT.app.model.apply({type: 'setText', contentId: c, text: 'x'})", [ctid])
+            check(sorted(pa.evaluate("([c]) => Object.values(c).map(v => VT.app.model.doc.contents[v].text)", [nc])) == ["a1", "a2", "b1", "b2"], "the table copy keeps its texts")
+            check("the range" in N(pa)[nm]["text"], "the memo copy keeps its text")
+
+            step("Ctrl+Z once removes the whole big paste")
+            pa.mouse.click(1300, 800)
+            pa.keyboard.press("Control+z")   # the 'x' edit etc. are model ops without a mark: one step
+            pa.keyboard.press("Control+z")
+            pa.wait_for_function(f"() => Object.keys(VT.app.model.doc.nodes).length <= {nb}")
+
+            print("PART 2 OK", flush=True)
             if errors:
                 raise AssertionError("page errors: " + "; ".join(errors))
-            print("S7 CLIPBOARD (part 1) OK", flush=True)
+            print("S7 CLIPBOARD (part 1-2) OK", flush=True)
         except Exception:
             if browser:
                 for i, pg in enumerate([pa, pb]):
