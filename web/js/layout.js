@@ -18,6 +18,7 @@ VT.Layout = {
   NAMES: { free: '自由', radial: 'マインドマップ', tree: 'ツリー', grid: 'グリッド' },
   RING_GAP: 44,   // free space between two rings (radial)
   SEP_GAP: 18,    // free space between neighbours on a ring
+  FAN_MAX: Math.PI * 5 / 6, // widest fan one branch of the mind map may take (150 deg)
   DEPTH_GAP: 56,  // between tree levels
   BREADTH_GAP: 18,// between tree siblings
   GRID_GX: 24,
@@ -140,9 +141,13 @@ VT.Layout = {
     var L = VT.Layout, byId = L.byId(items), adj = L.adjacency(items, edges);
     var root = L.pickRoot([spec.centerNodeId], items, edges);
     var t = L.bfs(root, adj), TWO_PI = Math.PI * 2;
-    // siblings in the order of their own free position around the parent (clockwise from the top)
+    // siblings in the order of their own free position around the parent: clockwise from the top for the
+    // children of the centre; for the others clockwise from the direction pointing away from the centre (so the
+    // order of a finished mind map is its own order again: applying the layout twice changes nothing)
+    function dirOf(c, p) { return Math.atan2(L.cx(byId[c]) - L.cx(byId[p]), -(L.cy(byId[c]) - L.cy(byId[p]))); }
     function key(c, p) {
-      var a = Math.atan2(L.cx(byId[c]) - L.cx(byId[p]), -(L.cy(byId[c]) - L.cy(byId[p])));
+      var a = dirOf(c, p), gp = t.parent[p];
+      if (gp !== undefined) { a -= dirOf(p, gp); a = (a + Math.PI) % TWO_PI; if (a < 0) a += TWO_PI; return Math.round(a * 1e6); }
       if (a < 0) a += TWO_PI;
       return Math.round(a * 1e6);
     }
@@ -152,53 +157,111 @@ VT.Layout = {
         t.kids[p].sort(function (a, b) { var d = key(a, p) - key(b, p); return d || (a < b ? -1 : a > b ? 1 : 0); });
       })(id);
     }
-    var leaves = {};
-    for (var oi = t.order.length - 1; oi >= 0; oi--) {
-      var n = t.order[oi], ks = t.kids[n], s = 0;
-      for (var k = 0; k < ks.length; k++) s += leaves[ks[k]];
-      leaves[n] = ks.length ? s : 1;
-    }
-    // angle (clockwise from the top) of every node = middle of its sector
-    var ang = {}, sector = {};
-    sector[root] = [0, TWO_PI]; ang[root] = 0;
-    for (var qi = 0; qi < t.order.length; qi++) {
-      var cur = t.order[qi], sc = sector[cur], pos0 = sc[0], span = sc[1] - sc[0], kids = t.kids[cur];
-      for (var j = 0; j < kids.length; j++) {
-        var part = span * leaves[kids[j]] / leaves[cur];
-        sector[kids[j]] = [pos0, pos0 + part];
-        ang[kids[j]] = pos0 + part / 2;
-        pos0 += part;
-      }
-    }
-    // ring radii: far enough from the inner ring, and far enough that neighbours on the ring
-    // do not touch (circles around the boxes keep boxes apart)
     var maxDepth = 0;
     t.order.forEach(function (n2) { maxDepth = Math.max(maxDepth, t.depth[n2]); });
-    var rings = [], radius = [0], ext = [0], d;
+    var rings = [], radius = [0], d;
     for (d = 0; d <= maxDepth; d++) rings.push([]);
     t.order.forEach(function (n2) { rings[t.depth[n2]].push(n2); });
-    function diag(n2) { return Math.hypot(byId[n2].w, byId[n2].h); }
-    ext[0] = diag(root) / 2;
+    // Ring radii come first, because how much angle a box needs depends on the ring it sits on (the same arc is a
+    // smaller angle on a bigger ring). The rings start with spacings from the box sizes and are scaled up together
+    // until all the boxes fit into the 360 degrees; the further the rings, the fewer degrees a box needs.
+    var base = [0];
     for (d = 1; d <= maxDepth; d++) {
-      var maxDiag = 0;
-      rings[d].forEach(function (n2) { maxDiag = Math.max(maxDiag, diag(n2)); });
-      ext[d] = maxDiag / 2;
-      var r = radius[d - 1] + ext[d - 1] + ext[d] + L.RING_GAP;
-      var as = rings[d].map(function (n2) { return ang[n2]; }).sort(function (a, b) { return a - b; });
-      if (as.length > 1) {
-        for (var ai = 0; ai < as.length; ai++) {
-          var dl = ai + 1 < as.length ? as[ai + 1] - as[ai] : as[0] + TWO_PI - as[ai];
-          dl = Math.min(dl, TWO_PI - dl);
-          dl = Math.max(dl, 1e-3);
-          r = Math.max(r, (maxDiag + L.SEP_GAP) / (2 * Math.sin(dl / 2)));
+      var hp = 0, hc = 0;
+      rings[d - 1].forEach(function (n2) { hp = Math.max(hp, d === 1 ? Math.max(byId[n2].w, byId[n2].h) / 2 : (byId[n2].w + byId[n2].h) / 4); });
+      rings[d].forEach(function (n2) { hc = Math.max(hc, (byId[n2].w + byId[n2].h) / 4); });
+      base[d] = base[d - 1] + hp + hc + L.RING_GAP;
+    }
+    // the arc a box needs on its ring: its extent along the ring's tangent at angle a (a = null: an average over directions)
+    function arc(n2, a) {
+      var it = byId[n2];
+      return (a === null ? (it.w + it.h) / 2 : it.w * Math.abs(Math.cos(a)) + it.h * Math.abs(Math.sin(a))) + L.SEP_GAP;
+    }
+    // angle each subtree needs at ring scale sc: its own box, or all its children together
+    function needs(sc, ang0) {
+      var th = {};
+      for (var oi = t.order.length - 1; oi >= 0; oi--) {
+        var n = t.order[oi], ks = t.kids[n], s = 0;
+        for (var k = 0; k < ks.length; k++) s += th[ks[k]];
+        th[n] = n === root ? s : Math.max(s, arc(n, ang0 ? ang0[n] : null) / (sc * base[t.depth[n]]));
+      }
+      return th;
+    }
+    // angle (clockwise from the top) of every node = middle of its sector. A branch never gets a fan wider than
+    // FAN_MAX (a lone child, or two, would otherwise wrap round the centre); the rest is spread as equal gaps.
+    // The rings are scaled up (together) just until every box fits into its sector; the angles found at one
+    // round tell how wide the boxes really are along the ring (a wide box needs more room at the top than at
+    // the side), so a few rounds settle both.
+    var ang = null, scale = 1;
+    for (var round = 0; round < 5; round++) {
+      var thetas = needs(1, ang);
+      scale = 1;
+      if (thetas[root] > TWO_PI) {
+        var lo = 1, hi = 2;
+        while (needs(hi, ang)[root] > TWO_PI && hi < 1e4) { lo = hi; hi *= 2; }
+        for (var bi = 0; bi < 40; bi++) {
+          var mid = (lo + hi) / 2;
+          if (needs(mid, ang)[root] > TWO_PI) lo = mid; else hi = mid;
+        }
+        scale = hi; thetas = needs(hi, ang);
+      }
+      var sector = {};
+      ang = {};
+      sector[root] = [0, TWO_PI]; ang[root] = 0;
+      for (var qi = 0; qi < t.order.length; qi++) {
+        var cur = t.order[qi], sc = sector[cur], span = sc[1] - sc[0], kids = t.kids[cur], nk = kids.length;
+        if (!nk) continue;
+        var tot = 0, parts = [], used = 0, j;
+        for (j = 0; j < nk; j++) tot += thetas[kids[j]];
+        for (j = 0; j < nk; j++) { parts[j] = Math.min(span * thetas[kids[j]] / tot, L.FAN_MAX); used += parts[j]; }
+        var free = Math.max(0, span - used), gap = free / nk;
+        var pos0 = sc[0] + gap / 2;
+        if (cur === root && nk <= 2 && free > 1e-9) pos0 = Math.PI / 2 - parts[0] / 2; // one or two children: the first one to the right
+        for (j = 0; j < nk; j++) {
+          sector[kids[j]] = [pos0, pos0 + parts[j]];
+          ang[kids[j]] = pos0 + parts[j] / 2;
+          pos0 += parts[j] + gap;
+        }
+      }
+    }
+    // Every depth is one circle around the centre (so "deeper = further out" holds). A ring is pushed out until
+    // neighbours on it do not touch; afterwards any two boxes that still overlap (a deep box next to a shallow
+    // one) push the outer of the two rings (and all beyond) out, until nothing overlaps.
+    function rectAt(n2, R) {
+      var it = byId[n2], a = ang[n2];
+      return { x: R * Math.sin(a) - it.w / 2, y: -R * Math.cos(a) - it.h / 2, w: it.w, h: it.h };
+    }
+    function hit(p, q, m) { return p.x < q.x + q.w + m && q.x < p.x + p.w + m && p.y < q.y + q.h + m && q.y < p.y + p.h + m; }
+    for (d = 1; d <= maxDepth; d++) {
+      var r = Math.max(scale * base[d], radius[d - 1] + L.RING_GAP);
+      var ord = rings[d].slice().sort(function (a, b) { return (ang[a] % TWO_PI) - (ang[b] % TWO_PI) || (a < b ? -1 : 1); });
+      if (ord.length > 1) {
+        for (var ai = 0; ai < ord.length; ai++) {
+          var nb = ord[(ai + 1) % ord.length];
+          if (nb === ord[ai] || (ord.length === 2 && ai === 1)) continue;
+          for (var guard = 0; guard < 20000 && hit(rectAt(ord[ai], r), rectAt(nb, r), L.SEP_GAP); guard++) r += 3;
         }
       }
       radius[d] = r;
     }
+    var allIds = t.order.slice();
+    for (var pass = 0; pass < 4000; pass++) {
+      var worst = Infinity, recs = {};
+      allIds.forEach(function (n2) { recs[n2] = rectAt(n2, radius[t.depth[n2]]); });
+      for (var pi = 0; pi < allIds.length; pi++) {
+        for (var pj = pi + 1; pj < allIds.length; pj++) {
+          if (hit(recs[allIds[pi]], recs[allIds[pj]], L.SEP_GAP / 2)) {
+            worst = Math.min(worst, Math.max(t.depth[allIds[pi]], t.depth[allIds[pj]]));
+          }
+        }
+      }
+      if (worst === Infinity) break;
+      for (d = Math.max(1, worst); d <= maxDepth; d++) radius[d] += 6;
+    }
     var boxes = {};
     t.order.forEach(function (n2) {
-      var R = radius[t.depth[n2]], a = ang[n2], it = byId[n2];
-      boxes[n2] = { x: R * Math.sin(a) - it.w / 2, y: -R * Math.cos(a) - it.h / 2 };
+      var b = rectAt(n2, radius[t.depth[n2]]);
+      boxes[n2] = { x: b.x, y: b.y };
     });
     var leftover = items.filter(function (it) { return !t.seen[it.id]; }).map(function (it) { return it.id; });
     var role = {}; role[root] = 'center';
