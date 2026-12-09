@@ -6,7 +6,7 @@
 // rel="noopener noreferrer" target="_blank". Raw HTML in the source is shown as text.
 //
 // Supported: # headings (1-6), **bold** / __bold__, *italic* / _italic_, ~~strike~~, `code`, fenced
-// ``` code blocks, - * + bullet lists and 1. numbered lists (nested by indentation), > quotes,
+// ``` code blocks, GFM tables, - * + bullet lists and 1. numbered lists (nested by indentation), > quotes,
 // --- *** ___ horizontal rules, [text](url) links. A single line break inside a paragraph is a <br>
 // (this is a note-taking tool, not a typesetting one).
 var VT = window.VT || (window.VT = {});
@@ -69,11 +69,39 @@ VT.Markdown = (function () {
     return { html: out, next: i };
   }
 
+  // GFM tables: | a | b |  /  |---|:-:|  /  rows. Cells go through inline() (escaped); the only attributes written are fixed alignments.
+  function cells(line) {
+    var s = line.trim().replace(/^\|/, '').replace(/\|$/, ''), out = [], cur = '';
+    for (var k = 0; k < s.length; k++) {
+      if (s[k] === '\\' && s[k + 1] === '|') { cur += '|'; k++; } else if (s[k] === '|') { out.push(cur.trim()); cur = ''; } else cur += s[k];
+    }
+    out.push(cur.trim());
+    return out;
+  }
+  var TSEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+  function table(lines, i) { // -> {html, next} or null
+    if (i + 1 >= lines.length || lines[i].indexOf('|') < 0 || lines[i + 1].indexOf('|') < 0 || !TSEP.test(lines[i + 1])) return null;
+    var head = cells(lines[i]), seps = cells(lines[i + 1]);
+    if (head.length !== seps.length) return null;
+    var al = seps.map(function (c) { return /^:-+:$/.test(c) ? 'center' : /-:$/.test(c) ? 'right' : /^:-/.test(c) ? 'left' : ''; });
+    function row(tag, cs) {
+      var h = '<tr>';
+      for (var c = 0; c < head.length; c++) h += '<' + tag + (al[c] ? ' style="text-align:' + al[c] + '"' : '') + '>' + inline(cs[c] || '') + '</' + tag + '>';
+      return h + '</tr>';
+    }
+    var html = '<table><thead>' + row('th', head) + '</thead><tbody>';
+    i += 2;
+    while (i < lines.length && !/^\s*$/.test(lines[i]) && lines[i].indexOf('|') >= 0) html += row('td', cells(lines[i++]));
+    return { html: html + '</tbody></table>', next: i };
+  }
+
   function blocks(src) {
     var lines = String(src).replace(/\r\n?/g, '\n').split('\n'), out = [], i = 0, m;
     while (i < lines.length) {
       var ln = lines[i];
       if (/^\s*$/.test(ln)) { i++; continue; }
+      var tb = table(lines, i);
+      if (tb) { out.push(tb.html); i = tb.next; continue; }
       if ((m = /^\s*```/.exec(ln))) { // fenced code
         var code = []; i++;
         while (i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i++]);

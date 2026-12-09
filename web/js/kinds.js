@@ -147,6 +147,12 @@ VT.Kinds = {
     return { w: m.w, h: m.h, x: cx - m.w / 2, y: cy - m.h / 2 };
   },
 
+  // May this node be resized? `resizable` is true / false, or a function (n, content) -> bool (a file node is resizable only as a document view)
+  resizableOf: function (n, content) {
+    var r = this.get(n).resizable;
+    return typeof r === 'function' ? !!r(n, content) : !!r;
+  },
+
   // Minimum size when the user resizes a node
   minSizeOf: function (n, content) {
     var k = this.get(n);
