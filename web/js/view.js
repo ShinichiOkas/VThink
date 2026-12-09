@@ -39,6 +39,7 @@ VT.View.prototype.render = function (app) {
   this.renderEdges(model, ui);
   this.renderNodes(model, ui, cam);
   this.renderGuides(ui, cam);
+  VT.Attach.renderResizeTip(this, ui, cam);
   this.renderTemp(ui, cam);
   this.renderMarquee(ui);
   this.renderLocks(model, ui, cam, ui.me);
@@ -61,7 +62,7 @@ VT.View.prototype.renderLocks = function (model, ui, cam, me) {
     }, L);
     // name tag above the box's top-left corner, constant screen size
     var g = this.el('g', { 'class': 'lock-tag', 'data-node-id': id, transform: 'translate(' + (n.x - pad) + ',' + (n.y - pad) + ') scale(' + (1 / cam.k) + ')' }, L);
-    var label = (l.name || '?') + (l.kind === 'edit' ? ' 編集中' : ' 移動中');
+    var label = (l.name || '?') + ' ' + VT.lockWord(l.kind);
     var w = VT.Text.measureSmall(label) + 12;
     this.el('rect', { x: 0, y: -20, width: w, height: 18, rx: 4, ry: 4, fill: l.color }, g);
     var t = this.el('text', { 'class': 'lock-label', x: 6, y: -7 }, g);
@@ -134,7 +135,7 @@ VT.View.prototype.renderNodes = function (model, ui, cam) {
     var lk = ui.locks && ui.locks[id];
     if (lk && lk.clientID === ui.me) lk = null;
     if (lk) cls += ' locked';
-    var tip = lk ? lk.name + ' さんが' + (lk.kind === 'edit' ? '編集中' : '移動中') + '（操作できません）' : '';
+    var tip = lk ? lk.name + ' さんが' + VT.lockWord(lk.kind) + '（操作できません）' : '';
     var title = g.childNodes[7];
     if (title.textContent !== tip) title.textContent = tip;
     if (ui.selection.nodes[id]) cls += ' selected';
@@ -178,6 +179,7 @@ VT.View.prototype.renderNodes = function (model, ui, cam) {
     }
     if (n.type === 'image' || n.type === 'file') VT.Attach.renderFace(this, g, n, model); // web/js/attachments.js
     if (g.lastChild !== mark) g.appendChild(mark); // the avatar mark stays on top of the picture
+    VT.Attach.renderResize(this, g, n, ui, cam); // corner handles of a selected picture (attachments.js); sits just below the mark
   }
   for (var oid in this.nodeEls) {
     if (!seen[oid]) { this.layerNodes.removeChild(this.nodeEls[oid]); delete this.nodeEls[oid]; }

@@ -181,6 +181,12 @@ html, body {
 /* ---------- stage 3: images and file attachments (web/js/attachments.js) ---------- */
 .att-face { pointer-events: none; }
 .att-img { image-rendering: auto; }
+/* corner handles of a selected picture (attachments.js renderResize) */
+.rz-handle { fill: #fff; stroke: #2b7de9; }
+.rz-nw, .rz-se { cursor: nwse-resize; }
+.rz-ne, .rz-sw { cursor: nesw-resize; }
+.rz-tip rect { fill: #1f4f99; opacity: 0.92; }
+.rz-tip text { font-size: 12px; fill: #fff; font-weight: 600; }
 .att-icon { fill: #f3f6fb; stroke: #6b7a90; stroke-width: 1.2; stroke-linejoin: round; }
 .att-ext { font-size: 8px; font-weight: 700; fill: #3d5a80; }
 .att-name { font-size: 14px; fill: #222; }

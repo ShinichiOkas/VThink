@@ -55,6 +55,8 @@ VT.Interaction.prototype.hit = function (target) {
   if (!t) return { kind: 'empty' };
   var am = t.closest('.avatar-mark');
   if (am) return { kind: 'avatar-mark', nodeId: am.getAttribute('data-node-id') };
+  var rzh = t.closest('.rz-handle'); // corner handle of a selected picture (attachments.js)
+  if (rzh) return { kind: 'resize', nodeId: rzh.getAttribute('data-node-id'), corner: rzh.getAttribute('data-corner') };
   var gg = t.closest('.group-grab'); // a group's outline or title strip
   if (gg) return { kind: 'group', nodeId: gg.getAttribute('data-node-id') };
   var h = t.closest('.handle');
@@ -137,6 +139,7 @@ VT.Interaction.prototype.onDown = function (e) {
     app.jumpToNextAvatar(h.nodeId);
     return;
   }
+  if (h.kind === 'resize') { this.startResize(e, h, wp); return; }
   // someone else is dragging/editing this box (or moving a group it is in): it is visible
   // but cannot be grabbed (spec 6)
   var grab = h.kind === 'node' || h.kind === 'group';
@@ -199,6 +202,20 @@ VT.Interaction.prototype.startMove = function (id, sp, wp, shift) {
   };
 };
 
+// Grab a corner handle of a picture: resize about the opposite corner. Refused (toast) while
+// someone else holds the picture; otherwise it is soft-locked ('resize') until released.
+VT.Interaction.prototype.startResize = function (e, h, wp) {
+  var app = this.app, n = app.model.node(h.nodeId);
+  var drop = function (self) { try { self.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ } };
+  if (!n || n.type !== 'image' || app.deniedByLock(h.nodeId)) { drop(this); return; }
+  if (!app.presence.acquire([h.nodeId], 'resize').length) { drop(this); return; }
+  var cx = h.corner.charAt(1) === 'e' ? n.x + n.w : n.x, cy = h.corner.charAt(0) === 's' ? n.y + n.h : n.y;
+  this.mode = 'resize';
+  this.drag = { nodeId: h.nodeId, corner: h.corner, start: { x: n.x, y: n.y, w: n.w, h: n.h }, off: { x: cx - wp.x, y: cy - wp.y }, startScreen: this.screenPt(e), moved: false };
+  app.sel.only('node', h.nodeId);
+  app.requestRender();
+};
+
 VT.Interaction.prototype.startPan = function (sp) {
   var c = this.app.camera;
   this.mode = 'pan';
@@ -238,6 +255,16 @@ VT.Interaction.prototype.onMove = function (e) {
     app.model.apply({ type: 'batch', ops: ops }); // one transaction: others see the group move as one
     var tg = app.dropTarget(d.mv, d.nodeId); // the group a drop here puts it in: highlighted
     app.ui.dropGroupId = tg !== 'root' ? tg : null;
+  } else if (this.mode === 'resize') {
+    var rn = app.model.node(d.nodeId);
+    if (!rn) { this.cancel(); return; }
+    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
+    d.moved = true;
+    var r = VT.Attach.resizeRect(d.start, d.corner, { x: wp.x + d.off.x, y: wp.y + d.off.y }, shiftOf(e));
+    app.model.apply({ type: 'updateNode', id: d.nodeId, patch: { x: r.x, y: r.y, w: r.w, h: r.h } });
+    var tx = d.corner.charAt(1) === 'e' ? r.x + r.w : r.x, ty = d.corner.charAt(0) === 's' ? r.y + r.h : r.y;
+    app.ui.resizeTip = { x: tx, y: ty, text: r.w + ' × ' + r.h + (shiftOf(e) ? '  縦横比: 自由' : '  縦横比を保つ（Shift で自由）') };
+    app.requestRender();
   } else if (this.mode === 'tres') {
     var T = VT.Table, v = d.axis === 'col' ? wp.x - d.startWorld.x : wp.y - d.startWorld.y;
     if (!d.moved && Math.abs(v) < 1) return;
@@ -296,6 +323,9 @@ VT.Interaction.prototype.onUp = function (e) {
       // dropped outside its group = leaves it; onto another group = joins it
       app.endMove(d.mv);
     }
+  } else if (mode === 'resize') {
+    app.presence.release();
+    app.ui.resizeTip = null;
   } else if (mode === 'marquee') {
     app.ui.marquee = null;
   } else if (mode === 'link') {
@@ -351,6 +381,11 @@ VT.Interaction.prototype.cancel = function () {
   this.app.ui.marquee = null;
   this.app.ui.dropAnchor = null;
   if (mode === 'move' && d) { this.app.presence.release(); this.app.abortMove(); }
+  if (mode === 'resize' && d) { // lost the lock to someone else (or the picture is gone): put the size back
+    this.app.presence.release();
+    this.app.ui.resizeTip = null;
+    if (d.moved && this.app.model.node(d.nodeId)) this.app.model.apply({ type: 'updateNode', id: d.nodeId, patch: d.start });
+  }
   this.app.requestRender();
 };
 
@@ -358,6 +393,7 @@ VT.Interaction.prototype.cancel = function () {
 // keep moving the rest. Nothing left -> stop the drag.
 VT.Interaction.prototype.dropFromGroup = function (nodeId) {
   var d = this.drag;
+  if (this.mode === 'resize' && d && d.nodeId === nodeId) { this.cancel(); return true; } // a picture being resized was grabbed by someone else first
   if (this.mode !== 'move' || !d || !d.group) return false;
   var before = d.group.length;
   d.group = d.group.filter(function (g) { return g.id !== nodeId; });
