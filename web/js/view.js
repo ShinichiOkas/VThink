@@ -25,6 +25,10 @@ VT.View.prototype.el = function (tag, attrs, parent) {
 VT.View.prototype.render = function (app) {
   var model = app.model, ui = app.ui, cam = app.camera;
   this.viewport.setAttribute('transform', 'translate(' + cam.x + ',' + cam.y + ') scale(' + cam.k + ')');
+  // dot grid follows the camera so panning/zooming is visible on an empty sheet
+  var gs = 24 * cam.k;
+  this.svg.style.backgroundSize = gs + 'px ' + gs + 'px';
+  this.svg.style.backgroundPosition = cam.x + 'px ' + cam.y + 'px';
   this.renderEdges(model, ui);
   this.renderNodes(model, ui, cam);
   this.renderGuides(ui, cam);

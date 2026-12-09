@@ -112,6 +112,7 @@ def run():
             page.mouse.dblclick(320, 300)
             wait_editor(page)
             page.keyboard.type("idea A")
+            shot(page, "00_typing")
             page.mouse.click(900, 120)
             a = node_by_text(page, "idea A")
             check(abs(a["cx"] - 320) < 2 and abs(a["cy"] - 300) < 2, f"box A centered at the click ({a['cx']:.0f},{a['cy']:.0f})")
