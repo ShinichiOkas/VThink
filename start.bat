@@ -6,13 +6,11 @@ rem   Stage 2+: when server\main.js exists, starts the local host server with No
 cd /d "%~dp0"
 
 if exist "server\main.js" (
-  where node >nul 2>nul || (
-    if exist "%ProgramFiles%\nodejs\node.exe" set "PATH=%ProgramFiles%\nodejs;%PATH%"
-  )
-  where node >nul 2>nul || (
-    echo ERROR: Node.js not found. Run install.bat first.
+  if not exist "%~dp0.tools\node\node.exe" (
+    echo ERROR: Node.js not found in .tools\node. Run install.bat first.
     exit /b 1
   )
+  set "PATH=%~dp0.tools\node;%PATH%"
   if not exist "node_modules" (
     echo ERROR: node_modules missing. Run install.bat first.
     exit /b 1

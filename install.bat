@@ -52,15 +52,13 @@ echo [4/6] Installing Playwright Chromium...
   exit /b 1
 )
 
-echo [5/6] Checking Node.js and installing npm dependencies...
-where node >nul 2>nul || (
-  if exist "%ProgramFiles%\nodejs\node.exe" set "PATH=%ProgramFiles%\nodejs;%PATH%"
-)
-where node >nul 2>nul || (
-  echo ERROR: Node.js not found. Install it: winget install OpenJS.NodeJS.LTS
+echo [5/6] Fetching portable Node.js into .tools\node and installing npm dependencies...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\get-node.ps1" || (
+  echo ERROR: failed to fetch portable Node.js
   exit /b 1
 )
-for /f "delims=" %%V in ('node --version') do echo     node %%V
+set "PATH=%~dp0.tools\node;%PATH%"
+for /f "delims=" %%V in ('node --version') do echo     using node %%V from .tools\node
 if exist package.json (
   if exist package-lock.json (
     call npm ci || (
