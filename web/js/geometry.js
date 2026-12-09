@@ -32,25 +32,70 @@ VT.Geo = {
     return VT.Geo.clipToBox(n, otherRef);
   },
 
-  // Reference point of an edge end (used by the opposite end for 'auto').
-  refPoint: function (n, anchor) {
-    if (anchor && anchor !== 'auto') return VT.Geo.anchorPoint(n, anchor);
-    return VT.Geo.center(n);
+  // Outward unit normal of a fixed anchor.
+  NORMALS: { n: { x: 0, y: -1 }, s: { x: 0, y: 1 }, e: { x: 1, y: 0 }, w: { x: -1, y: 0 } },
+  STUB: 20, // world units a fixed-anchor end leaves its box along the normal
+
+  // Outer end of a fixed anchor's stub (null for 'auto').
+  stubPoint: function (n, anchor) {
+    var nv = VT.Geo.NORMALS[anchor];
+    if (!nv) return null;
+    var a = VT.Geo.anchorPoint(n, anchor), s = VT.Geo.STUB;
+    return { x: a.x + nv.x * s, y: a.y + nv.y * s };
   },
 
+  // Reference point of an edge end (used by the opposite end for 'auto').
+  // A fixed end is seen from its stub's outer end, so the auto end faces the stub.
+  refPoint: function (n, anchor) {
+    return VT.Geo.stubPoint(n, anchor) || VT.Geo.center(n);
+  },
+
+  // Edge path: p1 [stub of from] [stub of to] p2. A fixed anchor first leaves its box
+  // outward along the anchor's normal, so the line and its arrowhead are not hidden
+  // under the box when the other end lies on the far side.
+  // x1..y2 are the two ends; mx,my the point halfway along the path (label position).
   edgePoints: function (model, e) {
     var a = model.node(e.from.nodeId), b = model.node(e.to.nodeId);
     if (!a || !b) return null;
     var p1 = VT.Geo.endPoint(a, e.from.anchor, VT.Geo.refPoint(b, e.to.anchor));
     var p2 = VT.Geo.endPoint(b, e.to.anchor, VT.Geo.refPoint(a, e.from.anchor));
-    return { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y };
+    var s1 = VT.Geo.stubPoint(a, e.from.anchor), s2 = VT.Geo.stubPoint(b, e.to.anchor);
+    var pts = [p1];
+    if (s1) pts.push(s1);
+    if (s2) pts.push(s2);
+    pts.push(p2);
+    var m = VT.Geo.pathMidpoint(pts);
+    return { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, pts: pts, mx: m.x, my: m.y };
   },
 
-  // Box (world units) of an edge label centered on the line's midpoint.
+  // Point halfway along a polyline's length.
+  pathMidpoint: function (pts) {
+    var total = 0, i, d;
+    for (i = 1; i < pts.length; i++) total += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    var half = total / 2;
+    for (i = 1; i < pts.length; i++) {
+      d = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+      if (d >= half && d > 1e-9) {
+        var t = half / d;
+        return { x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * t, y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * t };
+      }
+      half -= d;
+    }
+    return { x: (pts[0].x + pts[pts.length - 1].x) / 2, y: (pts[0].y + pts[pts.length - 1].y) / 2 };
+  },
+
+  // SVG polyline `points` attribute.
+  pointsAttr: function (pts) {
+    var out = [];
+    for (var i = 0; i < pts.length; i++) out.push(pts[i].x + ',' + pts[i].y);
+    return out.join(' ');
+  },
+
+  // Box (world units) of an edge label centered on the path's midpoint.
   // Empty text still gets a small box (used by the editor and the lock tag).
   labelBox: function (p, text) {
     var T = VT.Text, m = T.measureLabel(text);
-    var cx = (p.x1 + p.x2) / 2, cy = (p.y1 + p.y2) / 2;
+    var cx = p.mx, cy = p.my;
     return { cx: cx, cy: cy, x: cx - m.w / 2, y: cy - m.h / 2, w: m.w, h: m.h, lines: m.lines };
   },
 

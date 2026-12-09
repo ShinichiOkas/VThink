@@ -54,12 +54,19 @@ def nodes(page):
 def edges(page):
     return page.evaluate(
         """() => Array.from(document.querySelectorAll('#layer-edges .edge')).map(g => {
-            const l = g.querySelector('.line');
+            const l = g.querySelector('.line');  // polyline: end [stubs of fixed anchors] end
             const m = l.getCTM();
-            const p = (x, y) => { const q = new DOMPoint(x, y).matrixTransform(m); return {x: q.x, y: q.y}; };
-            const a = p(+l.getAttribute('x1'), +l.getAttribute('y1'));
-            const b = p(+l.getAttribute('x2'), +l.getAttribute('y2'));
-            return {id: g.dataset.edgeId, x1: a.x, y1: a.y, x2: b.x, y2: b.y};
+            const pts = Array.from(l.points).map(pt => { const q = new DOMPoint(pt.x, pt.y).matrixTransform(m); return {x: q.x, y: q.y}; });
+            const a = pts[0], b = pts[pts.length - 1];
+            // point halfway along the path (where the label sits)
+            let total = 0; for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i].x - pts[i-1].x, pts[i].y - pts[i-1].y);
+            let half = total / 2, mid = {x: (a.x + b.x) / 2, y: (a.y + b.y) / 2};
+            for (let i = 1; i < pts.length; i++) {
+                const d = Math.hypot(pts[i].x - pts[i-1].x, pts[i].y - pts[i-1].y);
+                if (d >= half && d > 1e-9) { mid = {x: pts[i-1].x + (pts[i].x - pts[i-1].x) * half / d, y: pts[i-1].y + (pts[i].y - pts[i-1].y) * half / d}; break; }
+                half -= d;
+            }
+            return {id: g.dataset.edgeId, x1: a.x, y1: a.y, x2: b.x, y2: b.y, mx: mid.x, my: mid.y, pts: pts};
         })"""
     )
 

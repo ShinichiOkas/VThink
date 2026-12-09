@@ -72,7 +72,7 @@ def wait_label(page, edge_id, text, timeout=5000):
 def check_label_at_midpoint(page, edge_id, who):
     e = edge_on_screen(page, edge_id)
     lab = label_info(page, edge_id)
-    mx, my = (e["x1"] + e["x2"]) / 2, (e["y1"] + e["y2"]) / 2
+    mx, my = e["mx"], e["my"]
     check(lab["shown"] and abs(lab["cx"] - mx) < 1.5 and abs(lab["cy"] - my) < 1.5,
           f"{who}: label '{lab['text']}' centered on the line midpoint ({lab['cx']:.1f},{lab['cy']:.1f}) vs ({mx:.1f},{my:.1f})")
     # the line is drawn under the label background: the background is opaque
@@ -150,7 +150,7 @@ def run():
 
             step("Alice double-clicks the line -> label editor at the midpoint; Bob sees her lock")
             e = edge_on_screen(pa, eid)
-            mx, my = (e["x1"] + e["x2"]) / 2, (e["y1"] + e["y2"]) / 2
+            mx, my = e["mx"], e["my"]
             pa.mouse.dblclick(mx, my)
             wait_editor(pa)
             ed = pa.evaluate("() => { const r = document.getElementById('editor').getBoundingClientRect(); return {cx: r.x + r.width / 2, cy: r.y + r.height / 2}; }")
@@ -281,9 +281,30 @@ def run():
             end_at_east(pb, "Bob")
             shot(pb, "08_bob_fixed_anchor_after_move")
 
+            step("A lies on the far side of C's east anchor -> the line leaves east first; the arrowhead is outside C and visible")
+            for p, who in ((pa, "Alice"), (pb, "Bob")):
+                cc = node_by_text(p, "C")
+                aa = node_by_text(p, "A")
+                check(aa["cx"] < cc["x"], f"{who}: A is left of C, i.e. behind C's east anchor")
+                e2 = edge_on_screen(p, eid2)
+                check(len(e2["pts"]) == 3 and e2["pts"][1]["x"] > cc["x"] + cc["w"] + 5 and abs(e2["pts"][1]["y"] - cc["cy"]) < 1,
+                      f"{who}: path A -> stub east of C -> C's east midpoint {[(round(q['x']), round(q['y'])) for q in e2['pts']]}")
+                head = p.evaluate(f"""() => {{ const a = document.querySelector('.edge[data-edge-id="{eid2}"] .arrow');
+                    const m = a.getCTM(); const nums = (a.getAttribute('d').match(/-?[\\d.]+(e-?\\d+)?/g) || []).map(Number);
+                    const v = []; for (let i = 0; i + 1 < nums.length; i += 2) {{ const q = new DOMPoint(nums[i], nums[i + 1]).matrixTransform(m); v.push({{x: q.x, y: q.y}}); }}
+                    return v; }}""")
+                right = cc["x"] + cc["w"]
+                check(len(head) == 3 and abs(head[0]["x"] - right) < 1 and all(v["x"] > right + 3 for v in head[1:]),
+                      f"{who}: arrowhead tip on C's east edge, its body outside C {[(round(v['x'], 1), round(v['y'], 1)) for v in head]}")
+                cx = sum(v["x"] for v in head) / 3
+                cy = sum(v["y"] for v in head) / 3
+                top = p.evaluate(f"(() => {{ const el = document.elementFromPoint({cx}, {cy}); const g = el && el.closest('.edge, .node'); return g ? (g.dataset.edgeId || 'node:' + g.dataset.nodeId) : null; }})()")
+                check(top == eid2, f"{who}: nothing covers the arrowhead (topmost at its center: {top})")
+            shot(pb, "08b_bob_far_side_anchor_arrow")
+
             step("empty label = none: Alice types on the A->C line, erases it, Enter")
             e2 = edge_on_screen(pa, eid2)
-            pa.mouse.dblclick((e2["x1"] + e2["x2"]) / 2, (e2["y1"] + e2["y2"]) / 2)
+            pa.mouse.dblclick(e2["mx"], e2["my"])
             wait_editor(pa)
             pa.keyboard.type("x")
             pb.wait_for_function(f"VT.app.model.edge('{eid2}').label === 'x'")

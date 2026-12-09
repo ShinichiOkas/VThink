@@ -177,8 +177,8 @@ VT.View.prototype.renderEdges = function (model, ui) {
     var g = this.edgeEls[id];
     if (!g) {
       g = this.el('g', { 'class': 'edge', 'data-edge-id': id }, this.layerEdges);
-      this.el('line', { 'class': 'line' }, g);
-      this.el('line', { 'class': 'hit', 'data-edge-id': id }, g);
+      this.el('polyline', { 'class': 'line' }, g);                     // [0] p1 [stubs] p2
+      this.el('polyline', { 'class': 'hit', 'data-edge-id': id }, g);  // [1]
       this.el('path', { 'class': 'arrow' }, g);                       // [2] arrowheads
       var lg = this.el('g', { 'class': 'edge-label', 'data-edge-id': id }, g); // [3] label
       this.el('rect', { 'class': 'label-bg', rx: 3, ry: 3 }, lg);
@@ -196,11 +196,9 @@ VT.View.prototype.renderEdges = function (model, ui) {
     g.setAttribute('class', cls);
     var tip = lk ? lk.name + ' さんがラベルを編集中（操作できません）' : '';
     if (g.childNodes[4].textContent !== tip) g.childNodes[4].textContent = tip;
-    for (var i = 0; i < 2; i++) {
-      var l = g.childNodes[i];
-      l.setAttribute('x1', p.x1); l.setAttribute('y1', p.y1);
-      l.setAttribute('x2', p.x2); l.setAttribute('y2', p.y2);
-    }
+    var pa = VT.Geo.pointsAttr(p.pts);
+    g.childNodes[0].setAttribute('points', pa);
+    g.childNodes[1].setAttribute('points', pa);
     this.renderArrow(g.childNodes[2], p, e.dir || 'forward');
     this.renderEdgeLabel(g, p, e.label || '');
   }
@@ -211,17 +209,19 @@ VT.View.prototype.renderEdges = function (model, ui) {
 
 VT.View.ARROW_SIZE = 11; // world units
 
-// dir: 'forward' = tip at the 'to' end, 'both' = both ends, 'none' = no arrowhead
+// dir: 'forward' = tip at the 'to' end, 'both' = both ends, 'none' = no arrowhead.
+// Each head follows the path's end segment, so on a fixed anchor it lies on the
+// outward stub (outside the box), pointing into the anchor.
 VT.View.prototype.renderArrow = function (path, p, dir) {
-  var s = VT.View.ARROW_SIZE, d = '';
-  if (dir === 'forward' || dir === 'both') d += VT.Geo.arrowPath(p.x1, p.y1, p.x2, p.y2, s);
-  if (dir === 'both') d += ' ' + VT.Geo.arrowPath(p.x2, p.y2, p.x1, p.y1, s);
+  var s = VT.View.ARROW_SIZE, d = '', q = p.pts, n = q.length;
+  if (dir === 'forward' || dir === 'both') d += VT.Geo.arrowPath(q[n - 2].x, q[n - 2].y, q[n - 1].x, q[n - 1].y, s);
+  if (dir === 'both') d += ' ' + VT.Geo.arrowPath(q[1].x, q[1].y, q[0].x, q[0].y, s);
   path.setAttribute('d', d);
   path.setAttribute('data-dir', dir);
   path.style.display = d ? '' : 'none';
 };
 
-// Label at the line's midpoint, on a background so the line does not cross the text.
+// Label at the path's midpoint, on a background so the line does not cross the text.
 VT.View.prototype.renderEdgeLabel = function (g, p, text) {
   var lg = g.childNodes[3];
   if (!text) { lg.style.display = 'none'; return; }
