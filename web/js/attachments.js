@@ -69,68 +69,7 @@ VT.Attach = {
     }
   },
 
-  // ---------- resizing a picture (stage 6) ----------
-  // A selected picture shows 4 corner handles (drawn into its <g class="node"> by renderResize, called
-  // from view.js). Dragging one resizes about the opposite corner: the aspect ratio is kept unless
-  // Shift is held. The new x/y/w/h go through Model.apply (updateNode), one undo step per drag, and
-  // the node is soft-locked ('resize') while dragging. The midpoint circles stay connection handles.
-  MIN_SIDE: 24,   // shortest side of a picture (world units), same floor as a new picture
-  MAX_SIDE_PX: 4000,
-  RZ_CORNERS: ['nw', 'ne', 'se', 'sw'],
-  RZ_HINT: 'ドラッグでサイズ変更（縦横比を保つ・Shift で自由）',
-
-  renderResize: function (view, g, n, ui, cam) {
-    var A = VT.Attach, lk = ui.locks && ui.locks[n.id];
-    var show = n.type === 'image' && !!ui.selection.nodes[n.id] && Object.keys(ui.selection.nodes).length === 1 &&
-      !(lk && lk.clientID !== ui.me) && ui.editingId !== n.id;
-    if (!g._rz) {
-      if (!show) return;
-      var rz = g._rz = view.el('g', { 'class': 'rz' });
-      for (var i = 0; i < 4; i++) {
-        var hd = view.el('rect', { 'class': 'rz-handle rz-' + A.RZ_CORNERS[i], 'data-corner': A.RZ_CORNERS[i], 'data-node-id': n.id }, rz);
-        view.el('title', null, hd).textContent = A.RZ_HINT;
-      }
-    }
-    g._rz.style.display = show ? '' : 'none';
-    if (!show) return;
-    if (g._rz.parentNode !== g || g._rz.nextSibling !== g._mark) g.insertBefore(g._rz, g._mark); // above the picture, below the avatar mark
-    var s = 9 / cam.k, pts = { nw: [0, 0], ne: [n.w, 0], se: [n.w, n.h], sw: [0, n.h] };
-    for (var j = 0; j < 4; j++) {
-      var r = g._rz.childNodes[j], p = pts[r.getAttribute('data-corner')];
-      r.setAttribute('x', p[0] - s / 2); r.setAttribute('y', p[1] - s / 2);
-      r.setAttribute('width', s); r.setAttribute('height', s);
-      r.setAttribute('stroke-width', 1.5 / cam.k);
-    }
-  },
-
-  // New rectangle for dragging `corner` ('nw'|'ne'|'se'|'sw') of `start` {x,y,w,h} to world point `p`;
-  // the opposite corner stays put. free = false keeps start's aspect ratio.
-  resizeRect: function (start, corner, p, free) {
-    var A = VT.Attach, MIN = A.MIN_SIDE, MAX = A.MAX_SIDE_PX;
-    var sx = corner.charAt(1) === 'e' ? 1 : -1, sy = corner.charAt(0) === 's' ? 1 : -1;
-    var fx = sx > 0 ? start.x : start.x + start.w, fy = sy > 0 ? start.y : start.y + start.h;
-    var w = sx * (p.x - fx), h = sy * (p.y - fy);
-    if (free) {
-      w = Math.min(MAX, Math.max(MIN, w)); h = Math.min(MAX, Math.max(MIN, h));
-    } else {
-      var k = Math.max(w / start.w, h / start.h);
-      var kmin = Math.max(MIN / start.w, MIN / start.h), kmax = Math.min(MAX / start.w, MAX / start.h);
-      k = Math.min(kmax, Math.max(kmin, k));
-      w = start.w * k; h = start.h * k;
-    }
-    w = Math.round(w); h = Math.round(h);
-    return { x: sx > 0 ? fx : fx - w, y: sy > 0 ? fy : fy - h, w: w, h: h };
-  },
-
-  // The size read-out and the Shift hint next to the corner being dragged (screen-constant size).
-  renderResizeTip: function (view, ui, cam) {
-    var t = ui.resizeTip;
-    if (!t) return;
-    var g = view.el('g', { 'class': 'rz-tip', transform: 'translate(' + t.x + ',' + t.y + ') scale(' + (1 / cam.k) + ')' }, view.layerGuides);
-    var w = VT.Text.measureSmall(t.text) + 12;
-    view.el('rect', { x: 10, y: 10, width: w, height: 20, rx: 4, ry: 4 }, g);
-    view.el('text', { x: 16, y: 24 }, g).textContent = t.text;
-  },
+  // (resizing a picture: the generic corner handles of kinds.js VT.Resize; the image kind is `resizable` + `keepAspect`)
 
   // Shorten a name (keeping its end, usually the extension) to fit `px` at 14px.
   fit: function (name, px) {

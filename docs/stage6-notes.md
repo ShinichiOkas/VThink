@@ -1,0 +1,64 @@
+# 段 6（ノード種の基底継承と新しいノード種）の作りと、仕様からずれた所
+
+仕様は `docs/spec-draft.md` 3.6。テストは `tests/e2e/s6_node_kinds.py`。
+
+## 作り
+
+### 種類（kind）のレジストリ — `web/js/kinds.js`
+
+- ノードの種類 = ノードの `type` 属性。レジストリ `VT.Kinds` に `define(名前, 仕様)` で登録する。`get(名前 | ノード)` は**プロトタイプの鎖で親の仕様を受け継ぐ**解決済みの仕様を返す（`parent` を省くと基底 `text`）。知らない名前・`type` が無いノード・別名 `box` は基底の `text` を返す。
+- 基底 `text` = 今までの箱。定義はすべてここにあり、派生は上書きするものだけを書く。`group`・`table`・`attachment`（→ `image`・`file`）・`memo`・`doc`・`class` も同じ登録簿の 1 種類（`web/js/nodekinds.js`）。
+- 既存データ互換: `Model.rebuild()` が `type` の無いノードのミラーに `'text'` を入れる（Y.Doc は書き換えない）。`addNode` が `type` を省くと基底。古い `data/sheets/*.yjs` はそのまま読める。`Model.apply` の API は変えていない（`addNode` に種類固有の content キー〈`contentFields`〉の既定を足すだけ）。
+
+### 拡張点（`VT.Kinds.define('名前', {...})` に書けるもの。全部省略可）
+
+| キー | 内容 |
+|---|---|
+| `parent` | 親の種類（既定 `text`）。以下の値・関数は鎖で受け継ぐ |
+| `label` / `createLabel` / `creatable` | メニューの「…を作る」。`creatable` な種類は空白の右クリックに自動で並ぶ（`Kinds.createItems`） |
+| `look` | `{bg, bcolor, bstyle, bwidth, rx}` 既定の見た目。**ノードに属性が無いとき**に使う（鎖でキーごとに合成）。メニューの「標準」＝この既定に戻す |
+| `content` / `contentFields` | 新規ノードの中身の初期値（鎖で合成）／種類固有の content のキーと既定（Yjs に入る。クラスの `props`・`ops`） |
+| `fields` / `fieldAt(n, content, ローカル座標)` | エディタが編集できる content のキー／ダブルクリック位置が編集する区画 |
+| `size(content)` / `measure(text, style, n)` / `fit(n, content, style)` / `minSize` / `resizable` / `keepAspect` / `maxSize` | 新規サイズ／文字に合わせた自動サイズ（箱・メモ）／中身が収まる最小サイズ（文章・クラスは**伸びるだけ**）／四隅のつまみで大きさを変える（`VT.Resize`・画像だけ縦横比を保つ） |
+| `render(view, g, n, model, ui, cam)` / `ownLabel` | ノードの `<g>` に面を描く（`Kinds.face` がキャッシュ）／基底の中央文字を描かない |
+| `editor(n, field, content, style)` / `enterCommits(field)` | textarea の位置と見た目／Enter で確定するか（しないなら Ctrl+Enter） |
+| `activate(app, id, field)` | ダブルクリック・Enter の動作（添付は開く）。省くと文字の編集 |
+| `editItems(ctx, id)` / `extraItems(ctx, id)` / `frameOnly` / `menu(ctx, items, id)` | 右クリックメニューの拡張（編集の項目・「線を引く…」の後ろ・スタイルを背景と枠だけにする・自由な書き換え。鎖の根から順に呼ぶ） |
+| `avatar` / `textStyle` / `composite` | 能力の旗（化身を作れる／フォント・文字色が効く／グループ・表のように専用の描画） |
+
+`VT.Kinds.can(ノード, '旗')`・`extend(名前, 追加の仕様)`（登録後にフックを足す。`menus.js` が group・table に `nodeMenu` を付ける）・`isKind(ノード, 名前)`・`lookOf(ノード)`（属性＋種類の既定）・`sizeFor(ノード, content)`・`newNode(種類, x, y, 親)` が基底側の道具。これまで `type === 'group' / 'table' / 'text' / 'image'` を直に見ていた所（化身・描画・スタイルのメニュー・エディタ・添付の面）はこれらに置き換えた。
+
+### エッジ — `VT.EdgeKinds`（同じ構造）
+
+基底 `line`（`type` 属性なし）が `defaults {dir, style, width, color}`・`render(view, g, e, p, model)`・`menu(ctx, items, eids)` を持つ。`EdgeKinds.attr(e, 名前)` が「エッジの値、無ければ最寄りの種類の既定」を返し、描画（太さ・線種・矢印・色）とメニューの ✓ はこれを使う。新しい線の種類は `VT.EdgeKinds.define('名前', {defaults: {...}})` ＋ `app.connect(from, to, anchor, '名前')`（`type` を保存する。基底は保存しない）。メニューの UI で線の種類を選ぶ所は作っていない（依頼は拡張点まで）。
+
+### 新しい種類
+
+- **memo**: `look` 黄色・濃い黄の枠・直角に近い角、右下の折り目（`render`）と CSS の影。`measure` が最小 120×84。編集は基底そのまま。
+- **doc**: `look` 白・灰青の細い枠・角丸 5。面は `<foreignObject>` に `VT.Markdown.render` の HTML（`web/js/markdown.js`）。`fit` は見えない同じ幅の `div` に描いて `scrollHeight` を測る（伸びるだけ）。`resizable`。`enterCommits` なし。
+- **class**: `look` 薄い青・濃い青・直角。名前 30 px の帯 ＋ プロパティ（行数×18＋12）＋ 操作の 3 区画。罫線 2 本と文字は SVG。`fit` が幅（最長の行・最小 160）と高さ（3 区画の合計）。`fieldAt` が区画を決め、`editor` がその区画の矩形に textarea を重ねる。
+
+### Markdown（`web/js/markdown.js`）の安全
+
+入力は全部 `& < > " '` をエスケープしてから、決まった規則で決まったタグ（h1〜6・p・br・strong・em・del・code・pre・ul・ol・li・blockquote・hr・a）だけを出す。コード片とリンクは先に退避して再解釈しない。リンクは `http(s)://`・`mailto:` だけ（`javascript:` は文字のまま）で `rel="noopener noreferrer" target="_blank"`。生の HTML は文字として見える。E2E で `<script>`・`<img onerror>`・`javascript:` を入れ、要素が出来ず `window.__xss` が未定義のままであることを確かめている。
+
+### 大きさ変更（統合: 四隅のつまみ 1 本）
+
+画像のリサイズ（s6-image-resize）と種類の `resizable`（s6-node-kinds）を **1 つの仕組み**に統合した（`web/js/kinds.js` の `VT.Resize`）。以前は画像専用の四隅ハンドルと、種類汎用の右下 `.resize-grip` が、同じ `mode:'resize'`・`kind:'resize'` を別の実装で二重に持っていた。
+
+- **正は画像の挙動**: 選択した（1 つだけ選んだ）`resizable` なノードに四隅のつまみ（`.rz-handle`・`data-corner`）が出て、対角の角を固定して大きさを変える。ドラッグ中は大きさの表示（`.rz-tip`）、ロック `presence.acquire([id], 'resize')`（他の人には「サイズ変更中」）、1 ドラッグ = Ctrl+Z 1 回、ロックを失えば元の大きさに戻す。`.resize-grip` は廃止。
+- **種類のフラグ**: `resizable: true` でつまみが出る。`keepAspect: true`（画像だけ）は縦横比を保ち、Shift で自由。文章・クラスは常に自由。`minSize(n, content)`（既定 60×36。画像 24×24・文章 160×80・クラスは中身が収まる大きさ）と `maxSize`（既定は 4000 の正方形）が下限・上限。
+- **画像の種類**は `nodekinds.js` の登録簿の中で `resizable: true, keepAspect: true, minSize: 24` を持つ（`attachment` / `file` は持たない＝つまみなし）。`attachments.js` から画像専用のリサイズ（`renderResize`・`resizeRect`・`renderResizeTip`）は消し、`view.js` は `kind.resizable` なら `VT.Resize.render`、図の最後に `VT.Resize.renderTip` を呼ぶ。`interaction.js` の `hit()` は `.rz-handle` だけを `kind:'resize'`（`corner` つき）で返し、`startResize` が種類の `resizable` を見る。
+- **テスト**: `s6_image_resize.py`（画像）と `s6_node_kinds.py`（文章を選んで右下のつまみ → Bob に反映 → Ctrl+Z）が同じ仕組みを通る。文章・クラスのつまみは「選択中だけ」（以前の右下の三角は「ホバー中も」）に変わった。
+
+## 仕様からずれた所・未決
+
+| 項目 | 今 | 理由 |
+|---|---|---|
+| group・table の整理 | 登録簿には載せ、能力の旗（`avatar`・`textStyle`・`composite`）とメニュー（`nodeMenu`）は種類のフックで引く。**描画（`renderGroups` / `renderTables`）・エディタの位置と確定（`editor.js` の `group` / `table` / `cell` の枝）・レイアウト（`groups.js` / `layout.js` が `type === 'group'` を見る所）・Delete の中身ごと削除は、まだ `type` を直に見る枝のまま** | 動いている構造化複合ノードの挙動を変えない（依頼の最優先）。`editor` / `render` フックに寄せるのは次 |
+| 種類を後から変える（右クリック） | 無い | 余裕があればの項目。`type` を書き換える `updateNode` ＋ 中身のキー補完で作れる |
+| 文章のリンク | 見た目だけ（押して開けない） | ノード全体のクリック・ドラッグと両立させる方法が未決（右クリックの「リンクを開く」案） |
+| 文章・クラスの縮小 | 中身が少なくなっても自動では縮まない（角で手動） | 利用者の手動サイズを壊さないため（`sizeFor` は伸びるだけ） |
+| 化身の縁 | メモ・文章・クラスは既定の枠色を持つので、化身でも枠は紫にならない（右上の数字の印は出る） | `.node.avatar .box` は `--bc` があるとそちらを使う（既存の挙動） |
+| 文章のフォント | 書体・サイズ・文字色は本文全体。太字・斜体はメニューの属性として効く（本文全体） | Markdown の中の部分指定と二重にしない |
+| ファイルの `resizable` | 付けていない（画像は付いた） | ファイルは大きさが固定の札 |

@@ -5,7 +5,8 @@
 // rebuilt after every transaction, local or remote.
 //
 // Y.Doc shape (top-level maps):
-//   nodes:    Y.Map<id, Y.Map{id, type:'text'|'group', parentId:'root'|<group id>, contentId, x, y, w, h}>
+//   nodes:    Y.Map<id, Y.Map{id, type (the KIND, kinds.js: 'text' base box | 'memo' | 'doc' | 'class' | 'image' | 'file' |
+//                 'group' | 'table'; missing = 'text'), parentId:'root'|<group id>, contentId, x, y, w, h}>
 //             (x,y = top-left, world units; children keep absolute coordinates. For a group,
 //             x/y/w/h are only a fallback for an empty group: its outline is derived from
 //             its children in rebuild(). A group's content is its title.)
@@ -16,6 +17,8 @@
 //             label:  text drawn at the line's midpoint ('' = none)
 //             dir:    'forward' (arrowhead at the 'to' end; missing = forward) | 'none' | 'backward' | 'both'
 //             style:  'solid' (missing) | 'dashed' | 'dotted';  width: 1|2 (missing)|4|6;  color: '#rrggbb' (missing = grey)
+//             type:   the edge KIND (kinds.js VT.EdgeKinds); missing = the base 'line'. A missing style / width / dir / color
+//                     is the kind's default (the base line: solid, 2, forward, grey).
 // Styling (missing = the original look): a NODE has bg ('#rrggbb' | 'transparent'), bcolor, bstyle
 //   ('solid'|'dashed'|'dotted'), bwidth (0|1|4|6; missing = 1.2) = its frame; a group's tint is `color`.
 //   A CONTENT (shared by avatars) has font ('gothic'|'mincho'|'mono'|'hand'), fsize (12|18|24|32; 14 missing),
@@ -63,6 +66,8 @@ VT.Model.prototype.rebuild = function () {
     groups: {},
     parts: {}
   };
+  // a node with no kind (data from before stage 6) is the base kind: the plain box (kinds.js)
+  for (var nk in this.doc.nodes) if (!this.doc.nodes[nk].type) this.doc.nodes[nk].type = VT.Kinds.BASE;
   // tables (stage 5): w/h and the grid offsets come from the structure (rows/cols/widths/texts)
   // BEFORE the groups lay out, so a table is just a box of its size for auto-fit and layouts.
   if (VT.Table) VT.Table.deriveAll(this.doc.nodes, this.doc.contents);
@@ -177,11 +182,14 @@ VT.Model.prototype.applyOne = function (op) {
       case 'addContent':
         C.set(op.content.id, toYMap(Object.assign({ text: '' }, op.content))); // whole content (attachments too)
         break;
-      case 'addNode':
-        // attachments add {kind, hash, name, mime, size, w, h} next to text (web/js/attachments.js)
-        if (op.content) C.set(op.content.id, toYMap(Object.assign({ text: '' }, op.content)));
-        N.set(op.node.id, toYMap(Object.assign({ type: 'text', parentId: 'root' }, op.node)));
+      case 'addNode': {
+        // attachments add {kind, hash, name, mime, size, w, h} next to text (web/js/attachments.js);
+        // a node kind adds its own content keys with defaults (kinds.js `contentFields`, e.g. a class: props, ops)
+        var ntype = op.node.type || VT.Kinds.BASE;
+        if (op.content) C.set(op.content.id, toYMap(Object.assign({ text: '' }, VT.Kinds.contentFieldsOf(ntype), op.content)));
+        N.set(op.node.id, toYMap(Object.assign({ type: VT.Kinds.BASE, parentId: 'root' }, op.node)));
         break;
+      }
       case 'updateNode': {
         var yn = N.get(op.id);
         if (!yn) return;
@@ -220,7 +228,8 @@ VT.Model.prototype.applyOne = function (op) {
       }
       case 'addEdge':
         if (!self.hasNode(op.edge.from.nodeId) || !self.hasNode(op.edge.to.nodeId)) return;
-        E.set(op.edge.id, toYMap(Object.assign({ label: '', dir: 'forward' }, op.edge)));
+        // a derived edge kind (type) supplies its own default direction, so `dir` is not stamped on it
+        E.set(op.edge.id, toYMap(Object.assign(op.edge.type ? { label: '' } : { label: '', dir: 'forward' }, op.edge)));
         break;
       case 'updateEdge': {
         var ye = E.get(op.id);
