@@ -37,6 +37,7 @@
 - 作る: 空白の右クリック→表を作る（`app.createTable`）。タブ区切りの文字の貼り付け（`attachments.js` の `addText` と paste。**Excel は絵も一緒にクリップボードへ入れるので、タブ区切りの文字を先に見て、表にする**）は `app.tableFromText`（`"…"` の引用・引用の中のタブや改行・空のセル・末尾の空行を扱う）
 - セルの編集: 同じ textarea をセルの上に出す。Enter／Tab は**textarea を離れずに**次のセルへ移す（`Editor.moveCell`。blur しないので、すぐ打った文字が取りこぼされない）。1 セル = 1 Undo の区切り。空のままでも「no name」にはならない（セルと表の名前は空でよい）。編集中はそのセルだけをロックする（awareness のキーは部品 id）
 - 「+」と境目のドラッグ: `interaction.js`（`tins` = その場で挿入して新しい行・列を選ぶ、`tres` = ドラッグの間 `setColW`/`setRowH` を送る。1 ジェスチャ = 1 Undo）
+- 表全体のサイズ変更（stage 7、`tableresize.js`・`table.js` の `resizePlan`・`tableview.js` が描くハンドル、`data-tb="trz"`）: 表そのものを選ぶと四隅と右辺・下辺（30 % の位置。中点は線の丸が使う）にハンドルが出る。ドラッグで全列幅・全行高に同じ倍率（軸ごと）を掛ける（見出しの帯は固定）。最小は列＝MIN_W か「いま収まっているなら最長の行の幅」、行＝MIN_H か行数×行の高さ。倍率で止めるので比例は崩れない。Shift で縦横比維持（四隅）。表を `resize` で軟ロックし、1 回の動き = `batch` 1 つ（`updateNode` x/y と `setColW`/`setRowH`）、1 ドラッグ = 1 Undo。`VT.Resize`（kinds.js）の `resizable` には載せていない（寸法が列幅・行高の配列で、`n.w`/`n.h` は導出値のため）が、サイズ表示（`ui.resizeTip`）は共通
 - 右クリックのメニュー（表・行・列・セル）は `tableui.js`。選んだ行・列・セルへの Delete は `deleteWithToast`（`menus.js`）が先に処理する
 
 ## 仕様からずれた所
