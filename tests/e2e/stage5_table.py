@@ -118,6 +118,24 @@ def drag(page, x1, y1, x2, y2, steps=15):
     page.mouse.up()
 
 
+def sel_rect(page, css):
+    return page.evaluate(
+        """c => { const e = document.querySelector(c); if (!e) return null; const r = e.getBoundingClientRect();
+                   return {x: r.x, y: r.y, w: r.width, h: r.height, cx: r.x + r.width / 2, cy: r.y + r.height / 2}; }""", css)
+
+
+def click_plus(page, axis, idx):
+    """Hover the boundary like a user (the + shows on hover), then click the +. axis 'c' (column) or 'r' (row)."""
+    strip = sel_rect(page, f'[data-tb="{axis}res"][data-idx="{idx}"]')
+    page.mouse.move(strip["cx"], strip["cy"], steps=4)
+    time.sleep(0.1)
+    plus = sel_rect(page, f'[data-tb="{axis}ins"][data-idx="{idx}"]')
+    page.mouse.move(plus["cx"], plus["cy"], steps=4)
+    op = page.evaluate("([a, i]) => getComputedStyle(document.querySelector(`[data-tb=\"${a}ins\"][data-idx=\"${i}\"]`)).opacity", [axis, idx])
+    check(float(op) > 0.9, f"the + at {axis} boundary {idx} is visible while hovering ({op})")
+    page.mouse.click(plus["cx"], plus["cy"])
+
+
 def create_table(page, x, y, key="table-3x3"):
     rclick(page, x, y)
     item(page, "table").hover()
@@ -170,6 +188,64 @@ def run():
             check(abs(n["x"] - 200) < 2 and abs(n["y"] - 200) < 2, f"top-left at the click ({n['x']},{n['y']})")
             shot(pa, "01_created")
             shot(pb, "01_created_bob")
+
+            step("Alice types into cells: double-click, type, Tab / Enter move on")
+            c00 = cell_id(pa, tid, 0, 0)
+            r = part_rect(pa, c00)
+            pa.mouse.dblclick(r["cx"], r["cy"])
+            wait_editor(pa)
+            check(pa.evaluate("VT.app.ui.editingId") == c00, "double-click on a cell starts editing it")
+            pa.keyboard.type("Name")
+            pa.keyboard.press("Tab")
+            pa.keyboard.type("Qty")
+            pa.keyboard.press("Tab")
+            pa.keyboard.type("Price")
+            pa.keyboard.press("Enter")  # down: (1, 2)
+            check(pa.evaluate("VT.app.ui.editingId") == cell_id(pa, tid, 1, 2), "Enter moves the editor down")
+            pa.keyboard.type("9")
+            pa.keyboard.press("Escape")
+            edit_cell(pa, cell_id(pa, tid, 1, 0), "apple", "Enter")
+            pa.keyboard.type("pear")
+            pa.keyboard.press("Escape")
+            exp = [["Name", "Qty", "Price"], ["apple", "", "9"], ["pear", "", ""]]
+            check(texts(pa, tid) == exp, f"cells hold {texts(pa, tid)}")
+            check(pa.evaluate("document.getElementById('editor').style.display") == "none", "editor closed on Esc")
+            check(dom_cell_text(pa, cell_id(pa, tid, 0, 0)) == "Name", "the cell shows its text")
+            wait_js(pb, "([t]) => VT.app.model.textOf(VT.Table.cellPid(t, VT.app.model.node(t)._g.rows[2], VT.app.model.node(t)._g.cols[0])) === 'pear'", [tid])
+            check(texts(pb, tid) == exp, "Bob sees all the cells")
+            shot(pa, "02_filled")
+
+            step("Bob inserts a column with the + while Alice is typing in another column")
+            c22 = cell_id(pa, tid, 2, 2)
+            edit_cell(pa, c22, "typing", None)
+            lock_seen = pb.evaluate("id => !!(VT.app.ui.locks[id])", c22)
+            wait_js(pb, "id => !!VT.app.ui.locks[id]", c22)
+            check(True, "Bob's page holds a lock entry for the cell Alice is editing")
+            click_plus(pb, "c", 1)  # between column A and B
+            wait_js(pa, "t => VT.app.model.node(t)._g.cols.length === 4", tid)
+            rows, cols = grid(pb, tid)
+            check(len(cols) == 4, "Bob's table now has 4 columns")
+            pa.keyboard.type(" more")
+            pa.keyboard.press("Escape")
+            exp2 = [["Name", "", "Qty", "Price"], ["apple", "", "", "9"], ["pear", "", "", "typing more"]]
+            check(texts(pa, tid) == exp2, f"merged: Alice's text intact, the new column is empty {texts(pa, tid)}")
+            wait_js(pb, "t => VT.app.model.node(t)._g.cols.length === 4", tid)
+            check(texts(pb, tid) == exp2, "Bob sees the same")
+            shot(pa, "03_merged")
+
+            step("Alice drags the boundary of column B to resize it; Bob sees it")
+            w0 = widths(pa, tid)
+            strip = sel_rect(pa, '[data-tb="cres"][data-idx="2"]')
+            drag(pa, strip["cx"], strip["cy"], strip["cx"] + 70, strip["cy"])
+            w1 = widths(pa, tid)
+            check(abs((w1[1] - w0[1]) - 70) < 3 and w1[0] == w0[0] and w1[2] == w0[2], f"column B is wider by ~70 ({w0} -> {w1})")
+            wait_js(pb, "([t, w]) => Math.abs(VT.app.model.node(t)._g.cw[1] - w) < 1", [tid, w1[1]])
+            check(widths(pb, tid) == w1, "Bob sees the new width")
+            pa.keyboard.press("Control+z")
+            check(widths(pa, tid) == w0, "Ctrl+Z reverts the whole resize in one step")
+            pa.keyboard.press("Control+y")
+            check(widths(pa, tid) == w1, "and Ctrl+Y puts it back")
+            shot(pa, "04_resized")
 
             print("OK (partial)")
         finally:
