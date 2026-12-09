@@ -17,7 +17,7 @@ VT.InnerUI = (function () {
     '.inner-layer .inner-hl.drop{fill:rgba(229,72,77,.28)}' +
     '.inner-layer .inner-ul{stroke:#2b7de9;stroke-width:1.6;fill:none;pointer-events:none}' +
     '.inner-layer .inner-hl.drop+.inner-ul{stroke:#e5484d}' +
-    '.inner-layer .inner-leader{stroke:#7a8799;stroke-width:1.3;stroke-dasharray:3 2;fill:none;pointer-events:none}' +
+    '.inner-layer .inner-leader{stroke:#555;stroke-width:1.4;stroke-dasharray:3 2;fill:none;pointer-events:none}' +
     '.inner-layer .inner-dot{fill:#2b7de9;stroke:#fff;stroke-width:1;pointer-events:none}' +
     '.inner-handle{fill:#fff;stroke:#2b7de9;stroke-width:1.6;cursor:crosshair}' +
     '.inner-handle:hover{fill:#2b7de9}' +
@@ -62,8 +62,8 @@ VT.InnerUI = (function () {
           view.el('line', { 'class': 'inner-ul', x1: q.x, y1: q.y + q.h - 1.5, x2: q.x + q.w, y2: q.y + q.h - 1.5 }, layer);
         });
         if (sel) {
-          var a = list[0], z = list[list.length - 1], hr = 4.5 / cam.k;
-          [[a.x, a.y + a.h / 2], [z.x + z.w, z.y + z.h / 2]].forEach(function (pt, i) {
+          var a = list[0], z = list[list.length - 1], hr = 4 / cam.k; // on the ends of the underline, so the letters stay readable
+          [[a.x, a.y + a.h - 1.5], [z.x + z.w, z.y + z.h - 1.5]].forEach(function (pt, i) {
             var c = view.el('circle', { 'class': 'inner-handle', 'data-node-id': n.id, 'data-inner-id': id, 'data-end': i ? 'r' : 'l', cx: pt[0], cy: pt[1], r: hr }, layer);
             c.setAttribute('stroke-width', 1.6 / cam.k);
             view.el('title', null, c).textContent = 'ここからドラッグして線を引く';
