@@ -18,6 +18,7 @@ Screenshots: tests/e2e/out/s7inner_*.png
 import shutil
 import sys
 import tempfile
+import time
 
 from playwright.sync_api import sync_playwright
 
@@ -246,8 +247,13 @@ def run():
 
             step("Bob's line end is on the same row (the same document)")
             wait_js(pb, "([e, id]) => VT.app.model.doc.edges[e] && VT.app.model.doc.edges[e].to.anchorId === id", [eid, iid])
-            pbp = edge_pts(pb, eid)
+            # the anchor id reaching Bob does not mean the re-flowed memo text has too: poll until his line end sits where Alice's does
             pap = edge_pts(pa, eid)
+            for _ in range(150):
+                pbp = edge_pts(pb, eid)
+                if abs(pbp["x2"] - pap["x2"]) < 0.01 and abs(pbp["y2"] - pap["y2"]) < 0.01:
+                    break
+                time.sleep(0.1)
             check(abs(pbp["x2"] - pap["x2"]) < 0.01 and abs(pbp["y2"] - pap["y2"]) < 0.01, f"same end on both screens {pap} / {pbp}")
 
             # ---- a line that STARTS on a range (handle drag) ----
