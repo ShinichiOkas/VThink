@@ -328,7 +328,7 @@ def run():
             check(s["width"] == 6 and s["heads"] == 2 and s["dash"] not in ("none", ""), f"and is drawn so after the restart {s}")
             shot(pa, "after_restart")
 
-            errs = [e for e in errors if "WebSocket" not in e]
+            errs = [e for e in errors if "WebSocket" not in e and "ERR_CONNECTION_REFUSED" not in e]  # polls (ping) racing the server restart
             check(not errs, f"no page errors: {errs}")
             print("\nALL STEPS PASSED")
             return 0

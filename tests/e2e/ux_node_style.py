@@ -246,7 +246,7 @@ def run():
             check(look(pa, A)["stroke"] == "rgb(43, 125, 233)" and cattr(pa, A, "font") == "mincho", "A's styling persisted")
             shot(pa, "after_restart")
 
-            errs = [x for x in errors if "WebSocket" not in x]
+            errs = [x for x in errors if "WebSocket" not in x and "ERR_CONNECTION_REFUSED" not in x]  # polls (ping) racing the server restart
             check(not errs, f"no page errors: {errs}")
             print("\nALL STEPS PASSED")
             return 0

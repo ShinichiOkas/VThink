@@ -23,7 +23,8 @@ def free_port():
 
 
 class Host:
-    def __init__(self, data_dir, port=None):
+    def __init__(self, data_dir, port=None, extra_args=None):
+        self.extra_args = list(extra_args or [])
         self.data_dir = Path(data_dir)
         self.port = port or free_port()
         self.proc = None
@@ -42,7 +43,7 @@ class Host:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self._logf = open(self.log, "ab")
         self.proc = subprocess.Popen(
-            [str(NODE), str(ROOT / "server" / "main.js"), "--port", str(self.port), "--data-dir", str(self.data_dir), "--no-open"],
+            [str(NODE), str(ROOT / "server" / "main.js"), "--port", str(self.port), "--data-dir", str(self.data_dir), "--no-open", *self.extra_args],
             cwd=str(ROOT), stdin=subprocess.DEVNULL, stdout=self._logf, stderr=subprocess.STDOUT,
         )
         deadline = time.time() + timeout
