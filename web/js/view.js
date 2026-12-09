@@ -145,11 +145,14 @@ VT.View.prototype.renderNodes = function (model, ui, cam) {
     var box = g.childNodes[0], label = g.childNodes[1], band = g.childNodes[2];
     box.setAttribute('width', n.w); box.setAttribute('height', n.h);
     band.setAttribute('width', n.w); band.setAttribute('height', n.h);
-    var text = model.textOf(id);
-    if (g._text !== text || g._w !== n.w || g._h !== n.h) {
-      this.layoutLabel(label, text, n);
-      g._text = text; g._w = n.w; g._h = n.h;
+    var text = model.textOf(id), st = VT.Text.styleOf(model.doc.contents[n.contentId]), sig = VT.Text.styleSig(st);
+    if (g._text !== text || g._w !== n.w || g._h !== n.h || g._sig !== sig) {
+      VT.Text.applyTo(label, st);
+      label.style.fill = st.color;
+      this.layoutLabel(label, text, n, st);
+      g._text = text; g._w = n.w; g._h = n.h; g._sig = sig;
     }
+    VT.View.applyBoxStyle(g, n);
     var cnt = share[n.contentId] || 1, mark = g._mark;
     if (cnt > 1) {
       cls += ' avatar';
@@ -230,6 +233,7 @@ VT.View.prototype.renderGroups = function (model, ui, cam) {
     // optional tint (menu: 色)
     if (n.color) { o.style.fill = n.color; o.style.fillOpacity = ui.dropGroupId === gid ? 0.2 : 0.12; o.style.stroke = n.color; }
     else { o.style.fill = ''; o.style.fillOpacity = ''; o.style.stroke = ''; }
+    VT.View.applyGroupFrame(o, n, ui.selection.nodes[gid] ? 1 : 0, cam);
     var gp = [[n.x + n.w / 2, n.y], [n.x + n.w, n.y + n.h / 2], [n.x + n.w / 2, n.y + n.h], [n.x, n.y + n.h / 2]];
     for (var hj = 0; hj < 4; hj++) {
       var gh = g.childNodes[6 + hj], onA = ui.dropTargetId === gid && ui.dropAnchor === gh.getAttribute('data-anchor');
@@ -253,14 +257,14 @@ VT.View.prototype.renderGroups = function (model, ui, cam) {
   }
 };
 
-VT.View.prototype.layoutLabel = function (label, text, n) {
+VT.View.prototype.layoutLabel = function (label, text, n, st) {
   while (label.firstChild) label.removeChild(label.firstChild);
   var lines = (text || '').split('\n');
-  var T = VT.Text;
-  var total = lines.length * T.LINE_H;
+  var T = VT.Text, LH = st ? st.lineH : T.LINE_H;
+  var total = lines.length * LH;
   var top = (n.h - total) / 2;
   for (var i = 0; i < lines.length; i++) {
-    var ts = this.el('tspan', { x: n.w / 2, y: top + T.LINE_H * i + T.LINE_H * 0.75 }, label);
+    var ts = this.el('tspan', { x: n.w / 2, y: top + LH * i + LH * 0.75 }, label);
     ts.textContent = lines[i] || '​';
   }
 };
@@ -320,15 +324,45 @@ VT.View.arrowSize = function (w) { return 8 + w * 1.5; };
 
 // stroke-width / dash pattern of the visible stroke; the wide invisible hit stroke stays easy to hit.
 VT.View.prototype.renderEdgeStyle = function (g, e, w, selected) {
-  var st = VT.View.edgeStyle(e), sw = selected ? w + 1 : w, da = '';
-  if (st === 'dashed') da = Math.max(6, w * 4) + ' ' + Math.max(4, w * 2.5);
-  else if (st === 'dotted') da = '0.01 ' + Math.max(3.5, w * 2.2);
+  var st = VT.View.edgeStyle(e), sw = selected ? w + 1 : w, da = VT.View.dashFor(st, w);
   g._stroke.setAttribute('stroke-width', sw);
   g._stroke.style.strokeDasharray = da;
   g._stroke.style.strokeLinecap = st === 'dotted' ? 'round' : 'butt';
   g._hit.style.strokeWidth = Math.max(10, w + 8);
   g.setAttribute('data-style', st);
   g.setAttribute('data-width', w);
+  if (e.color) g.style.setProperty('--ec', e.color); else g.style.removeProperty('--ec');
+};
+
+// dash pattern of a line style at width w (edges and box frames)
+VT.View.dashFor = function (st, w) {
+  if (st === 'dashed') return Math.max(6, w * 4) + ' ' + Math.max(4, w * 2.5);
+  if (st === 'dotted') return '0.01 ' + Math.max(3.5, w * 2.2);
+  return '';
+};
+VT.View.BORDER_WIDTHS = [0, 1, 4, 6]; // missing = the original 1.2
+
+// Frame / background of a box or an image/file node (attributes bg, bcolor, bstyle, bwidth; all
+// missing = the original look). Set as CSS variables so the selection / avatar / drop-target
+// rules in app.css still win where they must.
+VT.View.applyBoxStyle = function (g, n) {
+  var P = function (k, v) { if (v) g.style.setProperty(k, v); else g.style.removeProperty(k); };
+  var hasW = n.bwidth != null && VT.View.BORDER_WIDTHS.indexOf(Number(n.bwidth)) >= 0, bw = hasW ? Number(n.bwidth) : 1.2;
+  var st = VT.View.EDGE_STYLES.indexOf(n.bstyle) >= 0 ? n.bstyle : 'solid';
+  P('--bg', n.bg);
+  P('--bc', n.bcolor);
+  P('--bw', hasW ? bw + 'px' : '');
+  P('--bd', st === 'solid' ? '' : VT.View.dashFor(st, bw));
+  P('--bcap', st === 'dotted' ? 'round' : '');
+};
+
+// A group's frame: colour / style / width (the tint `color` stays as before).
+VT.View.applyGroupFrame = function (o, n, selected, cam) {
+  var st = VT.View.EDGE_STYLES.indexOf(n.bstyle) >= 0 ? n.bstyle : 'solid';
+  if (n.bcolor) o.style.stroke = n.bcolor;
+  if (n.bwidth != null && !selected) o.setAttribute('stroke-width', Number(n.bwidth) / Math.max(cam.k, 0.5));
+  o.style.strokeDasharray = st === 'solid' ? '' : VT.View.dashFor(st, n.bwidth != null ? Number(n.bwidth) || 1 : 1.4);
+  o.style.strokeLinecap = st === 'dotted' ? 'round' : '';
 };
 
 // dir: 'forward' = tip at the 'to' end, 'backward' = tip at the 'from' end, 'both' = both ends,

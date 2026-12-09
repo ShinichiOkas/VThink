@@ -192,7 +192,7 @@ VT.Text = {
   LABEL_PAD_X: 5,
   LABEL_PAD_Y: 2,
   measureLabel: function (text) {
-    if (!this._ctx) this.measure('');
+    this.measure(''); // resets the canvas font to the standard one
     var lines = (text || '').split('\n');
     var maxW = 0;
     for (var i = 0; i < lines.length; i++) maxW = Math.max(maxW, this._ctx.measureText(lines[i]).width);
@@ -203,18 +203,46 @@ VT.Text = {
     };
   },
 
-  measure: function (text) {
+  // Text styling of a content (see model.js): font family stacks, sizes, line height.
+  FONTS: {
+    gothic: '"Yu Gothic UI", "Meiryo", "Hiragino Kaku Gothic ProN", sans-serif',
+    mincho: '"Yu Mincho", "MS PMincho", "Hiragino Mincho ProN", serif',
+    mono: '"Cascadia Mono", "Consolas", "MS Gothic", monospace',
+    hand: '"Segoe Script", "Comic Sans MS", "Yu Gothic UI", cursive'
+  },
+  lineHeight: function (size) { return Math.round(size * 18 / 14); }, // 14 -> 18 (the original)
+  styleOf: function (c) {
+    var size = (c && c.fsize) || this.FONT_SIZE;
+    return {
+      family: (c && this.FONTS[c.font]) || this.FONT_FAMILY, fontKey: (c && this.FONTS[c.font]) ? c.font : '',
+      size: size, lineH: this.lineHeight(size), bold: !!(c && c.bold), italic: !!(c && c.italic),
+      underline: !!(c && c.underline), strike: !!(c && c.strike), color: (c && c.tcolor) || ''
+    };
+  },
+  // Put a text style on a DOM element (an SVG <text> or the editor's textarea); `k` scales the size.
+  applyTo: function (el, st, k) {
+    var s = el.style, dec = (st.underline ? 'underline ' : '') + (st.strike ? 'line-through' : '');
+    s.fontFamily = st.fontKey ? st.family : '';
+    s.fontSize = (st.size === this.FONT_SIZE && !k) ? '' : (st.size * (k || 1)) + 'px';
+    s.fontWeight = st.bold ? '700' : '';
+    s.fontStyle = st.italic ? 'italic' : '';
+    s.textDecoration = dec.trim();
+  },
+  styleSig: function (st) { return [st.fontKey, st.size, st.bold, st.italic, st.underline, st.strike, st.color].join('|'); },
+
+  measure: function (text, st) {
     if (!this._ctx) {
       this._ctx = document.createElement('canvas').getContext('2d');
-      this._ctx.font = this.FONT_SIZE + 'px ' + this.FONT_FAMILY;
     }
+    st = st || this.styleOf(null);
+    this._ctx.font = (st.italic ? 'italic ' : '') + (st.bold ? '700 ' : '') + st.size + 'px ' + st.family;
     var lines = (text || '').split('\n');
     var maxW = 0;
     for (var i = 0; i < lines.length; i++) maxW = Math.max(maxW, this._ctx.measureText(lines[i]).width);
     return {
       lines: lines,
       w: Math.max(this.MIN_W, Math.ceil(maxW) + this.PAD_X * 2),
-      h: Math.max(this.MIN_H, lines.length * this.LINE_H + this.PAD_Y * 2)
+      h: Math.max(this.MIN_H, lines.length * st.lineH + this.PAD_Y * 2)
     };
   }
 };

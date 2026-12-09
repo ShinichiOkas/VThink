@@ -14,7 +14,12 @@
 //   edges:    Y.Map<id, Y.Map{id, from:{nodeId, anchor}, to:{nodeId, anchor}, label, dir}>
 //             anchor: 'auto' | 'n' | 'e' | 's' | 'w'
 //             label:  text drawn at the line's midpoint ('' = none)
-//             dir:    'forward' (arrowhead at the 'to' end; missing = forward) | 'none' | 'both'
+//             dir:    'forward' (arrowhead at the 'to' end; missing = forward) | 'none' | 'backward' | 'both'
+//             style:  'solid' (missing) | 'dashed' | 'dotted';  width: 1|2 (missing)|4|6;  color: '#rrggbb' (missing = grey)
+// Styling (missing = the original look): a NODE has bg ('#rrggbb' | 'transparent'), bcolor, bstyle
+//   ('solid'|'dashed'|'dotted'), bwidth (0|1|4|6; missing = 1.2) = its frame; a group's tint is `color`.
+//   A CONTENT (shared by avatars) has font ('gothic'|'mincho'|'mono'|'hand'), fsize (12|18|24|32; 14 missing),
+//   bold, italic, underline, strike (true), tcolor ('#rrggbb') = its text.
 // Attributes are separate Y.Map keys, so concurrent edits of different attributes
 // merge and the same attribute is last-writer-wins (spec 6).
 var VT = window.VT || (window.VT = {});
@@ -120,6 +125,14 @@ VT.Model.prototype.textOf = function (nodeId) {
   return c ? c.text : '';
 };
 
+// patch a Y.Map: a null value removes the key (= back to the default look)
+function setAttrs(ym, patch) {
+  for (var k in patch) {
+    if (patch[k] === null) { if (ym.has(k)) ym.delete(k); }
+    else if (ym.get(k) !== patch[k]) ym.set(k, patch[k]);
+  }
+}
+
 function toYMap(obj) {
   var m = new Y.Map();
   for (var k in obj) if (obj[k] !== undefined) m.set(k, obj[k]);
@@ -137,6 +150,7 @@ function toYMap(obj) {
 //   {type:'removeEdge', id}
 //   {type:'clear'}
 //   {type:'load', doc}                     replace everything with a plain JSON doc
+//   {type:'updateContent', id, patch}      text styling of a content (null value = delete the key)
 //   {type:'addContent', content}           (stage 3) a new content, e.g. when an avatar is unlinked
 //   {type:'batch', ops:[...]}              (stage 3) several ops in one transaction = one undo step
 VT.Model.prototype.apply = function (op) {
@@ -162,7 +176,13 @@ VT.Model.prototype.applyOne = function (op) {
       case 'updateNode': {
         var yn = N.get(op.id);
         if (!yn) return;
-        for (var k in op.patch) if (yn.get(k) !== op.patch[k]) yn.set(k, op.patch[k]);
+        setAttrs(yn, op.patch);
+        break;
+      }
+      case 'updateContent': { // text styling lives with the content (shared by avatars); null deletes a key
+        var yc2 = C.get(op.id);
+        if (!yc2) return;
+        setAttrs(yc2, op.patch);
         break;
       }
       case 'setText': {
@@ -193,7 +213,7 @@ VT.Model.prototype.applyOne = function (op) {
       case 'updateEdge': {
         var ye = E.get(op.id);
         if (!ye) return;
-        for (var ek in op.patch) if (ye.get(ek) !== op.patch[ek]) ye.set(ek, op.patch[ek]);
+        setAttrs(ye, op.patch);
         break;
       }
       case 'removeEdge':

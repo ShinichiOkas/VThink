@@ -23,11 +23,14 @@ html, body {
 
 /* nodes */
 .node .box {
-  fill: #ffffff;
-  stroke: #555;
-  stroke-width: 1.2;
+  /* the variables are set by view.js from the node's bg / bcolor / bwidth / bstyle (missing = the look below) */
+  fill: var(--bg, #ffffff);
+  stroke: var(--bc, #555);
+  stroke-width: var(--bw, 1.2px);
+  stroke-dasharray: var(--bd, none);
+  stroke-linecap: var(--bcap, butt);
 }
-.node.selected .box { stroke: #2b7de9; stroke-width: 2.2; }
+.node.selected .box { stroke: #2b7de9; stroke-width: max(var(--bw, 1.2px), 2.2px); }
 .node .edge-band {
   fill: none;
   stroke: transparent;
@@ -54,12 +57,12 @@ html, body {
 
 /* edges */
 .edge .line { stroke: none; fill: none; pointer-events: none; } /* geometry carrier only */
-.edge .stroke { stroke: #555; fill: none; pointer-events: none; stroke-linejoin: round; } /* stroke-width / dash set by view.js */
+.edge .stroke { stroke: var(--ec, #555); fill: none; pointer-events: none; stroke-linejoin: round; } /* stroke-width / dash set by view.js */
 .edge .hit { stroke: transparent; stroke-width: 10; fill: none; pointer-events: stroke; cursor: pointer; }
 .edge.selected .stroke { stroke: #2b7de9; }
 
 /* stage 3: edge labels, arrowheads, fixed anchors */
-.edge .arrow { fill: #555; stroke: none; pointer-events: none; }
+.edge .arrow { fill: var(--ec, #555); stroke: none; pointer-events: none; }
 .edge.selected .arrow { fill: #2b7de9; }
 .edge .edge-label { cursor: pointer; }
 .edge .label-bg { fill: #f7f7f4; stroke: #d0d0c8; stroke-width: 0.8; }
@@ -196,7 +199,7 @@ html, body {
 .avatar-mark { cursor: pointer; }
 .avatar-mark circle { fill: #8e4ec6; stroke: #fff; stroke-width: 1.5; }
 .avatar-mark text { font-size: 11px; font-weight: 700; fill: #fff; pointer-events: none; }
-.node.avatar .box { stroke: #8e4ec6; }
+.node.avatar .box { stroke: var(--bc, #8e4ec6); }
 .node.avatar.selected .box { stroke: #2b7de9; }
 
 /* ---------- stage 4: layout rules per group (web/js/layoutbar.js, layout.js) ---------- */

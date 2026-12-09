@@ -166,6 +166,64 @@ VT.installMenus = function (app) {
   };
   app.setEdgeDir = function (eid, dir) { app.setEdgeAttr([eid], { dir: dir }); };
 
+  // ---------- node styling: text styling -> the CONTENT (avatars look alike), frame / background -> the NODE ----------
+  // One undo step per call (a batch). A null value removes the key = back to the original look.
+  var TEXT_SIZE_KEYS = { fsize: 1, font: 1, bold: 1, italic: 1 }; // keys that change the box size
+  app.setNodeAttr = function (ids, patch) {
+    var N = nodes(), why = lockReason(ids.filter(function (i) { return N[i]; }), false);
+    if (why) { app.toast(why); return false; }
+    var ops = [];
+    ids.forEach(function (id) {
+      var n = N[id]; if (!n) return;
+      var pt = patch;
+      if (n.type === 'group' && 'bg' in patch) { // a group's background is its tint
+        pt = Object.assign({}, patch); pt.color = patch.bg === 'transparent' ? null : patch.bg; delete pt.bg;
+      }
+      ops.push({ type: 'updateNode', id: id, patch: pt });
+    });
+    if (ops.length) app.model.apply({ type: 'batch', ops: ops });
+    app.requestRender();
+    return true;
+  };
+  app.setTextAttr = function (ids, patch) {
+    var N = nodes(), C = app.model.doc.contents, cids = {};
+    ids = ids.filter(function (i) { return N[i] && N[i].type === 'text'; });
+    if (!ids.length) return false;
+    var why = lockReason(ids, false);
+    if (why) { app.toast(why); return false; }
+    ids.forEach(function (i) { cids[N[i].contentId] = 1; });
+    var ops = [], resize = Object.keys(patch).some(function (k) { return TEXT_SIZE_KEYS[k]; });
+    Object.keys(cids).forEach(function (cid) {
+      ops.push({ type: 'updateContent', id: cid, patch: patch });
+      if (!resize) return;
+      var merged = Object.assign({}, C[cid]);
+      for (var k in patch) { if (patch[k] === null) delete merged[k]; else merged[k] = patch[k]; }
+      var m = VT.Text.measure(C[cid].text || '', VT.Text.styleOf(merged));
+      for (var nid in N) { // every avatar of the content follows its size, around its own center
+        var o = N[nid];
+        if (o.contentId !== cid || o.type !== 'text') continue;
+        var cx = o.x + o.w / 2, cy = o.y + o.h / 2;
+        ops.push({ type: 'updateNode', id: nid, patch: { w: m.w, h: m.h, x: cx - m.w / 2, y: cy - m.h / 2 } });
+      }
+    });
+    app.model.apply({ type: 'batch', ops: ops });
+    app.requestRender();
+    return true;
+  };
+
+  // `<input type=color>` popup (色を指定…); the choice is one undo step of its own
+  var colorInput = null;
+  function pickColor(initial, cb) {
+    if (colorInput && colorInput.parentNode) colorInput.parentNode.removeChild(colorInput);
+    var i = colorInput = document.createElement('input');
+    i.type = 'color';
+    i.value = /^#[0-9a-f]{6}$/i.test(initial || '') ? initial : '#2b7de9';
+    i.style.cssText = 'position:fixed;left:40%;top:40%;width:1px;height:1px;opacity:0;pointer-events:none';
+    document.body.appendChild(i);
+    i.addEventListener('change', function () { app.history.mark(); cb(i.value); if (i.parentNode) i.parentNode.removeChild(i); });
+    i.click();
+  }
+
   // delete with a confirmation by toast (and Ctrl+Z), never by a dialog
   app.deleteWithToast = function () {
     var N = nodes(), n = app.selectedNodeIds().length + app.sel.edgeIds().length;
@@ -224,6 +282,75 @@ VT.installMenus = function (app) {
     return out;
   }
 
+  // the shared palette: '' = 標準 (the original look); used by lines, boxes, text and group tints
+  VT.PALETTE = [['', '標準'], ['#000000', '黒'], ['#6b7280', '灰'], ['#ffffff', '白'], ['#e5484d', '赤'], ['#f76b15', '橙'],
+    ['#f5c518', '黄'], ['#30a46c', '緑'], ['#12a594', '青緑'], ['#2b7de9', '青'], ['#8e4ec6', '紫'], ['#e93d82', '桃']];
+
+  // Shared value of f over xs: the value if all agree, undefined if they differ.
+  function shared(xs, f) {
+    var v, first = true;
+    for (var i = 0; i < xs.length; i++) {
+      var y = f(xs[i]);
+      if (first) { v = y; first = false; } else if (v !== y) return undefined;
+    }
+    return v;
+  }
+  // colour submenu: current = shared value ('' = 標準, undefined = mixed); apply(valueOrNull)
+  function colorItems(prefix, current, apply, why, extra) {
+    var out = [];
+    VT.PALETTE.forEach(function (c, i) {
+      out.push(gate(why, { key: prefix + '-' + i, label: c[1], swatch: c[0], checked: current === c[0], action: function () { apply(c[0] || null); } }));
+    });
+    (extra || []).forEach(function (x) {
+      out.push(gate(why, { key: prefix + '-' + x[2], label: x[1], swatch: '', checked: current === x[0], action: function () { apply(x[0]); } }));
+    });
+    out.push({ separator: true });
+    out.push(gate(why, { key: prefix + '-custom', label: '色を指定…', action: function () { pickColor(current, function (v) { apply(v); }); } }));
+    return out;
+  }
+  function optItems(prefix, opts, current, apply, why) { // opts: [[value, label, keyPart]]; value null = the default
+    return opts.map(function (o) {
+      return gate(why, { key: prefix + '-' + o[2], label: o[1], checked: current === (o[0] === null ? '' : o[0]), action: function () { apply(o[0]); } });
+    });
+  }
+  var WIDTH_OPTS = [[0, 'なし（0）', '0'], [1, '細（1）', '1'], [null, '標準', 'std'], [4, '太（4）', '4'], [6, '極太（6）', '6']];
+  var STYLE_OPTS = [[null, '実線', 'solid'], ['dashed', '破線', 'dashed'], ['dotted', '点線', 'dotted']];
+  var FONT_OPTS = [[null, '標準（システム UI）', 'ui'], ['gothic', 'ゴシック', 'gothic'], ['mincho', '明朝', 'mincho'], ['mono', '等幅', 'mono'], ['hand', '手書き風', 'hand']];
+  var SIZE_OPTS = [[12, '小（12）', '12'], [null, '標準（14）', '14'], [18, '大（18）', '18'], [24, '特大（24）', '24'], [32, '超特大（32）', '32']];
+  var DECO = [['bold', '太字'], ['italic', '斜体'], ['underline', '下線'], ['strike', '取り消し線']];
+
+  // フォント / 文字色 (text boxes only) + 背景色 / 枠線 (every node) for these nodes
+  function nodeStyleItems(ids, onlyFrame) {
+    var N = nodes(), C = app.model.doc.contents, why = lockReason(ids, false);
+    var texts = ids.filter(function (i) { return N[i] && N[i].type === 'text'; });
+    var cont = function (k, d) { return shared(texts, function (i) { var v = C[N[i].contentId][k]; return v == null ? d : v; }); };
+    var whyT = why || (texts.length ? null : 'テキストの箱がありません');
+    var out = [];
+    if (texts.length && !onlyFrame) {
+      var deco = DECO.map(function (d) {
+        var on = cont(d[0], false);
+        return gate(whyT, { key: 'deco-' + d[0], label: d[1], checked: on === true, action: function () { var p = {}; p[d[0]] = on === true ? null : true; app.setTextAttr(ids, p); } });
+      });
+      out.push(gate(whyT, { key: 'font', label: 'フォント', submenu: [
+        gate(whyT, { key: 'font-family', label: '書体', submenu: optItems('font', FONT_OPTS, cont('font', ''), function (v) { app.setTextAttr(ids, { font: v }); }, whyT) }),
+        gate(whyT, { key: 'font-size', label: 'サイズ', submenu: optItems('fsize', SIZE_OPTS, cont('fsize', ''), function (v) { app.setTextAttr(ids, { fsize: v }); }, whyT) }),
+        { separator: true }].concat(deco) }));
+      out.push(gate(whyT, { key: 'tcolor', label: '文字色', submenu: colorItems('tcolor', cont('tcolor', ''), function (v) { app.setTextAttr(ids, { tcolor: v }); }, whyT) }));
+    }
+    var bgv = shared(ids, function (i) { var n = N[i], v = n.type === 'group' ? n.color : n.bg; return v == null ? '' : v; });
+    out.push(gate(why, { key: 'bg', label: '背景色', submenu: colorItems('bg', bgv, function (v) { app.setNodeAttr(ids, { bg: v }); }, why, [['transparent', '透明', 'transparent']]) }));
+    out.push(borderItem(ids, why));
+    return out;
+  }
+  function borderItem(ids, why) {
+    var N = nodes(), nd = function (k) { return shared(ids, function (i) { var v = N[i][k]; return v == null ? '' : v; }); };
+    return gate(why, { key: 'border', label: '枠線', submenu: [
+      gate(why, { key: 'border-color', label: '色', submenu: colorItems('bcolor', nd('bcolor'), function (v) { app.setNodeAttr(ids, { bcolor: v }); }, why) }),
+      gate(why, { key: 'border-style', label: '線種', submenu: optItems('bstyle', STYLE_OPTS, nd('bstyle'), function (v) { app.setNodeAttr(ids, { bstyle: v }); }, why) }),
+      gate(why, { key: 'border-width', label: '太さ', submenu: optItems('bwidth', WIDTH_OPTS, nd('bwidth'), function (v) { app.setNodeAttr(ids, { bwidth: v }); }, why) })
+    ] });
+  }
+
   // ---------- the menus ----------
   function canvasMenu(wp, cp) {
     return [
@@ -268,6 +395,8 @@ VT.installMenus = function (app) {
     var cp0 = centerOfParent(id);
     if (cp0) items.push(cp0);
     items.push({ separator: true });
+    items = items.concat(nodeStyleItems([id], isAtt));
+    items.push({ separator: true });
     items.push(groupItem([id]));
     items.push(lineItem(id, cp));
     if (isAtt) {
@@ -280,7 +409,6 @@ VT.installMenus = function (app) {
     return items;
   }
 
-  var COLORS = [['', 'なし'], ['#2b7de9', '青'], ['#30a46c', '緑'], ['#ca8a04', '黄'], ['#e5484d', '赤'], ['#8e4ec6', '紫']];
 
   function groupMenu(gid, cp) {
     var N = nodes(), g = N[gid], act = g.layoutActive || 'free', dir = (g.layout && g.layout.tree && g.layout.tree.direction) || 'right';
@@ -304,9 +432,8 @@ VT.installMenus = function (app) {
     if (cp0) items.push(cp0);
     items.push({ separator: true });
     items.push(gate(why, { key: 'ungroup', label: 'グループを解く', shortcut: 'Ctrl+Shift+G', action: function () { app.ungroupSelection(); } }));
-    items.push(gate(why, { key: 'color', label: '色', submenu: COLORS.map(function (c, i) {
-      return gate(why, { key: 'color-' + i, label: c[1], swatch: c[0], checked: (g.color || '') === c[0], action: function () { app.setGroupColor(gid, c[0]); } });
-    }) }));
+    items.push(gate(why, { key: 'color', label: '色', submenu: colorItems('color', g.color || '', function (v) { app.setGroupColor(gid, v || ''); }, why) }));
+    items.push(borderItem([gid], why));
     items.push(lineItem(gid, cp));
     items.push({ separator: true });
     items.push(deleteItem([gid]));
@@ -319,6 +446,8 @@ VT.installMenus = function (app) {
     items.push(groupItem(ids));
     var plain = ids.filter(function (id) { return N[id].type !== 'group'; });
     items.push(gate(plain.length ? null : '化身にできる箱（グループ以外）がありません', { key: 'avatar', label: '化身を作る', shortcut: 'Ctrl+D', action: function () { app.avatarSelection(); } }));
+    items.push({ separator: true });
+    items = items.concat(nodeStyleItems(ids));
     items.push({ separator: true });
     items.push({ key: 'align', label: '揃える', submenu: a.align });
     items.push({ key: 'distribute', label: '等間隔', submenu: a.dist });
@@ -340,6 +469,7 @@ VT.installMenus = function (app) {
       });
       return v;
     };
+    var ecol = cur('color', '');
     var V = VT.View, dir = cur('dir', 'forward'), st = cur('style', 'solid'), wd = cur('width', 2);
     if (st !== null && V.EDGE_STYLES.indexOf(st) < 0) st = 'solid';
     if (wd !== null && V.EDGE_WIDTHS.indexOf(Number(wd)) < 0) wd = 2;
@@ -352,6 +482,7 @@ VT.installMenus = function (app) {
       gate(held, { key: 'style', label: '線種' + n, submenu: [mk('style-solid', '実線', 'style', 'solid', st), mk('style-dashed', '破線', 'style', 'dashed', st), mk('style-dotted', '点線', 'style', 'dotted', st)] }),
       gate(held, { key: 'width', label: '太さ' + n, submenu: [mk('width-1', '細（1）', 'width', 1, Number(wd)), mk('width-2', '標準（2）', 'width', 2, Number(wd)), mk('width-4', '太（4）', 'width', 4, Number(wd)), mk('width-6', '極太（6）', 'width', 6, Number(wd))] }),
       gate(held, { key: 'arrow', label: '矢印' + n, submenu: [mk('arrow-none', 'なし', 'dir', 'none', dir), mk('arrow-forward', '終点へ →', 'dir', 'forward', dir), mk('arrow-backward', '始点へ ←', 'dir', 'backward', dir), mk('arrow-both', '両方向 ↔', 'dir', 'both', dir)] }),
+      gate(held, { key: 'ecolor', label: '色' + n, submenu: colorItems('ecolor', ecol === null ? undefined : ecol, function (v) { app.setEdgeAttr(targets, { color: v }); }, held) }),
       { separator: true },
       gate(held, { key: 'delete', label: '削除', shortcut: 'Delete', danger: true, action: function () { app.deleteWithToast(); } })
     ];

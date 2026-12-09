@@ -81,6 +81,7 @@ VT.Editor.prototype.positionEdge = function () {
   s.height = (h * cam.k) + 'px';
   s.fontSize = (T.FONT_SIZE * cam.k) + 'px';
   s.lineHeight = (T.LINE_H * cam.k) + 'px';
+  s.fontFamily = s.fontWeight = s.fontStyle = s.textDecoration = s.color = '';
   s.padding = (1 * cam.k) + 'px ' + (4 * cam.k) + 'px';
 };
 
@@ -118,6 +119,7 @@ VT.Editor.prototype.position = function () {
     s.lineHeight = (VT.Groups.TITLE_H * cam.k - 6) + 'px';
     s.padding = '0 ' + (6 * cam.k) + 'px';
     s.textAlign = 'left';
+    s.fontFamily = s.fontWeight = s.fontStyle = s.textDecoration = s.color = '';
     return;
   }
   s.textAlign = '';
@@ -125,10 +127,13 @@ VT.Editor.prototype.position = function () {
   s.top = (n.y * cam.k + cam.y) + 'px';
   s.width = (n.w * cam.k) + 'px';
   s.height = (n.h * cam.k) + 'px';
-  s.fontSize = (T.FONT_SIZE * cam.k) + 'px';
-  s.lineHeight = (T.LINE_H * cam.k) + 'px';
+  var st = T.styleOf(this.app.model.doc.contents[n.contentId]); // the box's own font (text styling lives with the content)
+  T.applyTo(this.ta, st, cam.k);
+  s.fontSize = (st.size * cam.k) + 'px';
+  s.lineHeight = (st.lineH * cam.k) + 'px';
+  s.color = st.color;
   var lines = this.ta.value.split('\n').length;
-  var padY = Math.max(0, (n.h * cam.k - lines * T.LINE_H * cam.k) / 2 - 2);
+  var padY = Math.max(0, (n.h * cam.k - lines * st.lineH * cam.k) / 2 - 2);
   s.padding = padY + 'px ' + (4 * cam.k) + 'px';
 };
 
@@ -155,7 +160,7 @@ VT.Editor.prototype.onInput = function () {
 // Set the text of a box's content; every avatar shows it, so resize them all, each around its own center.
 VT.Editor.prototype.applyText = function (n, text) {
   var model = this.app.model;
-  var m = VT.Text.measure(text);
+  var m = VT.Text.measure(text, VT.Text.styleOf(model.doc.contents[n.contentId]));
   var ops = [{ type: 'setText', contentId: n.contentId, text: text }], all = model.doc.nodes;
   for (var id in all) {
     var o = all[id];
