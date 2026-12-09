@@ -240,6 +240,7 @@ VT.Clipboard = (function () {
     // What goes on the clipboard: a selection with a table = the TABLE's TSV + <table> (Excel / Word / PowerPoint paste it as a table) with
     // VThink's own payload hidden in the <table>'s data-vthink-clip attribute (base64); any other selection = the payload as text.
     function withFormats(b) {
+      b.text = MARK + JSON.stringify(b.payload); // VThink's own copy of the payload (memory fallback / paste)
       if (b.tableId) {
         var g = gridOfTable(b.tableId);
         b.plain = tsvOf(g.grid);
