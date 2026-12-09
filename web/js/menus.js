@@ -369,7 +369,7 @@ VT.installMenus = function (app) {
       { key: 'table', label: '表を作る', submenu: app.tableCreateItems(wp) },
       { key: 'frame', label: 'ここに枠を作る', action: function () { app.createFrame(wp.x, wp.y, VT.Frames.DEFAULT_W, VT.Frames.DEFAULT_H); } }, // manual-size group (frames.js)
       { key: 'frame-draw', label: '枠を描く…', action: function () { app.frames.arm(); } },
-      { key: 'paste', label: '貼り付け', shortcut: 'Ctrl+V', action: function () { pasteHere(cp); } },
+      { key: 'paste', label: '貼り付け', shortcut: 'Ctrl+V', action: function () { if (app.clipboard) app.clipboard.menuPaste(cp, function () { pasteHere(cp); }); else pasteHere(cp); } }, // VThink boxes (clipboard.js) first, else pictures / text
       { key: 'attach', label: '画像・ファイルを追加…', action: function () { VT.Attach.pick(cp); } },
       { separator: true },
       { key: 'selectall', label: 'すべて選択', shortcut: 'Ctrl+A', action: function () { app.selectAll(); } },
@@ -572,6 +572,7 @@ VT.installMenus = function (app) {
     }
     app.requestRender();
     if (app.styleops && !(h && h.kind === 'tpart')) items = app.styleops.decorate(items); // 書式コピー / スタイル / 複製 (styleops.js)
+    if (app.clipboard && !(h && h.kind === 'tpart')) items = app.clipboard.decorate(items, cp); // コピー / 切り取り / 貼り付け (clipboard.js)
     menu.show(cp.x, cp.y, items);
   }
 
