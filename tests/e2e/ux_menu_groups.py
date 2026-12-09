@@ -380,7 +380,7 @@ def run():
             pa.keyboard.press("Escape")
             check(not menu_open(pa), "Esc closes the menu")
             rclick(pa, 1350, 220)
-            pa.mouse.click(1500, 600)
+            pa.mouse.click(900, 700)
             check(not menu_open(pa), "a click outside closes the menu")
             rclick(pa, 1350, 220)
             choose(pa, "view", "fit")

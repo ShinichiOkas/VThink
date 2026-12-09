@@ -6,6 +6,7 @@
 // - The share listener is closed (and its websockets cut) on stop / expiry / host leaving /
 //   process exit. Control API (/api/share/*) exists on loopback only (control token + Host/Origin).
 'use strict';
+const ICON_SVG_RE = /^\/icons\/svg\/[A-Za-z0-9_.-]+\.svg$/;
 
 const http = require('http');
 const os = require('os');
@@ -262,7 +263,7 @@ function create(env) {
         return;
       }
       if (p === '/' ) { res.writeHead(302, { Location: '/s/' + sh.sheet }); res.end(); return; }
-      if (p === '/app.css' || p.startsWith('/js/')) {
+      if (p === '/app.css' || p === '/icons.css' || p.startsWith('/js/') || p === '/icons/catalog.json' || ICON_SVG_RE.test(p)) {
         const file = path.normalize(path.join(env.WEB, p));
         if (!file.startsWith(env.WEB + path.sep)) { res.writeHead(403); res.end(); return; }
         env.sendFile(res, file);
