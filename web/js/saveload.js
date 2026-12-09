@@ -106,7 +106,7 @@ VT.SaveLoad = (function () {
   //   lines   only those whose both ends (a table part "<table>#..." counts as its table) are among the boxes
   //   contents every content a kept box refers to (also a table's cell contents); inner nodes (anchors) live in those texts and in the lines' ends
   //   styles  none: a named style is copied into the boxes when applied, no box refers to it afterwards
-  //   x / y   moved so the part's top-left corner is at (80, 80) (the loader places it like any import: new sheet as saved, "取り込む" at the view centre)
+  //   x / y   moved so the part's top-left corner is at (80, 120) (the loader places it like any import: new sheet as saved, "取り込む" at the view centre)
   // A box whose group is not selected becomes a top level box; it keeps the place it is drawn at (a group with an automatic layout derives its children's places).
   function snapshotPart(app) {
     var full = snapshot(app), byId = {}, keep = {}, i;
@@ -145,7 +145,7 @@ VT.SaveLoad = (function () {
     };
     var bb = bbox(sizedNodes(file));
     if (bb) {
-      var dx = Math.round(80 - bb.x0), dy = Math.round(80 - bb.y0);
+      var dx = Math.round(80 - bb.x0), dy = Math.round(120 - bb.y0); // a group title sits above its boxes: keep it clear of the toolbar
       nodes.forEach(function (n) { n.x += dx; n.y += dy; });
       edges.forEach(function (e) {
         if (Array.isArray(e.waypoints)) e.waypoints = e.waypoints.map(function (p) { return p && typeof p.x === 'number' ? Object.assign({}, p, { x: p.x + dx, y: p.y + dy }) : p; });

@@ -345,7 +345,7 @@ def run():
             check(len(part["attachments"]) == 1 and list(part["attachments"].values())[0]["embedded"], "the picture it uses is embedded")
             check(part["styles"] == {} and part["settings"] == {}, "no named styles / settings in a part")
             mins = (min(n["x"] for n in part["nodes"] if n["type"] != "group" or n.get("fixed")), min(n["y"] for n in part["nodes"] if n["type"] != "group" or n.get("fixed")))
-            check(mins == (80, 80), f"coordinates are moved so the top-left is near the origin: {mins}")
+            check(mins == (80, 120), f"coordinates are moved so the top-left is near the origin: {mins}")
             check(all(n["parentId"] == "root" or n["parentId"] in pids for n in part["nodes"]), "every parent is in the file")
             wait_toast(pa, "選択部分")
             # as a new sheet
