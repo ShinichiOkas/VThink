@@ -99,6 +99,19 @@ def drag(page, x1, y1, x2, y2, steps=15, release=True):
         page.mouse.up()
 
 
+def tiny_png():
+    import struct
+    import zlib
+    w, h = 90, 60
+    raw = b"".join(b"\x00" + b"".join(bytes((200, 60, 60) if x < 45 else (60, 60, 200)) for x in range(w)) for y in range(h))
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
 def click_empty(page):
     page.mouse.click(1200, 120)
 
@@ -203,7 +216,13 @@ def run():
             step("Alice drags B out of both groups to empty space -> B leaves; outlines shrink")
             rb = box(pa, b)
             o1_before = box(pa, g1)
-            drag(pa, rb["cx"], rb["cy"], 1000, 620, steps=20)
+            drag(pa, rb["cx"], rb["cy"], 1000, 620, steps=20, release=False)
+            mid = box(pa, g1)
+            check(abs(mid["x"] - o1_before["x"]) < 1 and abs(mid["w"] - o1_before["w"]) < 1 and abs(mid["h"] - o1_before["h"]) < 1,
+                  "while B is dragged away, group 1's outline stays put (frozen at drag start)")
+            check(pa.evaluate("document.querySelectorAll('.group.drop-target').length") == 0, "no group is highlighted as a drop target outside")
+            shot(pa, "04a_dragging_out")
+            pa.mouse.up()
             check(parent(pa, b) == "root", "B is on the sheet (root) now")
             check(parent(pa, a) == g1, "A stays in group 1")
             check(box(pa, g1)["w"] < o1_before["w"] - 50, "group 1's outline shrank to A")
@@ -222,7 +241,12 @@ def run():
 
             step("Alice drags the avatar into group 1 -> it joins group 1, B stays on the sheet")
             rv, o1 = box(pa, av), box(pa, g1)
-            drag(pa, rv["cx"], rv["cy"], o1["x"] + o1["w"] - 12, o1["y"] + o1["h"] - 10, steps=20)
+            drag(pa, rv["cx"], rv["cy"], o1["x"] + o1["w"] - 12, o1["y"] + o1["h"] - 10, steps=20, release=False)
+            wait_js(pa, "id => !!document.querySelector(`.group[data-node-id=\"${id}\"].drop-target`)", g1)
+            check(True, "group 1 is highlighted (dashed) as the drop target while the avatar hovers inside it")
+            shot(pa, "05a_drop_target")
+            pa.mouse.up()
+            check(pa.evaluate("document.querySelectorAll('.group.drop-target').length") == 0, "highlight gone after the drop")
             check(parent(pa, av) == g1, f"avatar is in group 1 (parent {parent(pa, av)})")
             check(parent(pa, b) == "root", "the original B is still on the sheet")
             wait_js(pb, "([id, g]) => VT.app.model.doc.nodes[id] && VT.app.model.doc.nodes[id].parent === g", [av, g1])
@@ -357,6 +381,42 @@ def run():
             check(again == final, "same nodes, parents, texts and shared contents after restart")
             check(mark_of(pc, c) == "2", "avatar mark still '2'")
             shot(pc, "11_after_restart")
+
+            step("Carol drags a marquee around two new boxes and presses Ctrl+G -> they are grouped")
+            d = make_box(pc, 900, 150, "idea D")
+            e = make_box(pc, 1060, 150, "idea E")
+            n_groups = len(groups(pc))
+            click_empty(pc)
+            drag(pc, 860, 100, 1150, 215, steps=12)
+            check(sorted(pc.evaluate("VT.app.selectedNodeIds()")) == sorted([d, e]), "the marquee selected D and E")
+            pc.keyboard.press("Control+g")
+            check(len(groups(pc)) == n_groups + 1, "a new group appeared")
+            check(parent(pc, d) == parent(pc, e) and parent(pc, d) != "root", "D and E share the new group")
+            shot(pc, "12_marquee_grouped")
+
+            step("Carol attaches a picture (toolbar), Ctrl+D -> an avatar showing the same picture; Ctrl+Shift+D keeps it")
+            png_path = Path(tmp) / "dot.png"
+            png_path.write_bytes(tiny_png())
+            click_empty(pc)
+            with pc.expect_file_chooser() as fc:
+                pc.click("#btn-attach")
+            fc.value.set_files(str(png_path))
+            pc.wait_for_function("document.querySelectorAll('#layer-nodes .att-face.att-image image[data-loaded=\"1\"]').length === 1", timeout=8000)
+            im = pc.evaluate("Object.keys(VT.app.model.doc.nodes).find(i => VT.app.model.doc.nodes[i].type === 'image')")
+            ri = box(pc, im)
+            pc.mouse.click(ri["cx"], ri["cy"])
+            pc.keyboard.press("Control+d")
+            pc.wait_for_function("document.querySelectorAll('#layer-nodes .att-face.att-image image[data-loaded=\"1\"]').length === 2", timeout=8000)
+            ims = pc.evaluate("Object.keys(VT.app.model.doc.nodes).filter(i => VT.app.model.doc.nodes[i].type === 'image')")
+            check(len(ims) == 2 and all(mark_of(pc, i) == "2" for i in ims), "two image avatars, both marked 2")
+            check(pc.evaluate("ids => ids.every(i => document.querySelector(`.node[data-node-id=\"${i}\"]`).lastElementChild.classList.contains('avatar-mark'))", ims),
+                  "the mark is drawn on top of the picture")
+            pc.keyboard.press("Control+Shift+d")
+            check(all(mark_of(pc, i) is None for i in ims), "unlinked: no marks")
+            pc.wait_for_function("document.querySelectorAll('#layer-nodes .att-face.att-image image[data-loaded=\"1\"]').length === 2")
+            hashes = pc.evaluate("ids => ids.map(i => VT.app.model.doc.contents[VT.app.model.doc.nodes[i].contentId].hash)", ims)
+            check(hashes[0] and hashes[0] == hashes[1], "both still have the picture's data after unlinking")
+            shot(pc, "13_image_avatars")
             cc.close()
 
             errs = [e for e in errors if "WebSocket" not in e]

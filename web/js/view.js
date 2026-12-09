@@ -121,7 +121,8 @@ VT.View.prototype.renderNodes = function (model, ui, cam) {
       var anchors = ['n', 'e', 's', 'w'];
       for (var i = 0; i < 4; i++) this.el('circle', { 'class': 'handle', r: 5, 'data-anchor': anchors[i], 'data-node-id': id }, g);
       this.el('title', null, g); // tooltip while someone else holds the box
-      var mk = this.el('g', { 'class': 'avatar-mark', 'data-node-id': id }, g); // childNodes[8]
+      var mk = this.el('g', { 'class': 'avatar-mark', 'data-node-id': id }, g);
+      g._mark = mk; // kept by reference: attachments append their picture after the fixed children
       this.el('circle', { r: 9 }, mk);
       this.el('text', { 'text-anchor': 'middle', y: 4 }, mk);
       this.el('title', null, mk);
@@ -148,7 +149,7 @@ VT.View.prototype.renderNodes = function (model, ui, cam) {
       this.layoutLabel(label, text, n);
       g._text = text; g._w = n.w; g._h = n.h;
     }
-    var cnt = share[n.contentId] || 1, mark = g.childNodes[8];
+    var cnt = share[n.contentId] || 1, mark = g._mark;
     if (cnt > 1) {
       cls += ' avatar';
       mark.style.display = '';
@@ -171,6 +172,7 @@ VT.View.prototype.renderNodes = function (model, ui, cam) {
       if (onAnchor) h.setAttribute('r', r * 1.6);
     }
     if (n.type === 'image' || n.type === 'file') VT.Attach.renderFace(this, g, n, model); // web/js/attachments.js
+    if (g.lastChild !== mark) g.appendChild(mark); // the avatar mark stays on top of the picture
   }
   for (var oid in this.nodeEls) {
     if (!seen[oid]) { this.layerNodes.removeChild(this.nodeEls[oid]); delete this.nodeEls[oid]; }

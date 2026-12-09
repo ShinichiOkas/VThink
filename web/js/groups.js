@@ -314,7 +314,8 @@ VT.installGroups = function (app) {
     for (var i = 0; i < ids.length; i++) if (app.deniedByLock(ids[i])) return;
     ids.forEach(function (id) {
       var cid = VT.newId('c');
-      ops.push({ type: 'addContent', content: { id: cid, text: app.model.textOf(id) } });
+      // a full copy of the content (text, or an attachment's hash/name/...)
+      ops.push({ type: 'addContent', content: Object.assign({}, app.model.doc.contents[app.model.node(id).contentId], { id: cid }) });
       ops.push({ type: 'updateNode', id: id, patch: { contentId: cid } });
     });
     app.model.apply({ type: 'batch', ops: ops });

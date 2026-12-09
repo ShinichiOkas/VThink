@@ -111,7 +111,7 @@ VT.Model.prototype.applyOne = function (op) {
         for (var bi = 0; bi < op.ops.length; bi++) self.applyOne(op.ops[bi]);
         break;
       case 'addContent':
-        C.set(op.content.id, toYMap({ id: op.content.id, text: op.content.text || '' }));
+        C.set(op.content.id, toYMap(Object.assign({ text: '' }, op.content))); // whole content (attachments too)
         break;
       case 'addNode':
         // attachments add {kind, hash, name, mime, size, w, h} next to text (web/js/attachments.js)
