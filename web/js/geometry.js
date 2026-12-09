@@ -31,6 +31,8 @@ VT.Geo = {
 
   // Endpoint of an edge end attached to node n, with the other end's reference point.
   endPoint: function (n, anchor, otherRef, t) {
+    var ek = VT.Kinds.get(n).edgeAnchor; // a shape kind (line, polygon: shapes.js): the end sits on its outline, nearest to the other end (it has no n/e/s/w anchors)
+    if (ek) return ek.call(VT.Kinds.get(n), n, otherRef);
     if (anchor && anchor !== 'auto') return VT.Geo.anchorPoint(n, anchor, t);
     // a table's row / column attaches at the middle of its outer end that faces the other end
     // (a row's left / right edge, a column's top / bottom edge), not on a boundary inside the table
@@ -53,7 +55,10 @@ VT.Geo = {
 
   // Reference point of an edge end (used by the opposite end for 'auto').
   // A fixed end is seen from its stub's outer end, so the auto end faces the stub.
-  refPoint: function (n, anchor, t) {
+  // `toward` (optional): where the other end is; a shape kind is then seen from its outline point nearest to it, not from the box centre.
+  refPoint: function (n, anchor, t, toward) {
+    var ek = toward && VT.Kinds.get(n).edgeAnchor;
+    if (ek) return ek.call(VT.Kinds.get(n), n, toward);
     return VT.Geo.stubPoint(n, anchor, t) || VT.Geo.center(n);
   },
 
@@ -81,8 +86,8 @@ VT.Geo = {
       var cm = Geo.pathMidpoint(cpts);
       return { x1: cpts[0].x, y1: cpts[0].y, x2: cpts[cpts.length - 1].x, y2: cpts[cpts.length - 1].y, pts: cpts, mx: cm.x, my: cm.y };
     }
-    var p1 = Geo.endPoint(a, e.from.anchor, Geo.refPoint(b, e.to.anchor, e.to.t), e.from.t);
-    var p2 = Geo.endPoint(b, e.to.anchor, Geo.refPoint(a, e.from.anchor, e.from.t), e.to.t);
+    var p1 = Geo.endPoint(a, e.from.anchor, Geo.refPoint(b, e.to.anchor, e.to.t, Geo.center(a)), e.from.t);
+    var p2 = Geo.endPoint(b, e.to.anchor, Geo.refPoint(a, e.from.anchor, e.from.t, Geo.center(b)), e.to.t);
     var s1 = Geo.stubPoint(a, e.from.anchor, e.from.t), s2 = Geo.stubPoint(b, e.to.anchor, e.to.t);
     var pts = [p1];
     if (s1) pts.push(s1);

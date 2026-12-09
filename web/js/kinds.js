@@ -221,7 +221,9 @@ VT.Kinds = {
 VT.Resize = {
   MAX_SIDE: 4000,
   CORNERS: ['nw', 'ne', 'se', 'sw'],
-  hint: function (k) { return k.keepAspect ? 'ドラッグでサイズ変更（縦横比を保つ・Shift で自由）' : 'ドラッグでサイズ変更'; },
+  // does a drag of a corner keep the aspect ratio? a picture kind always; an image group (n.imgg, imagegroup.js) too
+  keeps: function (n, k) { return !!(k && k.keepAspect) || !!(n && n.imgg); },
+  hint: function (k, n) { return VT.Resize.keeps(n, k) ? 'ドラッグでサイズ変更（縦横比を保つ・Shift で自由）' : 'ドラッグでサイズ変更'; },
 
   limits: function (n, content) {
     var k = VT.Kinds.get(n), max = k.maxSize ? k.maxSize(n, content) : null;
@@ -237,7 +239,7 @@ VT.Resize = {
       !(lk && lk.clientID !== ui.me) && ui.editingId !== n.id;
     if (!g._rz) {
       if (!show) return;
-      var rz = g._rz = view.el('g', { 'class': 'rz' }), hint = R.hint(VT.Kinds.get(n));
+      var rz = g._rz = view.el('g', { 'class': 'rz' }), hint = R.hint(VT.Kinds.get(n), n);
       for (var i = 0; i < 4; i++) {
         var hd = view.el('rect', { 'class': 'rz-handle rz-' + R.CORNERS[i], 'data-corner': R.CORNERS[i], 'data-node-id': n.id }, rz);
         view.el('title', null, hd).textContent = hint;

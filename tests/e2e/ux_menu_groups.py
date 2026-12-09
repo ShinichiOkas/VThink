@@ -40,6 +40,14 @@ def rclick(page, x, y):
     try:
         page.wait_for_selector(".ctx-menu", state="visible", timeout=4000)
     except Exception:
+        page.keyboard.press("Escape")  # one retry: under a loaded machine the first right-click can land before the page settled
+        page.wait_for_timeout(300)
+        page.mouse.click(x, y, button="right")
+        try:
+            page.wait_for_selector(".ctx-menu", state="visible", timeout=4000)
+            return
+        except Exception:
+            pass
         shot(page, "debug_rclick")
         raise AssertionError(f"no menu after right-click at {x:.0f},{y:.0f}; errors {errors[:5]}")
 

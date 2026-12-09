@@ -59,6 +59,8 @@ VT.Interaction.prototype.hit = function (target) {
   if (es) return { kind: 'edge-seg', edgeId: es.getAttribute('data-edge-id'), seg: +es.getAttribute('data-seg') };
   var am = t.closest('.avatar-mark');
   if (am) return { kind: 'avatar-mark', nodeId: am.getAttribute('data-node-id') };
+  var sph = t.closest('.shape-pt, .shape-mid'); // a vertex / side handle of a selected line or polygon (shapes.js): a right click is on that shape (its menu offers 頂点を削除)
+  if (sph) return { kind: 'node', nodeId: sph.getAttribute('data-node-id') };
   var rzh = t.closest('.rz-handle'); // corner handle of a selected resizable node (kinds.js VT.Resize)
   if (rzh) return { kind: 'resize', nodeId: rzh.getAttribute('data-node-id'), corner: rzh.getAttribute('data-corner') };
   var gg = t.closest('.group-grab'); // a group's outline or title strip
@@ -269,6 +271,7 @@ VT.Interaction.prototype.startResize = function (e, h, wp) {
   var sdelta = autoFix ? { x: 0, y: 0 } : { x: n.sx == null ? 0 : n.x - n.sx, y: n.sy == null ? 0 : n.y - n.sy };
   var fixFlag = !!VT.Kinds.get(n).fixedOnResize && !n.fixed; // memo: a drag makes it a manual-size node (fixed)
   this.drag = { nodeId: h.nodeId, corner: h.corner, start: { x: n.x, y: n.y, w: n.w, h: n.h }, sdelta: sdelta, autoFix: autoFix, fixFlag: fixFlag, off: { x: cx - wp.x, y: cy - wp.y }, startScreen: this.screenPt(e), moved: false };
+  if (n.imgg && !n.nofollow && VT.ImageGroup) this.drag.kids = VT.ImageGroup.snapshot(app, n); // an image group: the marks on it follow the resize (imagegroup.js)
   app.sel.only('node', h.nodeId);
   app.requestRender();
 };
@@ -317,14 +320,15 @@ VT.Interaction.prototype.onMove = function (e) {
     if (!rn) { this.cancel(); return; }
     if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
     d.moved = true;
-    var rk = VT.Kinds.get(rn), keep = !!rk.keepAspect && !shiftOf(e);
+    var rk = VT.Kinds.get(rn), keeps = VT.Resize.keeps(rn, rk), keep = keeps && !shiftOf(e);
     var r = VT.Resize.rect(d.start, d.corner, { x: wp.x + d.off.x, y: wp.y + d.off.y }, VT.Resize.limits(rn, app.model.doc.contents[rn.contentId]), keep);
     var rpatch = { x: r.x - d.sdelta.x, y: r.y - d.sdelta.y, w: r.w, h: r.h };
     if (d.autoFix) rpatch.fixed = true; // an auto-size frame becomes a manual-size one at the first move
     if (d.fixFlag) rpatch.fixed = true; // so does an auto-size memo
-    app.model.apply({ type: 'updateNode', id: d.nodeId, patch: rpatch });
+    var rop = { type: 'updateNode', id: d.nodeId, patch: rpatch }, fops = d.kids ? VT.ImageGroup.followOps(app, d, r) : null; // the marks of an image group, in the same transaction
+    app.model.apply(fops && fops.length ? { type: 'batch', ops: [rop].concat(fops) } : rop);
     var tx = d.corner.charAt(1) === 'e' ? r.x + r.w : r.x, ty = d.corner.charAt(0) === 's' ? r.y + r.h : r.y;
-    app.ui.resizeTip = { x: tx, y: ty, text: r.w + ' × ' + r.h + (rk.keepAspect ? (shiftOf(e) ? '  縦横比: 自由' : '  縦横比を保つ（Shift で自由）') : '') };
+    app.ui.resizeTip = { x: tx, y: ty, text: r.w + ' × ' + r.h + (keeps ? (shiftOf(e) ? '  縦横比: 自由' : '  縦横比を保つ（Shift で自由）') : '') };
     app.requestRender();
   } else if (this.mode === 'bend') {
     var be = app.model.edge(d.edgeId);
@@ -481,7 +485,7 @@ VT.Interaction.prototype.reconnectTarget = function (e, wp, fixedId, edge) {
   var lt = this.linkTarget(e, wp, fixedId);
   if (!lt.id || lt.anchor || lt.innerId || !edge || VT.EdgeKinds.attr(edge, 'route') !== 'ortho') return lt;
   var n = this.app.model.doc.nodes[lt.id]; // a table's row / column / cell keeps its own two-ended anchors
-  if (!n) return lt;
+  if (!n || VT.Kinds.get(n).noAnchors) return lt;
   var band = Math.min(9 / this.app.camera.k, Math.min(n.w, n.h) * 0.22);
   var dl = wp.x - n.x, dr = n.x + n.w - wp.x, dt = wp.y - n.y, db = n.y + n.h - wp.y, m = Math.min(dl, dr, dt, db);
   if (m > band) return lt;
@@ -549,7 +553,8 @@ VT.Interaction.prototype.cancel = function () {
       var back = { x: d.start.x - d.sdelta.x, y: d.start.y - d.sdelta.y, w: d.start.w, h: d.start.h };
       if (d.autoFix) back.fixed = null; // an auto-size frame goes back to auto-size
       if (d.fixFlag) back.fixed = null;
-      this.app.model.apply({ type: 'updateNode', id: d.nodeId, patch: back });
+      var backOps = [{ type: 'updateNode', id: d.nodeId, patch: back }].concat(d.kids ? VT.ImageGroup.restoreOps(this.app, d) : []); // the marks of an image group too
+      this.app.model.apply(backOps.length > 1 ? { type: 'batch', ops: backOps } : backOps[0]);
     }
   }
   this.app.requestRender();
@@ -729,7 +734,7 @@ VT.Interaction.prototype.linkTarget = function (e, wp, sourceId) {
 // within a few screen pixels, or null (= drop on the body -> 'auto').
 VT.Interaction.prototype.dropAnchor = function (targetId, wp) {
   var app = this.app, n = targetId && app.model.node(targetId);
-  if (!n) return null;
+  if (!n || VT.Kinds.get(n).noAnchors) return null; // a shape (line, polygon) has no midpoint handles to drop on
   // ~10 screen px, but never so wide (zoomed out) that a drop on the body counts as a handle
   var tol = Math.min(10 / app.camera.k, Math.min(n.w, n.h) * 0.3), best = null, bestD = Infinity, as = VT.Table.anchorsOf(n); // a row / column offers only its two ends
   for (var i = 0; i < 4; i++) {
