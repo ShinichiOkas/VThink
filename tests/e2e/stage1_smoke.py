@@ -258,6 +258,42 @@ def run():
             page.reload()
             check(len(nodes(page)) == 0, "cleared sheet stays empty after reload")
 
+            step("zoomed pass: wheel in at (640,400), then create / move / edge-drag at k>1")
+            page.mouse.move(640, 400)
+            page.mouse.wheel(0, -300)
+            page.wait_for_timeout(100)
+            k = camera(page)["k"]
+            check(k > 1.2, f"zoomed in (k={k:.2f})")
+            page.mouse.dblclick(640, 400)
+            wait_editor(page)
+            page.keyboard.type("zoomed")
+            shot(page, "11_zoomed_typing")
+            page.keyboard.press("Enter")
+            z = node_by_text(page, "zoomed")
+            check(abs(z["cx"] - 640) < 2 and abs(z["cy"] - 400) < 2, "zoomed: box centered at the click")
+            drag(page, z["cx"], z["cy"], z["cx"] + 100, z["cy"] + 50)
+            z2 = node_by_text(page, "zoomed")
+            check(abs(z2["cx"] - z["cx"] - 100) < 1 and abs(z2["cy"] - z["cy"] - 50) < 1, "zoomed: box follows the mouse 1:1 on screen")
+            # drag from the top border away from the midpoint handle
+            bx, by = z2["x"] + z2["w"] * 0.2, z2["y"] + 1
+            page.mouse.move(z2["cx"], z2["cy"], steps=3)
+            drag(page, bx, by, 640, 160)
+            wait_editor(page)
+            page.keyboard.type("edge drag")
+            page.keyboard.press("Enter")
+            check(len(nodes(page)) == 2 and len(edges(page)) == 1, "box-border drag created a connected box")
+            shot(page, "12_zoomed_edge_drag")
+
+            step("IME guard: Enter during composition does not commit")
+            page.mouse.dblclick(300, 600)
+            wait_editor(page)
+            page.keyboard.insert_text("あ")
+            page.evaluate("""() => document.getElementById('editor').dispatchEvent(
+                new KeyboardEvent('keydown', {key: 'Enter', isComposing: true, bubbles: true, cancelable: true}))""")
+            check(page.evaluate("document.getElementById('editor').style.display") == "block", "editor still open after composing Enter")
+            page.keyboard.press("Escape")
+            check(len(nodes(page)) == 3, "IME box committed with Esc")
+
             check(not errors, f"no page errors: {errors}")
             print("\nALL STEPS PASSED")
             return 0

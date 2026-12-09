@@ -9,6 +9,7 @@ VT.Interaction = function (app) {
   this.drag = null;
   this.SNAP_PX = 6;
   this.LINK_MIN_PX = 12;
+  this.MOVE_MIN_PX = 3;
   var self = this, svg = this.svg;
   svg.addEventListener('pointerdown', function (e) { self.onDown(e); });
   svg.addEventListener('pointermove', function (e) { self.onMove(e); });
@@ -76,7 +77,7 @@ VT.Interaction.prototype.onDown = function (e) {
   } else if (h.kind === 'node') {
     var n = app.model.node(h.nodeId);
     this.mode = 'move';
-    this.drag = { nodeId: h.nodeId, startWorld: wp, ox: n.x, oy: n.y, moved: false };
+    this.drag = { nodeId: h.nodeId, startWorld: wp, startScreen: sp, ox: n.x, oy: n.y, moved: false };
     app.ui.selection = { kind: 'node', id: h.nodeId };
   } else if (h.kind === 'edge') {
     this.mode = null;
@@ -105,6 +106,8 @@ VT.Interaction.prototype.onMove = function (e) {
   } else if (this.mode === 'move') {
     var n = app.model.node(d.nodeId);
     if (!n) return;
+    // ignore click wobble so a plain click never nudges/snaps the box
+    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
     var x = d.ox + (wp.x - d.startWorld.x), y = d.oy + (wp.y - d.startWorld.y);
     var snapped = this.snap(n, x, y);
     d.moved = true;
