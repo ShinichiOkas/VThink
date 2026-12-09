@@ -46,6 +46,7 @@ VT.View.prototype.render = function (app) {
   this.renderNodes(model, ui, cam);
   this.renderEdgeEnds(model, ui, cam);
   this.renderEdgeSegs(model, ui, cam);
+  if (VT.Shapes) VT.Shapes.renderHandles(this, model, ui, cam); // vertex handles of a selected line / polygon (shapes.js)
   this.renderGuides(ui, cam);
   VT.Resize.renderTip(this, ui, cam);
   this.renderTemp(ui, cam);

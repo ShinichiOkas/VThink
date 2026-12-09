@@ -59,6 +59,8 @@ VT.Interaction.prototype.hit = function (target) {
   if (es) return { kind: 'edge-seg', edgeId: es.getAttribute('data-edge-id'), seg: +es.getAttribute('data-seg') };
   var am = t.closest('.avatar-mark');
   if (am) return { kind: 'avatar-mark', nodeId: am.getAttribute('data-node-id') };
+  var sph = t.closest('.shape-pt, .shape-mid'); // a vertex / side handle of a selected line or polygon (shapes.js): a right click is on that shape (its menu offers 頂点を削除)
+  if (sph) return { kind: 'node', nodeId: sph.getAttribute('data-node-id') };
   var rzh = t.closest('.rz-handle'); // corner handle of a selected resizable node (kinds.js VT.Resize)
   if (rzh) return { kind: 'resize', nodeId: rzh.getAttribute('data-node-id'), corner: rzh.getAttribute('data-corner') };
   var gg = t.closest('.group-grab'); // a group's outline or title strip
@@ -465,7 +467,7 @@ VT.Interaction.prototype.reconnectTarget = function (e, wp, fixedId, edge) {
   var lt = this.linkTarget(e, wp, fixedId);
   if (!lt.id || lt.anchor || lt.innerId || !edge || VT.EdgeKinds.attr(edge, 'route') !== 'ortho') return lt;
   var n = this.app.model.doc.nodes[lt.id]; // a table's row / column / cell keeps its own two-ended anchors
-  if (!n) return lt;
+  if (!n || VT.Kinds.get(n).noAnchors) return lt;
   var band = Math.min(9 / this.app.camera.k, Math.min(n.w, n.h) * 0.22);
   var dl = wp.x - n.x, dr = n.x + n.w - wp.x, dt = wp.y - n.y, db = n.y + n.h - wp.y, m = Math.min(dl, dr, dt, db);
   if (m > band) return lt;
@@ -708,7 +710,7 @@ VT.Interaction.prototype.linkTarget = function (e, wp, sourceId) {
 // within a few screen pixels, or null (= drop on the body -> 'auto').
 VT.Interaction.prototype.dropAnchor = function (targetId, wp) {
   var app = this.app, n = targetId && app.model.node(targetId);
-  if (!n) return null;
+  if (!n || VT.Kinds.get(n).noAnchors) return null; // a shape (line, polygon) has no midpoint handles to drop on
   // ~10 screen px, but never so wide (zoomed out) that a drop on the body counts as a handle
   var tol = Math.min(10 / app.camera.k, Math.min(n.w, n.h) * 0.3), best = null, bestD = Infinity, as = VT.Table.anchorsOf(n); // a row / column offers only its two ends
   for (var i = 0; i < 4; i++) {

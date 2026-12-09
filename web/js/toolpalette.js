@@ -17,7 +17,7 @@ var VT = window.VT || (window.VT = {});
 
 VT.ToolPalette = (function () {
   var NS = 'http://www.w3.org/2000/svg';
-  var P = { tool: null, sticky: false, root: null, buttons: {} };
+  var P = { tool: null, sticky: false, root: null, buttons: {}, custom: [] };
   var pending = null; // what the pointerdown of the current click decided: {tool, kind, id}
 
   var GLYPHS = { junction: 'dot', pill: 'capsule', chevron: 'chevron', 'class': 'class', doc: 'doc', memo: 'memo' };
@@ -75,6 +75,12 @@ VT.ToolPalette = (function () {
     return s;
   }
 
+  // Drawing tools of other modules (shapetools.js: 直線 / 多角形 / 折れ線): P.addTool({key, label, tip, glyph(), arm(app, sticky), disarm(app)}).
+  // A custom tool takes the presses of the sheet itself (capture listeners of its own, like frames.js); this file only lights its
+  // button, shows the placing cursor and calls disarm() when the tool is left (another tool, Esc, 選択).
+  P.addTool = function (it) { P.custom = P.custom.filter(function (c) { return c.key !== it.key; }).concat([it]); P.refresh(); };
+  function customOf(key) { for (var i = 0; i < P.custom.length; i++) if (P.custom[i].key === key) return P.custom[i]; return null; }
+
   // ---------- the items ----------
   // {key, label, tip, glyph(), kind}: the select tool, the registry's creatable kinds, then the fixed operations
   function items() {
@@ -88,6 +94,7 @@ VT.ToolPalette = (function () {
     });
     out.push({ key: 'table', label: '表', tip: '表（3行×3列）を置く（押してから、置きたい所をクリック。Shift+クリックで続けて置く）', glyph: function () { return extraGlyph('table'); } });
     out.push({ key: 'frame', label: '枠', tip: '枠を描く（押してから、空白をドラッグ。クリックだけなら標準の大きさ）', glyph: function () { return extraGlyph('frame'); } });
+    P.custom.forEach(function (c) { out.push(c); });
     out.push({ key: 'link', label: '線', tip: '線を引く（押してから、元の箱をクリック→つなぐ先をクリック。空白なら新しい箱）', glyph: function () { return extraGlyph('link'); } });
     out.push({ key: 'icons', label: 'アイコン', tip: 'アイコンのパレットを開く／閉じる（クリックで置く・ドラッグで好きな位置へ）', glyph: function () { return extraGlyph('icons'); } });
     return out;
@@ -142,6 +149,8 @@ VT.ToolPalette = (function () {
   P.cancel = function (quiet) {
     var a = app();
     if (P.tool === 'frame' && a && a.frames && a.frames.disarm) a.frames.disarm();
+    var ct = customOf(P.tool);
+    if (ct && ct.disarm) ct.disarm(a);
     P.tool = null; P.sticky = false; pending = null;
     P.sync();
     if (!quiet && a) a.requestRender();
@@ -154,7 +163,10 @@ VT.ToolPalette = (function () {
     if (a.editor.isEditing()) a.editor.commit();
     if (P.tool === 'frame' && a.frames.disarm) a.frames.disarm();
     if (a.frames.isArmed() && a.frames.disarm) a.frames.disarm();
+    var cur = customOf(P.tool);
+    if (cur && cur.disarm) cur.disarm(a); // leaving a drawing tool drops what it had half drawn
     if (it.key === 'select') { P.cancel(); return; }
+    if (it.arm) { P.tool = it.key; P.sticky = !!shift; it.arm(a, !!shift); P.sync(); return; }
     P.tool = it.key; P.sticky = !!shift && (it.kind || it.key === 'table') ? true : false;
     if (it.key === 'frame') a.frames.arm(); // frames.js takes the drag
     else if (it.key === 'link') a.toast('元の箱をクリックしてください（Esc でやめる）');
@@ -166,7 +178,7 @@ VT.ToolPalette = (function () {
   function toWorld(e) { var ia = app().interaction; return ia.toWorld(ia.screenPt(e)); }
   function active() { // does the palette take this press? (not while another gesture of the sheet is going)
     var a = app();
-    if (!a || !P.tool || P.tool === 'frame') return false;
+    if (!a || !P.tool || P.tool === 'frame' || customOf(P.tool)) return false;
     if (a.frames.isArmed()) { P.cancel(true); return false; }
     return !a.interaction.mode;
   }
