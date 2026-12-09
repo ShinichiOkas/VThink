@@ -259,9 +259,7 @@ def run():
                 urllib.request.urlopen(urllib.request.Request(f"{host.base}/blob?sheet={SHEET}", data=big, method="POST"), timeout=10)
                 check(False, "host accepted an over-limit upload")
             except urllib.error.HTTPError as err:
-                check(err.code == 413, f"host answers 413 for an over-limit upload")
-            except urllib.error.URLError:
-                check(True, "host cut the over-limit upload")
+                check(err.code == 413, "host answers 413 for an over-limit upload")
 
             step("Alice selects the picture, Delete -> gone for Bob; Ctrl+Z -> back for Bob")
             ia = [n for n in att_nodes(pa, "image") if n["id"] == ia["id"]][0]

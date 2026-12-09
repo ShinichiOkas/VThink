@@ -32,9 +32,11 @@ function create(sheetsDir, sheetRe) {
   function dirOf(sheet) { return path.join(sheetsDir, sheet + '.blobs'); }
 
   function upload(req, res, sheet) {
+    // Over the limit: read the rest away and answer 413 at the end. Answering while the
+    // client is still sending makes the socket reset, and the client never sees the 413.
     const declared = parseInt(req.headers['content-length'] || '', 10);
     if (declared > MAX_BYTES) {
-      json(res, 413, { error: 'too large', max: MAX_BYTES });
+      req.on('end', () => json(res, 413, { error: 'too large', max: MAX_BYTES }));
       req.resume();
       return;
     }
@@ -49,8 +51,8 @@ function create(sheetsDir, sheetRe) {
       failed = true;
       out.destroy();
       fs.rm(tmp, { force: true }, () => {});
-      json(res, code, { error: msg, max: MAX_BYTES });
-      req.resume();
+      if (!req.complete && code === 413) req.on('end', () => json(res, code, { error: msg, max: MAX_BYTES }));
+      else json(res, code, { error: msg, max: MAX_BYTES });
     }
     req.on('data', (chunk) => {
       if (failed) return;
