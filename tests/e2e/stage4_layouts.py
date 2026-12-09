@@ -21,7 +21,7 @@ from playwright.sync_api import sync_playwright
 
 from host import Host, join
 from stage1_smoke import OUT, check, step, wait_editor
-from stage3_groups import box, click_empty, drag, groups, make_box, node_id, parent, wait_js, watch_errors
+from stage3_groups import box, click_empty, drag, groups, make_box, node_id, parent, title_center, wait_js, watch_errors
 
 errors = []
 SHEET = "layouts"
@@ -340,10 +340,42 @@ def run():
             settle(pa, g1, "grid")
             check(True, "Ctrl+Y brings the grid back")
 
-            step("Final state: first group マインドマップ (center Hub), second ツリー↓. Restart the host -> the layouts persist")
+            step("Final state: first group マインドマップ (center Hub), second ツリー↓, both in an outer グリッド. Restart the host -> the layouts persist")
             click_node(pa, ids["Hub"])
             press_layout(pa, "radial")
             settle(pa, g1, "radial")
+            final_w = world(pa, kids2 + ka)
+            final_dom = dom_rects(pa, kids2)
+
+            step("Nesting: both groups go into an outer group (Ctrl+G), which becomes グリッド -> each keeps its own inside layout")
+            rel = lambda gid, ks: {k: (round(world(pa, [k])[k]["x"] - box(pa, gid)["x"], 1), round(world(pa, [k])[k]["y"] - box(pa, gid)["y"], 1)) for k in ks}
+            kin2 = [k for k in ka if k != ids["S"]]  # S was dragged out earlier
+            rel1, rel2 = rel(g1, kids2), rel(g2, kin2)
+            click_empty(pa)
+            t1 = title_center(pa, g1)
+            pa.mouse.click(t1["x"], t1["y"])
+            pa.keyboard.down("Shift")
+            t2 = title_center(pa, g2)
+            pa.mouse.click(t2["x"], t2["y"])
+            pa.keyboard.up("Shift")
+            check(sorted(pa.evaluate("VT.app.selectedNodeIds()")) == sorted([g1, g2]), "both groups selected")
+            pa.keyboard.press("Control+g")
+            g0 = [g for g in groups(pa) if g not in (g1, g2)][0]
+            check(parent(pa, g1) == g0 and parent(pa, g2) == g0, "both groups are inside the outer group")
+            check(same_rects(world(pa, kids2 + ka), final_w, 0.01), "a free outer group changes nothing inside")
+            t0 = title_center(pa, g0)
+            pa.mouse.click(t0["x"], t0["y"])
+            check(pa.evaluate("VT.app.selectedNodeIds()") == [g0], "the outer group is selected")
+            press_layout(pa, "grid")
+            settle(pa, g0, "grid")
+            o1, o2 = box(pa, g1), box(pa, g2)
+            check(not (o1["x"] < o2["x"] + o2["w"] and o2["x"] < o1["x"] + o1["w"] and o1["y"] < o2["y"] + o2["h"] and o2["y"] < o1["y"] + o1["h"]), "grid: the two inner groups are two boxes that do not overlap")
+            check(rel(g1, kids2) == rel1 and rel(g2, kin2) == rel2, "each inner group keeps its own layout (positions relative to its outline) " + str((rel1, rel2)))
+            check(not overlaps(world(pa, kids2 + ka)), "no box overlaps another")
+            check(pa.evaluate(f"document.querySelector('.group[data-node-id=\"{g1}\"]').getAttribute('data-layout')") == "radial", "the inner group is still マインドマップ")
+            shot(pa, "11b_nested_grid")
+            settle(pb, g0, "grid")
+            check(same_rects(world(pb, kids2 + ka), world(pa, kids2 + ka), 0.01), "Bob sees the same nested arrangement")
             final_w = world(pa, kids2 + ka)
             final_dom = dom_rects(pa, kids2)
             final_layout = pa.evaluate("""() => { const r = {}; for (const id in VT.app.model.doc.nodes) { const n = VT.app.model.doc.nodes[id]; if (n.type === 'group') r[id] = n.layout; } return r; }""")
@@ -357,7 +389,7 @@ def run():
             pc = cc.new_page()
             watch_errors(pc, "Carol")
             join(pc, url, "Carol")
-            wait_js(pc, "() => document.querySelectorAll('#layer-groups .group').length === 2")
+            wait_js(pc, "() => document.querySelectorAll('#layer-groups .group').length === 3")
             settle(pc, g1, "radial")
             again = pc.evaluate("""() => { const r = {}; for (const id in VT.app.model.doc.nodes) { const n = VT.app.model.doc.nodes[id]; if (n.type === 'group') r[id] = n.layout; } return r; }""")
             check(again == final_layout, f"layouts after restart are the same {json.dumps(again)[:120]}")
