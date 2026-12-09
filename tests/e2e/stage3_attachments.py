@@ -225,6 +225,12 @@ def run():
             pasted = [n for n in att_nodes(pa, "image") if n["id"] != ia["id"]][0]
             check(abs(pasted["cx"] - 1050) < 2 and abs(pasted["cy"] - 200) < 2 and abs(pasted["w"] - 120) < 1.5,
                   "pasted picture appears at the mouse, at its own size (120x120)")
+            pa.keyboard.press("Control+z")
+            wait_att(pb, "image", 1)
+            check(att_nodes(pb, "image")[0]["hash"] == ia["hash"], "Ctrl+Z right after the paste removes just the pasted picture (Bob sees it go)")
+            pa.keyboard.press("Control+y")
+            wait_att(pb, "image", 2)
+            check(True, "Ctrl+Y brings it back for Bob")
 
             step("Alice copies text and presses Ctrl+V with the mouse at (650, 120)")
             pa.mouse.move(650, 120, steps=3)
@@ -272,6 +278,17 @@ def run():
             pb.wait_for_function("document.querySelectorAll('#layer-edges .edge').length === 1")
             check(True, "picture and its line are back on Bob's screen (and loaded)")
 
+            step("Alice uses the toolbar button 画像・ファイル… and picks data.csv from disk")
+            csv_path = Path(tmp) / "data.csv"
+            csv_path.write_bytes(b"a,b\n1,2\n")
+            pa.mouse.click(1200, 700)  # empty spot
+            with pa.expect_file_chooser() as fc_info:
+                pa.click("#btn-attach")
+            fc_info.value.set_files(str(csv_path))
+            wait_att(pb, "file", 2)
+            check(any(n["name"] == "data.csv" for n in att_nodes(pb, "file")), "Bob sees the data.csv file node")
+            shot(pb, "05b_bob_sees_button_file")
+
             step("restart the host -> Carol opens the sheet: pictures render, file downloads")
             ca.close()
             cb.close()
@@ -283,11 +300,11 @@ def run():
             watch_errors(pc, "Carol")
             join(pc, url, "Carol")
             wait_att(pc, "image", 2)
-            wait_att(pc, "file", 1)
+            wait_att(pc, "file", 2)
             pc.wait_for_function("document.querySelectorAll('#layer-edges .edge').length === 1")
             hrefs = {n["hash"]: n["href"] for n in att_nodes(pc, "image")}
             check(base64.b64decode(fetch_b64(pc, hrefs[ia["hash"]])) == PNG1, "the dropped PNG comes back byte for byte")
-            fc = att_nodes(pc, "file")[0]
+            fc = [n for n in att_nodes(pc, "file") if n["name"] == TXT_NAME][0]
             with pc.expect_download() as dl:
                 pc.mouse.dblclick(fc["cx"], fc["cy"])
             check(Path(dl.value.path()).read_bytes() == TXT, "the file still downloads after the restart")
