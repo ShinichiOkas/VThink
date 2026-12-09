@@ -389,8 +389,14 @@ VT.installMenus = function (app) {
       clearTimeout(timer);
       var did = false;
       items.forEach(function (it) {
-        var img = it.types.filter(function (t) { return /^image\//.test(t); })[0];
-        if (img) { did = true; it.getType(img).then(function (b) { A.addFiles([new File([b], 'clipboard.' + img.split('/')[1], { type: img })], cp); }); }
+        var img = it.types.filter(function (t) { return /^image\//.test(t); })[0], hasText = it.types.indexOf('text/plain') >= 0;
+        if (img && hasText) { // Excel puts a picture next to the text: tab-separated text wins (a table)
+          did = true;
+          it.getType('text/plain').then(function (b) { return b.text(); }).then(function (t) {
+            if (VT.Table.parseTSV(t)) A.addText(t, cp);
+            else it.getType(img).then(function (b) { A.addFiles([new File([b], 'clipboard.' + img.split('/')[1], { type: img })], cp); });
+          });
+        } else if (img) { did = true; it.getType(img).then(function (b) { A.addFiles([new File([b], 'clipboard.' + img.split('/')[1], { type: img })], cp); }); }
         else if (it.types.indexOf('text/plain') >= 0) { did = true; it.getType('text/plain').then(function (b) { return b.text(); }).then(function (t) { A.addText(t, cp); }); }
       });
       if (!did) app.toast('クリップボードに貼れるものがありません');

@@ -27,7 +27,7 @@ VT.installLayouts = function (app) {
   }
   function pairs() {
     var E = app.model.doc.edges, r = [];
-    for (var id in E) r.push([E[id].from.nodeId, E[id].to.nodeId]);
+    for (var id in E) r.push([VT.Table.baseId(E[id].from.nodeId), VT.Table.baseId(E[id].to.nodeId)]);
     return r;
   }
   function copy(o) { return JSON.parse(JSON.stringify(o)); }

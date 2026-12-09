@@ -54,7 +54,7 @@ VT.Groups = {
     var pairs = [];
     for (var eid in (edges || {})) {
       var e = edges[eid];
-      if (e && e.from && e.to) pairs.push([e.from.nodeId, e.to.nodeId]);
+      if (e && e.from && e.to) pairs.push([VT.Table.baseId(e.from.nodeId), VT.Table.baseId(e.to.nodeId)]);
     }
     function translate(gid, dx, dy) {
       var ks = kids[gid] || [];

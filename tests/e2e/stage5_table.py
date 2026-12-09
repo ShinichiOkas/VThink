@@ -179,6 +179,7 @@ def run():
         try:
             browser = pw.chromium.launch()
             ca = browser.new_context(viewport=VIEW)
+            ca.grant_permissions(["clipboard-read", "clipboard-write"])
             cb = browser.new_context(viewport=VIEW)
             pa, pb = ca.new_page(), cb.new_page()
             watch_errors(pa, "Alice")
@@ -237,7 +238,6 @@ def run():
             edit_cell(pa, c22, "typing", None)
             lock_seen = pb.evaluate("id => !!(VT.app.ui.locks[id])", c22)
             wait_js(pb, "id => !!VT.app.ui.locks[id]", c22)
-            check(True, "Bob's page holds a lock entry for the cell Alice is editing")
             click_plus(pb, "c", 1)  # between column A and B
             wait_js(pa, "t => VT.app.model.node(t)._g.cols.length === 4", tid)
             rows, cols = grid(pb, tid)
@@ -448,6 +448,14 @@ def run():
             wait_js(pb, "t => !!VT.app.model.node(t)", t2)
             check(texts(pb, t2) == [["a", "b"], ["c", "d"]], "Bob sees the pasted table")
             shot(pa, "12_pasted")
+            pa.evaluate(r"navigator.clipboard.writeText('m1\tm2\nm3\tm4')")
+            rclick(pa, 1000, 700)
+            choose(pa, "paste")
+            wait_js(pa, "n => Object.values(VT.app.model.doc.nodes).filter(x => x.type === 'table').length === n", len(before_t) + 3)
+            t4 = [t for t in tables(pa) if t not in before_t and t not in (t2, t3)][0]
+            check(texts(pa, t4) == [["m1", "m2"], ["m3", "m4"]], f"the menu item 貼り付け also makes a table from tab-separated text {texts(pa, t4)}")
+            pa.keyboard.press("Control+z")
+            check(t4 not in tables(pa), "Ctrl+Z removes it")
 
             step("a table is a node: Shift+click it with a box and drag -> both move; Delete takes the table and its lines, Ctrl+Z brings them back")
             g3 = part_rect(pa, t3)
