@@ -128,9 +128,14 @@ def click_plus(page, axis, idx):
     """Hover the boundary like a user (the + shows on hover), then click the +. axis 'c' (column) or 'r' (row)."""
     strip = sel_rect(page, f'[data-tb="{axis}res"][data-idx="{idx}"]')
     page.mouse.move(strip["cx"], strip["cy"], steps=4)
-    time.sleep(0.1)
+    page.wait_for_selector(f'[data-tb="{axis}ins"][data-idx="{idx}"]', state="attached", timeout=30000)  # the + is drawn on hover (next frame)
     plus = sel_rect(page, f'[data-tb="{axis}ins"][data-idx="{idx}"]')
     page.mouse.move(plus["cx"], plus["cy"], steps=4)
+    # its opacity is a CSS transition: wait for it to finish rather than read it once
+    try:
+        page.wait_for_function("([a, i]) => parseFloat(getComputedStyle(document.querySelector(`[data-tb=\"${a}ins\"][data-idx=\"${i}\"]`)).opacity) > 0.9", arg=[axis, idx], timeout=15000)
+    except Exception:
+        pass  # the check below reports the value
     op = page.evaluate("([a, i]) => getComputedStyle(document.querySelector(`[data-tb=\"${a}ins\"][data-idx=\"${i}\"]`)).opacity", [axis, idx])
     check(float(op) > 0.9, f"the + at {axis} boundary {idx} is visible while hovering ({op})")
     page.mouse.click(plus["cx"], plus["cy"])
@@ -516,6 +521,8 @@ def run():
             pa.mouse.dblclick(rl["cx"], rl["cy"])
             wait_editor(pa)
             wait_js(pb, "id => !!VT.app.ui.locks[id]", cL)
+            # ui.locks is set on the awareness event but the name tag is drawn on the next render frame: wait for the tag itself
+            wait_js(pb, "() => Array.from(document.querySelectorAll('.lock-tag .lock-label')).some(e => e.textContent.includes('Alice') && e.textContent.includes('編集中'))", timeout=15000)
             tag = pb.evaluate("() => Array.from(document.querySelectorAll('.lock-tag .lock-label')).map(e => e.textContent)")
             check(any("Alice" in t and "編集中" in t for t in tag), f"Bob sees the holder's name tag {tag}")
             lo = pb.evaluate("id => { const r = VT.app.model.node(id); const c = VT.app.camera; return {x: r.x * c.k + c.x, y: r.y * c.k + c.y, w: r.w * c.k, h: r.h * c.k}; }", cL)
@@ -523,15 +530,17 @@ def run():
             check(abs(lr["x"] - lo["x"]) < 6 and abs(lr["y"] - lo["y"]) < 6 and abs(lr["w"] - lo["w"]) < 8, "the colored outline sits exactly on that cell")
             shot(pb, "13_lock_bob")
             br = part_rect(pb, cL)
+            pb.evaluate("() => { document.getElementById('toast').textContent = ''; }")
             pb.mouse.dblclick(br["cx"], br["cy"])
-            time.sleep(0.2)
+            wait_js(pb, "() => document.getElementById('toast').textContent.includes('Alice')", timeout=30000)
             check(pb.evaluate("VT.app.editor.nodeId") is None, "Bob cannot start editing the cell Alice holds")
             check("Alice" in pb.evaluate("document.getElementById('toast').textContent"), "he gets a toast naming Alice")
             rowL = row_id(pb, tid, 3)
             rh = part_rect(pb, rowL)
             pb.mouse.click(rh["cx"], rh["cy"])
+            pb.evaluate("() => { document.getElementById('toast').textContent = ''; }")
             pb.keyboard.press("Delete")
-            time.sleep(0.2)
+            wait_js(pb, "() => document.getElementById('toast').textContent.includes('編集中')", timeout=30000)
             check(len(grid(pb, tid)[0]) == 4, "the row with the cell being edited is NOT deleted")
             check("編集中" in pb.evaluate("document.getElementById('toast').textContent"), "Bob is told why (toast)")
             rclick(pb, rh["cx"], rh["cy"])

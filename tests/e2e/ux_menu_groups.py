@@ -23,7 +23,7 @@ from host import Host, join
 from stage1_smoke import OUT, check, edges, on_border, step, wait_editor
 from stage1_smoke import drag as sdrag
 from stage3_groups import box, click_empty, drag, errors, groups, make_box, parent, title_center, wait_js, watch_errors
-from stage4_layouts import click_node, connect, kids_of, marquee, overlaps, same_rects, settle, stored, world
+from stage4_layouts import click_node, connect, kids_of, marquee, overlaps, same_rects, settle, stored, wait_same, world
 
 SHEET = "uxmenu"
 VIEW = {"width": 1600, "height": 1000}
@@ -171,7 +171,7 @@ def run():
             check(all(abs(st[k]["x"] - R[k]["x"]) < 1 and abs(st[k]["y"] - R[k]["y"]) < 1 for k in kids), "the boxes' own x/y were set from the arrangement")
             check(pa.evaluate("document.querySelectorAll('#layout-bar button').length") == 5, "the toolbar has no 整列して自由に button any more")
             settle(pb, g, "free")
-            check(same_rects(world(pb, kids), R, 1.0), "Bob sees the same positions")
+            check(wait_same(pb, kids, R, 1.0), "Bob sees the same positions")
 
             step("Ctrl+Z restores the mind map; Ctrl+Y goes to the kept arrangement again")
             pa.keyboard.press("Control+z")
@@ -279,7 +279,7 @@ def run():
             check(abs(g1w[X]["x"] - g0[X]["x"]) < 0.01, "X did not move")
             check(parent(pa, Y) == "root", "Y did not fall into the group")
             wait_js(pb, "([i, x]) => Math.abs(VT.app.model.doc.nodes[i].x - x) < 0.5", [Y, g1w[Y]["x"]])
-            check(same_rects(world(pb, [g, Y]), {k: g1w[k] for k in (g, Y)}, 0.5), "Bob sees the group and Y moved together")
+            check(wait_same(pb, [g, Y], {k: g1w[k] for k in (g, Y)}, 0.5), "Bob sees the group and Y moved together")
 
             step("Delete on the group removes it with its contents (toast says Ctrl+Z); Ctrl+Z brings everything back")
             click_empty(pa)
@@ -342,7 +342,7 @@ def run():
             w = world(pa, trio)
             check(len({round(w[k]["y"] + w[k]["h"] / 2, 1) for k in trio}) == 1, "中央揃え（縦）: same vertical center")
             wait_js(pb, "([i, x]) => Math.abs(VT.app.model.doc.nodes[i].x - x) < 0.5", [Q, w[Q]["x"]])
-            check(same_rects(world(pb, trio), w, 0.5), "Bob sees the aligned boxes")
+            check(wait_same(pb, trio, w, 0.5), "Bob sees the aligned boxes")
             for _ in range(6):  # each menu command that changed something is one Ctrl+Z step (a no-op align is none)
                 if same_rects(world(pa, trio), start, 0.5):
                     break
@@ -365,7 +365,7 @@ def run():
             gap2 = w[order[2]]["y"] - (w[order[1]]["y"] + w[order[1]]["h"])
             check(abs(gap1 - gap2) < 0.5, f"等間隔（縦）: gaps {gap1:.1f} == {gap2:.1f}")
             wait_js(pb, "([i, y]) => Math.abs(VT.app.model.doc.nodes[i].y - y) < 0.5", [order[1], w[order[1]]["y"]])
-            check(same_rects(world(pb, trio), w, 0.5), "Bob sees the distributed boxes")
+            check(wait_same(pb, trio, w, 0.5), "Bob sees the distributed boxes")
             shot(pa, "aligned")
             pa.keyboard.press("Control+z")
             time.sleep(0.2)

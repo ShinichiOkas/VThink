@@ -38,7 +38,7 @@ class Host:
     def sheet_url(self, sheet):
         return f"{self.base}/s/{sheet}"
 
-    def start(self, timeout=20):
+    def start(self, timeout=60):
         if not NODE.exists():
             raise RuntimeError(f"{NODE} missing: run install.bat first")
         self.data_dir.mkdir(parents=True, exist_ok=True)
@@ -48,6 +48,8 @@ class Host:
             cwd=str(ROOT), stdin=subprocess.DEVNULL, stdout=self._logf, stderr=subprocess.STDOUT,
         )
         deadline = time.time() + timeout
+        last_err = None
+        # generous upper bound: node start-up under a loaded machine (parallel e2e runs, CPU hogs) can take well over 20 s
         while time.time() < deadline:
             if self.proc.poll() is not None:
                 raise RuntimeError(f"server exited with {self.proc.returncode}: {self.log.read_text(errors='replace')}")
@@ -56,15 +58,18 @@ class Host:
                     if b"vthink" in r.read():
                         print(f"  host server up on port {self.port} (pid {self.proc.pid})", flush=True)
                         return self
-            except OSError:
+                time.sleep(0.1)
+            except OSError as e:
+                last_err = e
                 time.sleep(0.1)
         self.stop()
-        raise RuntimeError("server did not come up")
+        log = self.log.read_text(errors="replace")[-1000:] if self.log.exists() else ""
+        raise RuntimeError(f"server did not come up on port {self.port} within {timeout}s (last error: {last_err!r}); log tail: {log!r}")
 
     def stop(self):
         if self.proc and self.proc.poll() is None:
             self.proc.kill()  # hard kill, like closing the window: saves must already be on disk
-            self.proc.wait(timeout=10)
+            self.proc.wait(timeout=60)  # killing a process on a loaded machine can take well over 10 s
             print(f"  host server stopped (pid {self.proc.pid})", flush=True)
         self.proc = None
         if getattr(self, "_logf", None):
@@ -72,24 +77,24 @@ class Host:
             self._logf = None
 
 
-def wait_synced(page, timeout=10000):
+def wait_synced(page, timeout=30000):
     """Wait until the page has finished its first sync with the host."""
     page.wait_for_function("window.VT && VT.app && VT.app.synced === true", timeout=timeout)
 
 
 def join(page, url, name):
     """Open a sheet like a user: load the URL, answer the name dialog, wait for the sync."""
-    page.goto(url)
+    page.goto(url, timeout=90000)  # playwright's default 30 s is too tight when the machine is loaded
     dlg = page.locator("#name-dialog")
     if dlg.is_visible():
         page.fill("#name-input", name)
         page.keyboard.press("Enter")
-        page.wait_for_selector("#name-dialog", state="hidden")
+        page.wait_for_selector("#name-dialog", state="hidden", timeout=30000)
     wait_synced(page)
 
 
 def reload(page):
-    page.reload()
+    page.reload(timeout=90000)
     wait_synced(page)
 
 
