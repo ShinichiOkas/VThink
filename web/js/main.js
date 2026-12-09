@@ -97,13 +97,12 @@ var VT = window.VT || (window.VT = {});
     return id;
   };
 
-  // A on a selected edge: arrowheads forward -> both -> none -> forward (synced)
+  // A on a selected edge: arrowheads none -> forward -> backward -> both -> none (synced)
   app.cycleEdgeDir = function (edgeId) {
     var e = app.model.edge(edgeId);
-    if (!e || app.deniedByLock(edgeId)) return;
-    var next = { forward: 'both', both: 'none', none: 'forward' }[e.dir || 'forward'] || 'forward';
-    app.model.apply({ type: 'updateEdge', id: edgeId, patch: { dir: next } });
-    app.toast({ forward: '矢印: →', both: '矢印: ↔', none: '矢印: なし' }[next]);
+    if (!e) return;
+    var next = { none: 'forward', forward: 'backward', backward: 'both', both: 'none' }[e.dir || 'forward'] || 'forward';
+    app.setEdgeAttr([edgeId], { dir: next });
   };
 
   VT.installGroups(app); // groups (囲み) and avatars (化身): stage 3

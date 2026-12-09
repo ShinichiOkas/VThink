@@ -275,13 +275,15 @@ VT.View.prototype.renderEdges = function (model, ui) {
     var g = this.edgeEls[id];
     if (!g) {
       g = this.el('g', { 'class': 'edge', 'data-edge-id': id }, this.layerEdges);
-      this.el('polyline', { 'class': 'line' }, g);                     // [0] p1 [stubs] p2
-      this.el('polyline', { 'class': 'hit', 'data-edge-id': id }, g);  // [1]
-      this.el('path', { 'class': 'arrow' }, g);                       // [2] arrowheads
-      var lg = this.el('g', { 'class': 'edge-label', 'data-edge-id': id }, g); // [3] label
+      g._stroke = this.el('polyline', { 'class': 'stroke' }, g);                // what you see (trimmed at arrowheads)
+      g._line = this.el('polyline', { 'class': 'line' }, g);                    // p1 [stubs] p2: the geometry (not drawn)
+      g._hit = this.el('polyline', { 'class': 'hit', 'data-edge-id': id }, g);  // wide invisible click area
+      g._arrow = this.el('path', { 'class': 'arrow' }, g);                      // arrowheads
+      var lg = this.el('g', { 'class': 'edge-label', 'data-edge-id': id }, g);  // label
+      g._lg = lg;
       this.el('rect', { 'class': 'label-bg', rx: 3, ry: 3 }, lg);
       this.el('text', { 'class': 'label-text', 'text-anchor': 'middle' }, lg);
-      this.el('title', null, g);                                       // [4] tooltip while locked
+      g._title = this.el('title', null, g);                                     // tooltip while locked
       g._label = null;
       this.edgeEls[id] = g;
     }
@@ -293,11 +295,15 @@ VT.View.prototype.renderEdges = function (model, ui) {
     if (ui.editingEdgeId === id) cls += ' editing';
     g.setAttribute('class', cls);
     var tip = lk ? lk.name + ' さんがラベルを編集中（操作できません）' : '';
-    if (g.childNodes[4].textContent !== tip) g.childNodes[4].textContent = tip;
+    if (g._title.textContent !== tip) g._title.textContent = tip;
     var pa = VT.Geo.pointsAttr(p.pts);
-    g.childNodes[0].setAttribute('points', pa);
-    g.childNodes[1].setAttribute('points', pa);
-    this.renderArrow(g.childNodes[2], p, e.dir || 'forward');
+    g._line.setAttribute('points', pa);
+    g._hit.setAttribute('points', pa);
+    var w = VT.View.edgeWidth(e), dir = e.dir || 'forward', s = VT.View.arrowSize(w);
+    var hasTo = dir === 'forward' || dir === 'both', hasFrom = dir === 'backward' || dir === 'both';
+    g._stroke.setAttribute('points', VT.Geo.pointsAttr(VT.Geo.trimPath(p.pts, hasFrom ? s * 0.8 : 0, hasTo ? s * 0.8 : 0)));
+    this.renderEdgeStyle(g, e, w, !!ui.selection.edges[id]);
+    this.renderArrow(g._arrow, p, dir, w);
     this.renderEdgeLabel(g, p, e.label || '');
   }
   for (var oid in this.edgeEls) {
@@ -305,15 +311,33 @@ VT.View.prototype.renderEdges = function (model, ui) {
   }
 };
 
-VT.View.ARROW_SIZE = 11; // world units
+VT.View.EDGE_WIDTHS = [1, 2, 4, 6];
+VT.View.EDGE_STYLES = ['solid', 'dashed', 'dotted'];
+VT.View.edgeWidth = function (e) { var w = Number(e && e.width); return VT.View.EDGE_WIDTHS.indexOf(w) >= 0 ? w : 2; };
+VT.View.edgeStyle = function (e) { return VT.View.EDGE_STYLES.indexOf(e && e.style) >= 0 ? e.style : 'solid'; };
+// arrowhead length (world units): 11 at the standard width 2, grows with the line
+VT.View.arrowSize = function (w) { return 8 + w * 1.5; };
 
-// dir: 'forward' = tip at the 'to' end, 'both' = both ends, 'none' = no arrowhead.
-// Each head follows the path's end segment, so on a fixed anchor it lies on the
-// outward stub (outside the box), pointing into the anchor.
-VT.View.prototype.renderArrow = function (path, p, dir) {
-  var s = VT.View.ARROW_SIZE, d = '', q = p.pts, n = q.length;
+// stroke-width / dash pattern of the visible stroke; the wide invisible hit stroke stays easy to hit.
+VT.View.prototype.renderEdgeStyle = function (g, e, w, selected) {
+  var st = VT.View.edgeStyle(e), sw = selected ? w + 1 : w, da = '';
+  if (st === 'dashed') da = Math.max(6, w * 4) + ' ' + Math.max(4, w * 2.5);
+  else if (st === 'dotted') da = '0.01 ' + Math.max(3.5, w * 2.2);
+  g._stroke.setAttribute('stroke-width', sw);
+  g._stroke.style.strokeDasharray = da;
+  g._stroke.style.strokeLinecap = st === 'dotted' ? 'round' : 'butt';
+  g._hit.style.strokeWidth = Math.max(10, w + 8);
+  g.setAttribute('data-style', st);
+  g.setAttribute('data-width', w);
+};
+
+// dir: 'forward' = tip at the 'to' end, 'backward' = tip at the 'from' end, 'both' = both ends,
+// 'none' = no arrowhead. Each head follows the path's end segment, so on a fixed anchor it lies on
+// the outward stub (outside the box), pointing into the anchor.
+VT.View.prototype.renderArrow = function (path, p, dir, w) {
+  var s = VT.View.arrowSize(w || 2), d = '', q = p.pts, n = q.length;
   if (dir === 'forward' || dir === 'both') d += VT.Geo.arrowPath(q[n - 2].x, q[n - 2].y, q[n - 1].x, q[n - 1].y, s);
-  if (dir === 'both') d += ' ' + VT.Geo.arrowPath(q[1].x, q[1].y, q[0].x, q[0].y, s);
+  if (dir === 'backward' || dir === 'both') d += (d ? ' ' : '') + VT.Geo.arrowPath(q[1].x, q[1].y, q[0].x, q[0].y, s);
   path.setAttribute('d', d);
   path.setAttribute('data-dir', dir);
   path.style.display = d ? '' : 'none';
@@ -321,7 +345,7 @@ VT.View.prototype.renderArrow = function (path, p, dir) {
 
 // Label at the path's midpoint, on a background so the line does not cross the text.
 VT.View.prototype.renderEdgeLabel = function (g, p, text) {
-  var lg = g.childNodes[3];
+  var lg = g._lg;
   if (!text) { lg.style.display = 'none'; return; }
   lg.style.display = '';
   var b = VT.Geo.labelBox(p, text), T = VT.Text;

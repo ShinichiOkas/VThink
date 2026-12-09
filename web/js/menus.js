@@ -7,7 +7,7 @@
 //   box          : edit / avatar / unlink / go to another avatar / group / draw a line / delete / open
 //   several      : group / avatars / align / distribute / delete
 //   group        : rename / layout / center / ungroup / color / draw a line / delete
-//   line         : edit label / arrowheads / delete
+//   line         : edit label / line style / width / arrowheads / delete (applies to all selected lines)
 // Items that would change something somebody else holds are greyed with the reason as tooltip.
 //
 // Also here (the new, cheap commands the menus call): app.alignSelection, app.distributeSelection,
@@ -149,11 +149,22 @@ VT.installMenus = function (app) {
     app.requestRender();
   };
 
-  app.setEdgeDir = function (eid, dir) {
-    if (!app.model.edge(eid) || app.deniedByLock(eid)) return;
-    app.model.apply({ type: 'updateEdge', id: eid, patch: { dir: dir } });
-    app.toast({ forward: '矢印: →', both: '矢印: ↔', none: '矢印: なし' }[dir]);
+  // Change attributes (dir / style / width) of several lines in ONE undo step (one batch).
+  // Refused (toast) when somebody else holds one of them.
+  var EDGE_NOTE = {
+    dir: { none: '矢印: なし', forward: '矢印: →', backward: '矢印: ←', both: '矢印: ↔' },
+    style: { solid: '線種: 実線', dashed: '線種: 破線', dotted: '線種: 点線' },
+    width: { 1: '太さ: 細', 2: '太さ: 標準', 4: '太さ: 太', 6: '太さ: 極太' }
   };
+  app.setEdgeAttr = function (eids, patch) {
+    eids = eids.filter(function (id) { return app.model.edge(id); });
+    if (!eids.length) return;
+    for (var i = 0; i < eids.length; i++) if (app.deniedByLock(eids[i])) return;
+    app.model.apply({ type: 'batch', ops: eids.map(function (id) { return { type: 'updateEdge', id: id, patch: patch }; }) });
+    var k = Object.keys(patch)[0], note = EDGE_NOTE[k] && EDGE_NOTE[k][patch[k]];
+    if (note) app.toast(note + (eids.length > 1 ? '（' + eids.length + ' 本）' : ''));
+  };
+  app.setEdgeDir = function (eid, dir) { app.setEdgeAttr([eid], { dir: dir }); };
 
   // delete with a confirmation by toast (and Ctrl+Z), never by a dialog
   app.deleteWithToast = function () {
@@ -316,14 +327,33 @@ VT.installMenus = function (app) {
     return items;
   }
 
+  // A right click on one of several selected lines changes all of them at once.
   function edgeMenu(eid) {
-    var e = app.model.edge(eid), dir = (e && e.dir) || 'forward', why = app.presence.lockedByOther(eid) ? app.presence.lockedByOther(eid).name + ' さんがラベルを編集中です' : null;
-    var D = function (key, label, d) { return gate(why, { key: key, label: label, checked: dir === d, action: function () { app.setEdgeDir(eid, d); } }); };
+    var sel = app.sel.edgeIds(), targets = sel.indexOf(eid) >= 0 ? sel : [eid];
+    var held = null;
+    targets.forEach(function (t) { var l = app.presence.lockedByOther(t); if (l && !held) held = l.name + ' さんがラベルを編集中です'; });
+    var cur = function (attr, dflt) { // the shared current value of the targets, or null when they differ
+      var v = null, first = true;
+      targets.forEach(function (t) {
+        var e = app.model.edge(t), x = e && e[attr] != null ? e[attr] : dflt;
+        if (first) { v = x; first = false; } else if (v !== x) v = null;
+      });
+      return v;
+    };
+    var V = VT.View, dir = cur('dir', 'forward'), st = cur('style', 'solid'), wd = cur('width', 2);
+    if (st !== null && V.EDGE_STYLES.indexOf(st) < 0) st = 'solid';
+    if (wd !== null && V.EDGE_WIDTHS.indexOf(Number(wd)) < 0) wd = 2;
+    var mk = function (key, label, attr, val, now) {
+      return gate(held, { key: key, label: label, checked: now === val, action: function () { var p = {}; p[attr] = val; app.setEdgeAttr(targets, p); } });
+    };
+    var n = targets.length > 1 ? ' （' + targets.length + ' 本）' : '';
     return [
-      gate(why, { key: 'label', label: 'ラベルを編集', shortcut: 'Enter / F2', action: function () { app.editor.beginEdge(eid); } }),
-      { key: 'arrow', label: '矢印', submenu: [D('arrow-none', 'なし', 'none'), D('arrow-forward', '片方向（→）', 'forward'), D('arrow-both', '両方向（↔）', 'both')] },
+      gate(held, { key: 'label', label: 'ラベルを編集', shortcut: 'Enter / F2', action: function () { app.editor.beginEdge(eid); } }),
+      { key: 'style', label: '線種' + n, submenu: [mk('style-solid', '実線', 'style', 'solid', st), mk('style-dashed', '破線', 'style', 'dashed', st), mk('style-dotted', '点線', 'style', 'dotted', st)] },
+      { key: 'width', label: '太さ' + n, submenu: [mk('width-1', '細（1）', 'width', 1, Number(wd)), mk('width-2', '標準（2）', 'width', 2, Number(wd)), mk('width-4', '太（4）', 'width', 4, Number(wd)), mk('width-6', '極太（6）', 'width', 6, Number(wd))] },
+      { key: 'arrow', label: '矢印' + n, submenu: [mk('arrow-none', 'なし', 'dir', 'none', dir), mk('arrow-forward', '終点へ →', 'dir', 'forward', dir), mk('arrow-backward', '始点へ ←', 'dir', 'backward', dir), mk('arrow-both', '両方向 ↔', 'dir', 'both', dir)] },
       { separator: true },
-      gate(why, { key: 'delete', label: '削除', shortcut: 'Delete', danger: true, action: function () { app.deleteWithToast(); } })
+      gate(held, { key: 'delete', label: '削除', shortcut: 'Delete', danger: true, action: function () { app.deleteWithToast(); } })
     ];
   }
 

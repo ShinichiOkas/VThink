@@ -119,6 +119,30 @@ VT.Geo = {
     return { x: (pts[0].x + pts[pts.length - 1].x) / 2, y: (pts[0].y + pts[pts.length - 1].y) / 2 };
   },
 
+  // The path with `a` cut off its start and `b` off its end (arrowheads sit there; a thick line
+  // must not poke out beyond a head's slanted tip). Too short to trim -> unchanged.
+  trimPath: function (pts, a, b) {
+    var total = 0, i;
+    for (i = 1; i < pts.length; i++) total += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    if (total <= a + b + 2) return pts;
+    var cut = function (list, d) { // drop d from the start of list
+      list = list.slice();
+      while (list.length > 1) {
+        var seg = Math.hypot(list[1].x - list[0].x, list[1].y - list[0].y);
+        if (seg > d + 1e-9) {
+          var t = d / seg;
+          list[0] = { x: list[0].x + (list[1].x - list[0].x) * t, y: list[0].y + (list[1].y - list[0].y) * t };
+          return list;
+        }
+        d -= seg; list.shift();
+      }
+      return list;
+    };
+    var out = a > 0 ? cut(pts, a) : pts;
+    if (b > 0) out = cut(out.slice().reverse(), b).reverse();
+    return out;
+  },
+
   // SVG polyline `points` attribute.
   pointsAttr: function (pts) {
     var out = [];

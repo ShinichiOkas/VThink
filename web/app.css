@@ -53,9 +53,10 @@ html, body {
 .node.drop-target .box { stroke: #2b7de9; stroke-width: 2.5; stroke-dasharray: 4 3; }
 
 /* edges */
-.edge .line { stroke: #555; stroke-width: 1.5; fill: none; pointer-events: none; }
+.edge .line { stroke: none; fill: none; pointer-events: none; } /* geometry carrier only */
+.edge .stroke { stroke: #555; fill: none; pointer-events: none; stroke-linejoin: round; } /* stroke-width / dash set by view.js */
 .edge .hit { stroke: transparent; stroke-width: 10; fill: none; pointer-events: stroke; cursor: pointer; }
-.edge.selected .line { stroke: #2b7de9; stroke-width: 2.5; }
+.edge.selected .stroke { stroke: #2b7de9; }
 
 /* stage 3: edge labels, arrowheads, fixed anchors */
 .edge .arrow { fill: #555; stroke: none; pointer-events: none; }
