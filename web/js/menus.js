@@ -349,9 +349,9 @@ VT.installMenus = function (app) {
     var n = targets.length > 1 ? ' （' + targets.length + ' 本）' : '';
     return [
       gate(held, { key: 'label', label: 'ラベルを編集', shortcut: 'Enter / F2', action: function () { app.editor.beginEdge(eid); } }),
-      { key: 'style', label: '線種' + n, submenu: [mk('style-solid', '実線', 'style', 'solid', st), mk('style-dashed', '破線', 'style', 'dashed', st), mk('style-dotted', '点線', 'style', 'dotted', st)] },
-      { key: 'width', label: '太さ' + n, submenu: [mk('width-1', '細（1）', 'width', 1, Number(wd)), mk('width-2', '標準（2）', 'width', 2, Number(wd)), mk('width-4', '太（4）', 'width', 4, Number(wd)), mk('width-6', '極太（6）', 'width', 6, Number(wd))] },
-      { key: 'arrow', label: '矢印' + n, submenu: [mk('arrow-none', 'なし', 'dir', 'none', dir), mk('arrow-forward', '終点へ →', 'dir', 'forward', dir), mk('arrow-backward', '始点へ ←', 'dir', 'backward', dir), mk('arrow-both', '両方向 ↔', 'dir', 'both', dir)] },
+      gate(held, { key: 'style', label: '線種' + n, submenu: [mk('style-solid', '実線', 'style', 'solid', st), mk('style-dashed', '破線', 'style', 'dashed', st), mk('style-dotted', '点線', 'style', 'dotted', st)] }),
+      gate(held, { key: 'width', label: '太さ' + n, submenu: [mk('width-1', '細（1）', 'width', 1, Number(wd)), mk('width-2', '標準（2）', 'width', 2, Number(wd)), mk('width-4', '太（4）', 'width', 4, Number(wd)), mk('width-6', '極太（6）', 'width', 6, Number(wd))] }),
+      gate(held, { key: 'arrow', label: '矢印' + n, submenu: [mk('arrow-none', 'なし', 'dir', 'none', dir), mk('arrow-forward', '終点へ →', 'dir', 'forward', dir), mk('arrow-backward', '始点へ ←', 'dir', 'backward', dir), mk('arrow-both', '両方向 ↔', 'dir', 'both', dir)] }),
       { separator: true },
       gate(held, { key: 'delete', label: '削除', shortcut: 'Delete', danger: true, action: function () { app.deleteWithToast(); } })
     ];

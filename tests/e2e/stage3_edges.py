@@ -3,7 +3,7 @@
 Alice connects A -> B, double-clicks the line and types a label; Bob sees it at the
 line's midpoint, and it follows when B moves. While Alice edits the label Bob sees her
 lock and cannot edit it nor change its arrowheads. A cycles the arrowheads
-(forward -> both -> none -> forward) for everyone. Dropping a line end on one of the
+(none -> forward -> backward -> both -> none) for everyone. Dropping a line end on one of the
 target box's midpoint handles fixes the end there, even after the box moves.
 
 Run: .venv\\Scripts\\python tests/e2e/stage3_edges.py
@@ -214,13 +214,16 @@ def run():
                 check_label_at_midpoint(p, eid, who)
             shot(pb, "04_bob_label_follows")
 
-            step("Alice selects the line and presses A -> both / none / forward, for Bob too")
+            step("Alice selects the line and presses A -> backward / both / none / forward, for Bob too")
             lab = label_info(pa, eid)
             pa.mouse.click(lab["cx"], lab["cy"])
             check(pa.evaluate("VT.app.sel.edgeIds()") == [eid], "click on the label selects the line")
             pa.keyboard.press("a")
+            wait_arrow(pb, eid, "backward", 1)
+            check(arrow(pa, eid) == ["backward", 1], "A: arrowhead at the start only (Alice and Bob)")
+            pa.keyboard.press("a")
             wait_arrow(pb, eid, "both", 2)
-            check(arrow(pa, eid) == ["both", 2], "A: arrowheads at both ends (Alice)")
+            check(arrow(pa, eid) == ["both", 2], "A again: arrowheads at both ends (Alice)")
             check(True, "Bob sees both arrowheads")
             shot(pb, "05_bob_both_arrows")
             pa.keyboard.press("a")

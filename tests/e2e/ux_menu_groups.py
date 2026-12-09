@@ -213,16 +213,17 @@ def run():
             pa.keyboard.press("Enter")
             check(edge_of(pa, ge)["label"] == "uses", "the line carries the label 'uses'")
             wait_js(pb, "id => VT.app.model.doc.edges[id] && VT.app.model.doc.edges[id].label === 'uses'", ge)
-            pa.keyboard.press("a")  # arrowheads cycle: forward -> both
+            pa.keyboard.press("a")  # arrowheads cycle: forward -> backward -> both
+            pa.keyboard.press("a")
             check(edge_of(pa, ge)["dir"] == "both", "arrowheads cycle on a group's line too")
             click_empty(pa)
             shot(pa, "group_line")
 
-            step("right-click the line -> menu with ラベルを編集 / 矢印 / 削除")
+            step("right-click the line -> menu with ラベルを編集 / 線種 / 太さ / 矢印 / 削除")
             de3 = dom_edge(pa, ge)
             rclick(pa, de3["x1"] + (de3["x2"] - de3["x1"]) * 0.3, de3["y1"] + (de3["y2"] - de3["y1"]) * 0.3)
             labels = pa.evaluate("Array.from(document.querySelectorAll('.ctx-root > .ctx-menu > .ctx-item')).map(i => i.querySelector('.ctx-label').textContent)")
-            check(labels == ["ラベルを編集", "矢印", "削除"], f"line menu {labels}")
+            check(labels == ["ラベルを編集", "線種", "太さ", "矢印", "削除"], f"line menu {labels}")
             item(pa, "arrow").hover()
             shot(pa, "menu_edge")
             choose(pa, "arrow", "arrow-none")
