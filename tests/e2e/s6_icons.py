@@ -82,7 +82,7 @@ PASTED_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><path 
 
 def icon_nodes(page):
     return page.evaluate(
-        """() => Object.values(VT.app.model.doc.nodes).filter(n => n.type === 'icon').map(n => ({id: n.id, icon: n.icon, icolor: n.icolor || null,
+        """() => Object.values(VT.app.model.doc.nodes).filter(n => n.type === 'icon').map(n => ({id: n.id, icon: VT.app.model.doc.contents[n.contentId].icon, icolor: n.icolor || null, cid: n.contentId,
             x: n.x, y: n.y, w: n.w, h: n.h, text: VT.app.model.doc.contents[n.contentId].text})).sort((a, b) => a.id < b.id ? -1 : 1)""")
 
 
@@ -311,7 +311,7 @@ def run():
             check(not [r for r in requests if f":{pport}" in r], "no browser request went to an external URL")
             check(not dialogs, f"no alert/dialog ({dialogs})")
             # the stored blob is the clean text, served as a download
-            res = pa.evaluate("""async id => { const n = VT.app.model.node(id); const r = await fetch(VT.Icons.urlOf(n.icon));
+            res = pa.evaluate("""async id => { const n = VT.app.model.node(id); const r = await fetch(VT.Icons.urlOf(VT.app.model.doc.contents[n.contentId].icon));
                 return {text: await r.text(), type: r.headers.get('content-type'), disp: r.headers.get('content-disposition'), nosniff: r.headers.get('x-content-type-options')}; }""", evil["id"])
             bad_words = ["script", "onload", "onclick", "onmouseover", "javascript", "foreignObject", "iframe", "@import", "http://127", "<image", "<a ", "<style", "<animate", "<set"]
             found = [w for w in bad_words if w.lower() in res["text"].lower()]
@@ -324,7 +324,7 @@ def run():
             raw = pb.evaluate("""async svg => { const r = await fetch('/blob?sheet=' + VT.app.sheet, {method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: svg});
                 return (await r.json()).hash; }""", evil_svg(pport).decode())
             pb.evaluate("""h => { const cid = VT.newId('c'), nid = VT.newId('n');
-                VT.app.model.apply({type: 'addNode', content: {id: cid, text: 'raw'}, node: {id: nid, type: 'icon', parentId: 'root', contentId: cid, icon: 'b:' + h, x: 1100, y: 150, w: 80, h: 80}}); }""", raw)
+                VT.app.model.apply({type: 'addNode', content: {id: cid, text: 'raw', icon: 'b:' + h}, node: {id: nid, type: 'icon', parentId: 'root', contentId: cid, x: 1100, y: 150, w: 80, h: 80}}); }""", raw)
             raw_node = lambda p: p.evaluate("Object.values(VT.app.model.doc.nodes).filter(n => n.type === 'icon' && VT.app.model.doc.contents[n.contentId].text === 'raw').map(n => n.id)[0]")
             wait_js(pa, "() => Object.values(VT.app.model.doc.nodes).some(n => n.type === 'icon' && VT.app.model.doc.contents[n.contentId].text === 'raw')")
             rid = raw_node(pa)
@@ -335,6 +335,31 @@ def run():
                 check(p.evaluate("window.__xss === undefined"), f"{who}: nothing ran")
             time.sleep(1.0)
             check(not Probe.hits, f"still no request to the probe server ({Probe.hits})")
+
+            step("an icon colour that is not a plain #hex (a hostile peer) is ignored, never put into fill / stroke")
+            pb.evaluate("""id => VT.app.model.apply({type: 'updateNode', id, patch: {icolor: 'url(http://127.0.0.1:1/x);javascript:1'}})""", good["id"])
+            pa.wait_for_function("id => VT.app.model.node(id).icolor && VT.app.model.node(id).icolor.indexOf('javascript') >= 0", arg=good["id"])
+            time.sleep(0.3)
+            attrs = pa.evaluate("id => Array.from(document.querySelectorAll(`.node[data-node-id=\"${id}\"] .icon-art *`)).flatMap(e => Array.from(e.attributes).map(a => a.value))", good["id"])
+            check(not [v for v in attrs if "javascript" in v or "127.0.0.1" in v], "the hostile colour never reached the SVG")
+            check(art(pa, good["id"])["fills"][0] == "rgb(43, 125, 233)", "the icon keeps its own colours")
+            pb.evaluate("id => VT.app.model.apply({type: 'updateNode', id, patch: {icolor: null}})", good["id"])
+            time.sleep(1.0)
+            check(not Probe.hits, "still no request to the probe")
+
+            step("Ctrl+D (avatar) of an icon: the avatar draws the same icon and label (the icon lives in the shared content)")
+            click_empty(pa)
+            gb = box(pa, good["id"])
+            pa.mouse.click(gb["cx"], gb["cy"])
+            pa.keyboard.press("Control+d")
+            wait_js(pa, "cid => Object.values(VT.app.model.doc.nodes).filter(n => n.contentId === cid).length === 2", good["cid"])
+            av = [n for n in icon_nodes(pa) if n["cid"] == good["cid"] and n["id"] != good["id"]][0]
+            for p, who in ((pa, "Alice"), (pb, "Bob")):
+                p.wait_for_function("id => { const a = document.querySelector(`.node[data-node-id=\"${id}\"] .icon-art`); return a && a.querySelectorAll('rect,circle').length === 2; }", arg=av["id"])
+                check(art(p, av["id"])["label"] == "ふたいろ", f"{who}: the avatar draws the icon and its label")
+            shot(pa, "06b_avatar")
+            pa.keyboard.press("Control+z")
+            wait_js(pa, "cid => Object.values(VT.app.model.doc.nodes).filter(n => n.contentId === cid).length === 1", good["cid"])
 
             # ---------------------------------------------------------------- マイアイコン
             step("Alice right-clicks the plain SVG icon -> マイアイコンに登録; the palette's マイアイコン tab shows it")

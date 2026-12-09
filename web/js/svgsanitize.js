@@ -168,7 +168,7 @@ VT.SvgSanitize = (function () {
   }
 
   function build(spec, opts) {
-    opts = opts || {};
+    opts = { color: /^#[0-9a-fA-F]{3,8}$/.test(opts && opts.color || '') ? opts.color : '', prefix: /^[\w-]{0,40}$/.test(opts && opts.prefix || '') ? opts.prefix : '' }; // a colour from the (shared) document is only ever a plain #hex
     var frag = document.createDocumentFragment(), root = make(spec, opts);
     while (root.firstChild) frag.appendChild(root.firstChild);
     // the implicit root group's paint attributes (fill on <svg>) go to one <g>

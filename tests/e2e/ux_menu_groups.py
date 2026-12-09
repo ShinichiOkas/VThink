@@ -369,7 +369,7 @@ def run():
             sdrag(pa, 760, 600, 900, 640, steps=10, button="right")
             rclick(pa, 1350, 220)
             labels = pa.evaluate("Array.from(document.querySelectorAll('.ctx-root > .ctx-menu > .ctx-item')).map(i => i.querySelector('.ctx-label').textContent)")
-            check(labels == ["ここにボックスを作る", "メモを作る", "文章を作る", "クラスを作る", "表を作る", "貼り付け", "画像・ファイルを追加…", "すべて選択", "元に戻す", "やり直す", "表示"], f"canvas menu {labels}")
+            check(labels == ["ここにボックスを作る", "メモを作る", "文章を作る", "クラスを作る", "アイコンを置く…", "表を作る", "貼り付け", "画像・ファイルを追加…", "すべて選択", "元に戻す", "やり直す", "表示"], f"canvas menu {labels}")
             hints = pa.evaluate("Array.from(document.querySelectorAll('.ctx-root > .ctx-menu > .ctx-item .ctx-hint')).map(i => i.textContent)")
             check("Ctrl+V" in hints and "Ctrl+A" in hints and "Ctrl+Z" in hints, f"shortcut hints on the right {hints}")
             item(pa, "view").hover()

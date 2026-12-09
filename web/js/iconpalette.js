@@ -69,6 +69,7 @@ VT.IconPalette = (function () {
     (function next() {
       if (i >= files.length) { if (n) VT.app.toast(n + ' 個をマイアイコンに登録しました'); return; }
       var f = files[i++];
+      if (f.size > 4 * VT.SvgSanitize.MAX_BYTES) { VT.app.toast('「' + f.name + '」は大きすぎます'); next(); return; }
       f.text().then(function (raw) {
         var name = (f.name || 'icon').replace(/\.svg$/i, '') || 'icon', p = VT.SvgSanitize.parse(raw);
         if (!p.ok) { VT.app.toast('「' + name + '」を取り込めませんでした（' + p.error + '）'); return; }

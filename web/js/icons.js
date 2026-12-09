@@ -77,6 +77,7 @@ VT.Icons = (function () {
     label: 'アイコン', creatable: false,
     look: { bg: 'transparent', bwidth: 0, rx: 4 },
     content: { text: '' }, // an emptied label stays empty (no "no name")
+    contentFields: { icon: '' }, // which icon ('<catalog id>' | 'b:<hash>'): content key, so avatars share it
     size: function () { return { w: I.DEFAULT_SIZE, h: I.DEFAULT_SIZE }; },
     resizable: true, keepAspect: true, ownLabel: true,
     minSize: function () { return { w: 24, h: 24 }; },
@@ -88,8 +89,8 @@ VT.Icons = (function () {
       return { x: n.x + n.w / 2 - w / 2, y: n.y + n.h + 2, w: w, h: lines * st.lineH + 8, align: 'center', padX: 4, padY: 2, size: st.size, lineH: st.lineH };
     },
     render: function (view, g, n, model) {
-      var c = model.doc.contents[n.contentId] || {}, st = VT.Text.styleOf(c), ent = I.get(n.icon);
-      var key = [n.icon, n.icolor || '', ent ? ent.state : 'loading', n.w, n.h, c.text, VT.Text.styleSig(st)].join('\u0001');
+      var c = model.doc.contents[n.contentId] || {}, st = VT.Text.styleOf(c), ent = I.get(c.icon);
+      var key = [c.icon, n.icolor || '', ent ? ent.state : 'loading', n.w, n.h, c.text, VT.Text.styleSig(st)].join('\u0001');
       K.face(view, g, key, function (f) {
         f.setAttribute('class', 'kind-face icon-face');
         if (ent && ent.state === 'ok') I.draw(view, f, ent, n.w, n.h, n.icolor);
@@ -115,7 +116,8 @@ VT.Icons = (function () {
       items.forEach(function (it, i) { if (it.key === 'bg') atBg = i; if (it.key === 'link') atLink = i; });
       var color = ctx.gate(why, { key: 'icolor', label: 'アイコン色', submenu: ctx.colorItems('icolor', cur, function (v) { app.setNodeAttr([id], { icolor: v }); }, why) });
       var extra = [];
-      if (BLOB_RE.test(n.icon || '')) extra.push({ key: 'icon-register', label: 'マイアイコンに登録', action: function () { I.registerMineFromNode(id); } });
+      var iconId = (app.model.doc.contents[n.contentId] || {}).icon || '';
+      if (BLOB_RE.test(iconId)) extra.push({ key: 'icon-register', label: 'マイアイコンに登録', action: function () { I.registerMineFromNode(id); } });
       extra.push({ key: 'icon-palette', label: 'アイコンパレットを開く', action: function () { VT.IconPalette && VT.IconPalette.open(); } });
       items.splice.apply(items, [atLink < 0 ? items.length : atLink + 1, 0].concat(extra)); // after 線を引く… (later index first, so atBg stays valid)
       items.splice(atBg + 1, 0, color); // right after 背景色
@@ -131,8 +133,8 @@ VT.Icons = (function () {
     app.history.mark(); // one icon = one undo step
     app.model.apply({
       type: 'addNode',
-      content: { id: cid, text: name || '' },
-      node: { id: nid, type: 'icon', parentId: parent, contentId: cid, icon: id, x: Math.round(wx - w / 2), y: Math.round(wy - h / 2), w: w, h: h }
+      content: { id: cid, text: name || '', icon: id }, // the icon is part of the CONTENT (avatars / unlinking carry it)
+      node: { id: nid, type: 'icon', parentId: parent, contentId: cid, x: Math.round(wx - w / 2), y: Math.round(wy - h / 2), w: w, h: h }
     });
     app.sel.only('node', nid);
     app.requestRender();
@@ -164,6 +166,7 @@ VT.Icons = (function () {
   // File -> sanitized text -> blob of the sheet. Resolves {id:'b:<hash>', name, parsed, text} or null (a toast says why).
   I.importFile = function (file) {
     var app = VT.app, name = (file.name || 'icon.svg').replace(/\.svg$/i, '') || 'icon';
+    if (file.size > 4 * VT.SvgSanitize.MAX_BYTES) { app.toast('「' + name + '」は大きすぎます（SVG の上限 ' + (VT.SvgSanitize.MAX_BYTES / 1024) + ' KB）'); return Promise.resolve(null); }
     return file.text().then(function (raw) { return I.importText(raw, name); });
   };
   I.importText = function (raw, name) {
@@ -201,7 +204,7 @@ VT.Icons = (function () {
   };
   I.removeMine = function (mid) { I.saveMine(I.mine().filter(function (m) { return m.id !== mid; })); if (VT.IconPalette) VT.IconPalette.refresh(); };
   I.registerMineFromNode = function (nodeId) {
-    var app = VT.app, n = app.model.node(nodeId), ent = n && I.get(n.icon);
+    var app = VT.app, n = app.model.node(nodeId), ent = n && I.get((app.model.doc.contents[n.contentId] || {}).icon);
     if (!ent || ent.state !== 'ok') { app.toast('アイコンを読み込み中です。少し待ってからもう一度'); return; }
     I.addMine(app.model.textOf(nodeId) || 'icon', VT.SvgSanitize.serialize(ent.spec, ent.vb));
     app.toast('マイアイコンに登録しました（パレットの「マイアイコン」）');
