@@ -1,0 +1,3 @@
+tests/e2e/out/
+__pycache__/
+*.pyc
