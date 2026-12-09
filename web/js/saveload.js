@@ -314,11 +314,21 @@ VT.SaveLoad = (function () {
   function bbox(nodes) {
     var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     nodes.forEach(function (n) {
+      if (n.type === 'group' && !n.fixed) return; // an automatic group's own x/y/w/h is only a fallback: its outline comes from its children
       var w = typeof n.w === 'number' ? n.w : 0, h = typeof n.h === 'number' ? n.h : 0;
       if (n.x < x0) x0 = n.x; if (n.y < y0) y0 = n.y;
       if (n.x + w > x1) x1 = n.x + w; if (n.y + h > y1) y1 = n.y + h;
     });
     return x0 === Infinity ? null : { x0: x0, y0: y0, x1: x1, y1: y1 };
+  }
+
+  // copies of the file's boxes with the sizes the app derives (a table stores no w / h: it comes from rows / columns / texts)
+  function sizedNodes(f) {
+    var tn = {}, tc = {};
+    f.nodes.forEach(function (n) { tn[n.id] = Object.assign({}, n); });
+    f.contents.forEach(function (c) { tc[c.id] = c; });
+    try { if (VT.Table) VT.Table.deriveAll(tn, tc); } catch (e) { /* keep the stored sizes */ }
+    return Object.keys(tn).map(function (k) { return tn[k]; });
   }
 
   // the blob of every embedded attachment goes to the host first (content addressed: re-sending is harmless)
@@ -368,7 +378,7 @@ VT.SaveLoad = (function () {
     f.nodes.forEach(function (n) { map[n.id] = VT.newId('n'); });
     f.contents.forEach(function (c) { map[c.id] = VT.newId('c'); });
     f.edges.forEach(function (e) { map[e.id] = VT.newId('e'); });
-    var bb = bbox(f.nodes), dx = 0, dy = 0;
+    var bb = bbox(sizedNodes(f)), dx = 0, dy = 0;
     if (bb && at) { dx = Math.round(at.x - (bb.x0 + bb.x1) / 2); dy = Math.round(at.y - (bb.y0 + bb.y1) / 2); }
     app.editor.commit();
     app.history.mark();
@@ -452,18 +462,7 @@ VT.SaveLoad = (function () {
       return bits.length ? '（' + bits.join('・') + '）' : '';
     }
 
-    function fit(ids) {
-      var nodes = app.model.doc.nodes, list = [];
-      Object.keys(nodes).forEach(function (id) { if (!ids || ids.indexOf(id) >= 0) list.push(nodes[id]); });
-      var bb = bbox(list);
-      if (!bb) return;
-      var r = app.svg.getBoundingClientRect(), pad = 80;
-      var k = Math.min(1, Math.max(0.1, Math.min((r.width - pad * 2) / Math.max(1, bb.x1 - bb.x0), (r.height - pad * 2) / Math.max(1, bb.y1 - bb.y0))));
-      app.camera.k = k;
-      app.camera.x = r.width / 2 - k * (bb.x0 + bb.x1) / 2;
-      app.camera.y = r.height / 2 - k * (bb.y0 + bb.y1) / 2;
-      app.saveCamera();
-    }
+    function fit() { if (app.fitAll) app.fitAll(); } // 表示 > 全体を表示
 
     // ----- open (replace) -----
     S.openFile = function (file) {
@@ -495,7 +494,7 @@ VT.SaveLoad = (function () {
           app.sel.clear();
           ids.forEach(function (id) { app.sel.add('node', id); });
           app.requestRender();
-          app.toast('「' + r.name + '」を取り込みました（' + summary(r.parsed) + '）' + after(r.parsed) + (failed ? '（添付 ' + failed + ' 件を送れませんでした）' : '') + ' — Ctrl+Z で取り消せます');
+          app.toast('「' + r.name + '」を取り込みました（' + summary(r.parsed) + '）' + after(r.parsed) + (failed ? '（添付 ' + failed + ' 件を送れませんでした）' : '') + '。Ctrl+Z で取り消せます');
           return true;
         });
       }).catch(function (e) { fail(file.name || 'file', e); return false; });
