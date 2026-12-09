@@ -118,6 +118,20 @@ def run():
             wait_text(pa, "bob idea")
             check(True, "Alice sees Bob's box and the line")
 
+            step("Alice opens a second tab of the same browser -> no name dialog, same drawing, Bob sees it as Alice")
+            pa2 = ca.new_page()
+            watch_errors(pa2, "Alice-tab2")
+            pa2.goto(url)
+            check(not pa2.locator("#name-dialog").is_visible(), "second tab reuses the remembered name")
+            from host import wait_synced
+            wait_synced(pa2)
+            wait_counts(pa2, 2, 1)
+            pa2.mouse.move(300, 650, steps=3)
+            pb.wait_for_function("Array.from(document.querySelectorAll('#layer-cursors .cursor-label')).filter(t => t.textContent === 'Alice').length >= 1")
+            check(True, "second tab shows the drawing and its cursor reaches Bob")
+            pa2.close()
+            pb.wait_for_function("document.querySelectorAll('#people .chip').length === 2")
+
             step("Bob moves his mouse -> Alice sees Bob's cursor with his name")
             pb.mouse.move(640, 200, steps=5)
             pa.wait_for_function("Array.from(document.querySelectorAll('#layer-cursors .cursor-label')).some(t => t.textContent === 'Bob')")
@@ -201,10 +215,12 @@ def run():
             check(True, "Bob's Ctrl+Y x3 brings his box, line and move back for everyone")
 
             step("Alice starts editing a box, then closes her window -> Bob sees the lock, then it vanishes")
+            pb.wait_for_selector("#toast", state="hidden")  # earlier toasts on Bob's side have faded
             a = node_by_text(pa, "shared idea")
             pa.mouse.dblclick(a["cx"], a["cy"])
             wait_editor(pa)
             pb.wait_for_function("Array.from(document.querySelectorAll('#layer-locks .lock-label')).some(t => t.textContent.startsWith('Alice') && t.textContent.includes('編集中'))")
+            check(not pb.locator("#toast").is_visible(), "no toast on Bob's side while he does nothing")
             shot(pb, "07_bob_sees_alice_editing")
             pa.keyboard.press("Escape")
             pb.wait_for_function("document.querySelectorAll('#layer-locks .lock-outline').length === 0")
