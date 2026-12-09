@@ -47,11 +47,18 @@ def http_get(url, headers=None, method="GET", data=None):
             return None
     op = urllib.request.build_opener(NoRedirect)
     req = urllib.request.Request(url, headers=headers or {}, method=method, data=data)
-    try:
-        with op.open(req, timeout=5) as r:
-            return r.status, r.read().decode("utf-8", "replace")
-    except urllib.error.HTTPError as e:
-        return e.code, e.read().decode("utf-8", "replace")
+    for attempt in range(3):
+        try:
+            with op.open(req, timeout=5) as r:
+                return r.status, r.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode("utf-8", "replace")
+        except (ConnectionError, urllib.error.URLError):
+            # a 403 sent while the POST body is still unread can come back as a Windows connection reset (WinError 10053) under load;
+            # the request is idempotent here (every call is refused), so retry the transport, never the verdict
+            if attempt == 2:
+                raise
+            time.sleep(0.3)
 
 
 def raw_get(port, path, headers):
