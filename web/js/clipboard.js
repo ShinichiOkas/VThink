@@ -59,6 +59,78 @@ VT.Clipboard = (function () {
   }
   function unb64(s) { var bin = atob(s), n = bin.length, a = new Uint8Array(n), i; for (i = 0; i < n; i++) a[i] = bin.charCodeAt(i); return a; }
 
+  // ---------------------------------------------------------------- tables <-> Excel formats
+  // A table goes out as text/plain = TSV (Excel's way: a cell with a tab / line break / " is wrapped in "..." with " doubled, rows end with CRLF)
+  // and text/html = <table> (a line break inside a cell is <br style="mso-data-placement:same-cell">, which Excel / Word read as ONE cell).
+  function tsvCell(s) { s = String(s); return /[\t\r\n"]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+  function tsvOf(grid) { return grid.map(function (r) { return r.map(tsvCell).join('\t'); }).join('\r\n') + '\r\n'; }
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function tableHtml(grid, colors, attr) {
+    var h = '<table' + (attr ? ' ' + attr : '') + ' border="1" cellspacing="0" cellpadding="3" style="border-collapse:collapse">';
+    grid.forEach(function (r, j) {
+      h += '<tr>';
+      r.forEach(function (s, i) {
+        var col = colors && colors[j] && colors[j][i];
+        h += '<td' + (col ? ' style="background:' + esc(col) + '"' : '') + '>' + esc(s).replace(/\r\n?|\n/g, '<br style="mso-data-placement:same-cell;">') + '</td>';
+      });
+      h += '</tr>';
+    });
+    return h + '</table>';
+  }
+  function norm(s) { return String(s).replace(/\s+/g, ' ').trim(); }
+  // The text of one <td>: whitespace collapses like in a page, <br> and block boundaries are line breaks.
+  function cellText(td) {
+    var out = '';
+    (function walk(n) {
+      for (var c = n.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 3) out += c.nodeValue.replace(/[ \r\n\u00a0]+/g, ' '); // a tab inside a cell stays (a cell may hold one)
+        else if (c.nodeType === 1) {
+          var tag = c.tagName.toLowerCase();
+          if (tag === 'br') out += '\n';
+          else if (tag === 'style' || tag === 'script') continue;
+          else {
+            var block = /^(p|div|li|tr|h[1-6])$/.test(tag);
+            if (block && out && out.charAt(out.length - 1) !== '\n') out += '\n';
+            walk(c);
+            if (block && out && out.charAt(out.length - 1) !== '\n') out += '\n';
+          }
+        }
+      }
+    })(td);
+    return out.replace(/ *\n */g, '\n').replace(/^[ \t\n]+|[ \t\n]+$/g, '');
+  }
+  // HTML clipboard text -> array of rows of strings of its FIRST table (merged cells fill the covered cells with empty ones), or null.
+  // Only when the clipboard is "a table" (the table holds all the text) or the plain text is tab-separated too: a web page that merely
+  // contains a table somewhere is still pasted as text.
+  function parseHtmlTable(html, plain) {
+    if (!html || !/<table[\s>]/i.test(html)) return null;
+    var doc;
+    try { doc = new DOMParser().parseFromString(html, 'text/html'); } catch (e) { return null; }
+    var tbl = doc.querySelector('table');
+    if (!tbl || !tbl.rows.length) return null;
+    if (!(doc.body && norm(doc.body.textContent) === norm(tbl.textContent)) && !(plain && VT.Table.parseTSV(plain))) return null;
+    var rows = [], busy = [], j, i, k;
+    for (j = 0; j < tbl.rows.length; j++) {
+      var row = rows[j] = rows[j] || [], cells = tbl.rows[j].cells, x = 0;
+      busy[j] = busy[j] || {};
+      for (i = 0; i < cells.length; i++) {
+        while (busy[j][x]) { row[x] = ''; x++; }
+        var td = cells[i], cs = Math.max(1, Math.min(60, td.colSpan || 1)), rs = Math.max(1, Math.min(200, td.rowSpan || 1));
+        row[x] = cellText(td);
+        for (k = 1; k < cs; k++) row[x + k] = '';
+        for (k = 1; k < rs; k++) { (busy[j + k] = busy[j + k] || {}); for (var q = 0; q < cs; q++) busy[j + k][x + q] = true; }
+        x += cs;
+      }
+      while (busy[j][x]) { row[x] = ''; x++; }
+    }
+    var nc = 0;
+    rows.forEach(function (r) { nc = Math.max(nc, r.length); });
+    rows.forEach(function (r) { for (var c = 0; c < nc; c++) if (r[c] == null) r[c] = ''; });
+    while (rows.length > 1 && rows[rows.length - 1].every(function (c) { return c === ''; })) rows.pop();
+    return rows.length && nc ? rows : null;
+  }
+  function payloadAttr(html) { var m = /data-vthink-clip="([A-Za-z0-9+\/=]{16,})"/.exec(html || ''); return m ? m[1] : null; }
+
   function install(app) {
     var C = {};
     var G = VT.Groups, A = VT.Attach;
@@ -139,11 +211,69 @@ VT.Clipboard = (function () {
         clip: { v: 1, id: VT.newId('k'), sheet: app.sheet, origin: location.origin, box: box, roots: roots },
         nodes: nlist, contents: clist, edges: elist
       };
-      var payload = file;
-      var text = MARK + JSON.stringify(file);
       var summary = 'VThink の箱 ' + nlist.length + ' 個' + (elist.length ? '・線 ' + elist.length + ' 本' : '');
-      return { text: text, html: '<meta charset="utf-8"><span data-vthink-clip="1">' + summary + '</span>', nodes: nlist.length, edges: elist.length, blobs: blobs, payload: payload, summary: summary };
+      var tid = null;
+      cl.order.forEach(function (id) { if (!tid && N[id].type === 'table') tid = id; });
+      var b = { nodes: nlist.length, edges: elist.length, blobs: blobs, payload: file, summary: summary, tableId: tid };
+      b.text = MARK + JSON.stringify(file); // VThink's own copy of the payload (memory fallback / paste)
+      return withFormats(b);
     }
+
+    // The cells of table `tid` (all of them, or the index range r0..r1 x c0..c1) as {grid, colors}
+    function gridOfTable(tid, range) {
+      var n = nodes()[tid], Cn = app.model.doc.contents, T = VT.Table;
+      var rows = T.uniq(n.rows), cols = T.uniq(n.cols), cells = n.cells || {}, cc = n.cellColor || {};
+      var r0 = range ? range.r0 : 0, r1 = range ? range.r1 : rows.length - 1, c0 = range ? range.c0 : 0, c1 = range ? range.c1 : cols.length - 1;
+      var grid = [], colors = [], j, i;
+      for (j = r0; j <= r1; j++) {
+        var row = [], crow = [];
+        for (i = c0; i <= c1; i++) {
+          var key = rows[j] + '|' + cols[i], c = cells[key] && Cn[cells[key]];
+          row.push(c && c.text ? VT.Inner.strip(c.text) : '');
+          crow.push(cc[key] || '');
+        }
+        grid.push(row); colors.push(crow);
+      }
+      return { grid: grid, colors: colors };
+    }
+
+    // What goes on the clipboard: a selection with a table = the TABLE's TSV + <table> (Excel / Word / PowerPoint paste it as a table) with
+    // VThink's own payload hidden in the <table>'s data-vthink-clip attribute (base64); any other selection = the payload as text.
+    function withFormats(b) {
+      if (b.tableId) {
+        var g = gridOfTable(b.tableId);
+        b.plain = tsvOf(g.grid);
+        b.html = '<meta charset="utf-8">' + tableHtml(g.grid, g.colors, 'data-vthink-clip="' + b64(new TextEncoder().encode(JSON.stringify(b.payload))) + '"');
+      } else {
+        b.plain = b.text;
+        b.html = '<meta charset="utf-8"><span data-vthink-clip-summary="1">' + esc(b.summary) + '</span>';
+      }
+      return b;
+    }
+
+    // Selected cells / rows / columns of a table (no boxes selected): the rectangle around them, as TSV + <table> (no VThink payload)
+    function buildCells() {
+      var parts = app.selectedParts(), T = VT.Table;
+      if (!parts.length) return null;
+      var first = T.parse(parts[0]), tid = first.tableId, n = nodes()[tid];
+      if (!n) return null;
+      var rows = T.uniq(n.rows), cols = T.uniq(n.cols), r0 = Infinity, r1 = -1, c0 = Infinity, c1 = -1;
+      parts.forEach(function (pid) {
+        var p = T.parse(pid);
+        if (p.tableId !== tid) return;
+        var ri = p.rowId ? rows.indexOf(p.rowId) : -1, ci = p.colId ? cols.indexOf(p.colId) : -1;
+        if (p.kind === 'row') { ci = -2; } else if (p.kind === 'col') { ri = -2; }
+        var rr = ri === -2 ? [0, rows.length - 1] : [ri, ri], cr = ci === -2 ? [0, cols.length - 1] : [ci, ci];
+        if (rr[0] < 0 || cr[0] < 0) return;
+        r0 = Math.min(r0, rr[0]); r1 = Math.max(r1, rr[1]); c0 = Math.min(c0, cr[0]); c1 = Math.max(c1, cr[1]);
+      });
+      if (r1 < 0 || c1 < 0) return null;
+      var g = gridOfTable(tid, { r0: r0, r1: r1, c0: c0, c1: c1 });
+      var summary = '表のセル ' + g.grid.length + ' 行 × ' + g.grid[0].length + ' 列';
+      return { cellsOnly: true, nodes: 0, edges: 0, blobs: {}, payload: null, summary: summary, plain: tsvOf(g.grid), html: '<meta charset="utf-8">' + tableHtml(g.grid, g.colors), text: null };
+    }
+
+    function buildAny() { return app.selectedNodeIds().length ? build() : buildCells(); }
 
     // ---------------------------------------------------------------- copy / cut events
     function skipTarget(e) { // typing somewhere: the browser's own copy / paste
@@ -157,15 +287,28 @@ VT.Clipboard = (function () {
     }
 
     function remember(b) {
-      mem = { text: b.text, key: strHash(b.text) };
+      mem = b.text ? { text: b.text, plain: b.plain } : null;
       copySeq++;
       embedLater(b, copySeq);
     }
 
+    // Put {plain, html} on the system clipboard through the async API (text + html together), else text only (a selection without a table).
+    function writeSystem(b, onFail) {
+      var cb = navigator.clipboard;
+      try {
+        if (cb && cb.write && window.ClipboardItem) {
+          cb.write([new ClipboardItem({ 'text/plain': new Blob([b.plain], { type: 'text/plain' }), 'text/html': new Blob([b.html], { type: 'text/html' }) })]).catch(onFail || function () {});
+          return;
+        }
+        if (cb && cb.writeText) { cb.writeText(b.plain).catch(onFail || function () {}); return; }
+      } catch (err) { /* fall through */ }
+      if (onFail) onFail();
+    }
+
     // Small attachments also go INTO the clipboard text (a few moments after the copy), so a paste on another PC's host brings them.
     function embedLater(b, seq) {
-      var hs = Object.keys(b.blobs);
-      if (!hs.length) return;
+      var hs = Object.keys(b.blobs || {});
+      if (!hs.length || !b.payload) return;
       var total = 0, att = {}, p = Promise.resolve();
       hs.forEach(function (h) {
         var info = b.blobs[h], declared = typeof info.size === 'number' ? info.size : 0;
@@ -181,34 +324,33 @@ VT.Clipboard = (function () {
       });
       p.then(function () {
         if (seq !== copySeq || !Object.keys(att).length) return;
-        var file = Object.assign({}, b.payload, { attachments: att });
-        var text = MARK + JSON.stringify(file);
-        mem = { text: text, key: strHash(b.text) }; // same key: it is still "the same copy" for the repeat shift
-        if (document.hasFocus() && navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(text).catch(function () { /* not allowed now: the reference-only text stays on the clipboard */ });
-        }
+        var nb = withFormats({ nodes: b.nodes, edges: b.edges, blobs: b.blobs, summary: b.summary, tableId: b.tableId, payload: Object.assign({}, b.payload, { attachments: att }) });
+        nb.text = MARK + JSON.stringify(nb.payload);
+        mem = { text: nb.text, plain: nb.plain }; // the same clip id: still "the same copy" for the repeat shift
+        if (document.hasFocus()) writeSystem(nb); // not allowed now: the reference-only clipboard stays
       });
     }
 
     function onCopy(e, cut) {
       if (skipTarget(e)) return;
-      var b = build();
+      var b = buildAny();
       if (!b) {
         if (!forced && !app.sel.edgeIds().length) app.toast('コピーする箱を選んでください');
         else if (!forced) app.toast('線だけはコピーできません（両端の箱もいっしょに選んでください）');
         return;
       }
-      if (cut) {
+      if (cut && !b.cellsOnly) {
         var why = heldReason();
         if (why) { e.preventDefault(); app.toast(why + '。切り取りはできません（コピーはできます）'); return; }
       }
       if (!e.clipboardData) return;
-      e.clipboardData.setData('text/plain', b.text);
+      e.clipboardData.setData('text/plain', b.plain);
       e.clipboardData.setData('text/html', b.html);
       e.preventDefault();
       remember(b);
       C.lastCopy = { nodes: b.nodes, edges: b.edges };
-      if (cut) {
+      if (cut && b.cellsOnly) app.toast(b.summary + 'をコピーしました（セルは切り取らずに残します）');
+      else if (cut) {
         app.history.mark();
         app.deleteSelection();
         app.toast(b.summary + 'を切り取りました（Ctrl+Z で戻せます）');
@@ -231,10 +373,10 @@ VT.Clipboard = (function () {
     C.copy = function () {
       app.editor.commit();
       if (viaCommand('copy')) return true;
-      var b = build();
+      var b = buildAny();
       if (!b) { app.toast('コピーする箱を選んでください'); return false; }
       remember(b);
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(b.text).catch(function () { app.toast('ブラウザが許可していないため、この画面の中だけにコピーしました'); });
+      writeSystem(b, function () { app.toast('ブラウザが許可していないため、この画面の中だけにコピーしました'); });
       app.toast(b.summary + 'をコピーしました');
       return true;
     };
@@ -243,10 +385,11 @@ VT.Clipboard = (function () {
       var why = heldReason();
       if (why) { app.toast(why + '。切り取りはできません（コピーはできます）'); return false; }
       if (viaCommand('cut')) return true;
-      var b = build();
+      var b = buildAny();
       if (!b) { app.toast('切り取る箱を選んでください'); return false; }
       remember(b);
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(b.text).catch(function () { /* in-tab copy still works */ });
+      writeSystem(b);
+      if (b.cellsOnly) { app.toast(b.summary + 'をコピーしました（セルは切り取らずに残します）'); return true; }
       app.history.mark();
       app.deleteSelection();
       app.toast(b.summary + 'を切り取りました（Ctrl+Z で戻せます）');
@@ -261,9 +404,20 @@ VT.Clipboard = (function () {
       var text = cd.getData('text/plain') || '';
       var files = (cd.files && cd.files.length) || 0, i;
       if (!files && cd.items) for (i = 0; i < cd.items.length; i++) if (cd.items[i].kind === 'file') files++;
+      var html = cd.getData('text/html') || '', attr = null, rows = null;
       if (text.indexOf(MARK) === 0) {
         e.preventDefault(); e.stopImmediatePropagation();
         C.paste(text, pointer);
+      } else if ((attr = payloadAttr(html))) { // a copy that holds a table: TSV / <table> for Excel, VThink's own payload in the table's data attribute
+        var raw = null;
+        try { raw = new TextDecoder().decode(unb64(attr)); } catch (err) { raw = null; }
+        if (raw) { e.preventDefault(); e.stopImmediatePropagation(); C.paste(MARK + raw, pointer); }
+      } else if ((rows = parseHtmlTable(html, text))) { // from Excel / a page: the HTML table keeps merged cells and line breaks inside cells
+        e.preventDefault(); e.stopImmediatePropagation();
+        C.pasteRows(rows, pointer);
+      } else if (text && mem && mem.plain === text && !files) { // the browser dropped the HTML flavour: it is still our own table copy
+        e.preventDefault(); e.stopImmediatePropagation();
+        C.paste(mem.text, pointer);
       } else if (!text && !files && mem) { // the clipboard gave us nothing: this tab's own last copy
         e.preventDefault(); e.stopImmediatePropagation();
         C.paste(mem.text, pointer);
@@ -298,6 +452,16 @@ VT.Clipboard = (function () {
         app.toast(parsed.file.nodes.length + ' 個' + (parsed.file.edges.length ? '・線 ' + parsed.file.edges.length + ' 本' : '') + 'を貼り付けました' + (bits.length ? '（' + bits.join('・') + '）' : '') + '（Ctrl+Z で取り消せます）');
         return ids;
       });
+    };
+
+    // A table made of rows of strings (from an HTML <table>), its top-left at the pointer. (A tab-separated text without HTML goes to attachments.js.)
+    C.pasteRows = function (rows, where) {
+      var wp = A.clientToWorld(where), nc = 0;
+      rows.forEach(function (r) { nc = Math.max(nc, r.length); });
+      app.editor.commit();
+      var id = app.createTable(rows.length, nc, { x: wp.x, y: wp.y }, rows); // marks the undo step, selects the table
+      app.toast(rows.length + '行 × ' + nc + '列の表を作りました');
+      return id;
     };
 
     function blobHashes(f) {
@@ -438,7 +602,19 @@ VT.Clipboard = (function () {
       if (!cb || !cb.readText) { if (!fromMemory('ブラウザが許可していないため、この画面でコピーしたものを貼り付けました')) legacy(); return; }
       cb.readText().then(function (t) {
         if (t && t.indexOf(MARK) === 0) C.paste(t, cp);
-        else legacy(); // a picture / tab-separated text / plain text: the old path
+        else if (t && mem && mem.plain === t) C.paste(mem.text, cp); // our own table copy (the TSV): paste the whole thing back
+        else if (cb.read) { // the HTML flavour: VThink's payload in the <table>, or an Excel table
+          cb.read().then(function (items) {
+            var html = '', jobs = items.map(function (it) { return it.types.indexOf('text/html') >= 0 ? it.getType('text/html').then(function (bl) { return bl.text(); }).then(function (h) { html += h; }) : null; });
+            return Promise.all(jobs).then(function () {
+              var attr = payloadAttr(html), rows = null, raw = null;
+              if (attr) { try { raw = new TextDecoder().decode(unb64(attr)); } catch (err) { raw = null; } }
+              if (raw) C.paste(MARK + raw, cp);
+              else if ((rows = parseHtmlTable(html, t))) C.pasteRows(rows, cp);
+              else legacy();
+            });
+          }, function () { legacy(); });
+        } else legacy(); // a picture / tab-separated text / plain text: the old path
       }, function () {
         if (!fromMemory('ブラウザが許可していないため、この画面でコピーしたものを貼り付けました')) legacy();
       });

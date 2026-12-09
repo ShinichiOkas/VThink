@@ -74,6 +74,28 @@ def key_paste(page):
     page.keyboard.press("Control+v")
 
 
+def table_grid(page, tid):
+    return page.evaluate(
+        """id => { const m = VT.app.model.doc, n = m.nodes[id];
+                   return n.rows.map(r => n.cols.map(c => { const cid = (n.cells || {})[r + '|' + c]; return cid && m.contents[cid] ? m.contents[cid].text : ''; })); }""", tid)
+
+
+def clip_read(page):
+    """What is on the system clipboard now: {text/plain, text/html} (the async clipboard API; permission granted by the context)."""
+    return page.evaluate(
+        """async () => { const items = await navigator.clipboard.read(), o = {types: items[0].types};
+                         for (const t of ['text/plain', 'text/html']) if (items[0].types.includes(t)) o[t] = await (await items[0].getType(t)).text();
+                         return o; }""")
+
+
+def synth_paste_html(page, plain, html):
+    """A paste event whose clipboardData holds text/plain and (optionally) text/html, like Excel's."""
+    page.evaluate(
+        """([p, h]) => { const dt = new DataTransfer(); if (p) dt.setData('text/plain', p); if (h) dt.setData('text/html', h);
+            const ev = new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true});
+            (document.activeElement || document.body).dispatchEvent(ev); }""", [plain, html])
+
+
 def select_by_marquee(page, x1, y1, x2, y2):
     page.mouse.move(x1, y1)
     page.mouse.down()
@@ -285,6 +307,90 @@ def run():
             pa.wait_for_function(f"() => Object.keys(VT.app.model.doc.nodes).length <= {nb}")
 
             print("PART 2 OK", flush=True)
+
+            # ------------------------------------------------------------ 3. tables <-> Excel
+            step("a table is copied as Excel-pasteable TSV + <table>; pasting it back into VThink restores the same table")
+            pa.evaluate("() => { VT.app.model.apply({type: 'clear'}); VT.app.history.um.clear(); VT.app.sel.clear(); VT.app.requestRender(); }")
+            GRID = [["名前", "備考", "x"], ["a\tb", "line1\nline2", ""], ['say "hi"', "日本語", "end"]]
+            tt = pa.evaluate("g => VT.app.createTable(3, 3, {x: 150, y: 150}, g)", GRID)
+            check(table_grid(pa, tt) == GRID, "the table holds the grid (tab, line break, quote, empty, Japanese)")
+            pa.mouse.click(1300, 800)
+            pa.evaluate("id => { VT.app.sel.only('node', id); VT.app.requestRender(); }", tt)
+            key_copy(pa)
+            pa.wait_for_function("() => VT.app.clipboard.lastCopy")
+            cbd = clip_read(pa)
+            want = '名前\t備考\tx\r\n"a\tb"\t"line1\nline2"\t\r\n"say ""hi"""\t日本語\tend\r\n'
+            check(cbd.get("text/plain") == want, f"text/plain is the Excel-style TSV {cbd.get('text/plain')!r}")
+            html = cbd.get("text/html", "")
+            check("<table" in html and html.count("<tr>") == 3 and html.count("<td") == 9, "text/html holds a 3 x 3 <table>")
+            check("line1<br" in html and ("say &quot;hi&quot;" in html or "say \"hi\"" in html) and "日本語" in html, "...cell line break is <br>, quotes / text are HTML-escaped " + html[html.find("<tr"):][:700])
+            pa.mouse.move(700, 450, steps=3)
+            key_paste(pa)
+            pa.wait_for_function("() => Object.values(VT.app.model.doc.nodes).filter(n => n.type === 'table').length === 2")
+            tabs = pa.evaluate("() => Object.keys(VT.app.model.doc.nodes).filter(i => VT.app.model.doc.nodes[i].type === 'table')")
+            nt2 = [t for t in tabs if t != tt][0]
+            check(table_grid(pa, nt2) == GRID, "the pasted table has the same rows x columns and cell texts")
+            wpn = world(pa, 700, 450)
+            tn = N(pa)[nt2]
+            check(abs(tn["x"] - wpn["x"]) <= 1 and abs(tn["y"] - wpn["y"]) <= 1, "...with its top-left at the pointer")
+            shot(pa, "05_table_roundtrip")
+
+            step("a table together with other boxes: plain text = the table's TSV; paste restores the table AND the other boxes and their lines")
+            bx = make_box(pa, 900, 150, "side")
+            pa.evaluate("([a, b]) => VT.app.connect(a, b)", [bx, tt])
+            check(len(E(pa)) == 1, "a line side -> table")
+            pa.mouse.click(1300, 800)
+            pa.evaluate("([a, b]) => { VT.app.sel.clear(); VT.app.sel.add('node', a); VT.app.sel.add('node', b); VT.app.requestRender(); }", [bx, tt])
+            key_copy(pa)
+            cbd = clip_read(pa)
+            check(cbd.get("text/plain") == want, "mixed selection: text/plain is still the (first) table's TSV")
+            n0 = len(N(pa))
+            pa.mouse.move(200, 600, steps=3)
+            key_paste(pa)
+            pa.wait_for_function(f"() => Object.keys(VT.app.model.doc.nodes).length === {n0 + 2}")
+            nw = pa.evaluate("() => VT.app.clipboard.lastPaste")
+            check(nw["nodes"] == 2 and nw["edges"] == 1, f"a table + a box + the line came back {nw['nodes'], nw['edges']}")
+
+            step("a range of selected cells copies just that range")
+            pa.mouse.click(1300, 800)
+            ids = pa.evaluate("""id => { const n = VT.app.model.doc.nodes[id], T = VT.Table; return [T.cellPid(id, n.rows[1], n.cols[0]), T.cellPid(id, n.rows[2], n.cols[1])]; }""", tt)
+            pa.evaluate("ids => { VT.app.sel.clear(); ids.forEach(i => VT.app.sel.add('node', i)); VT.app.requestRender(); }", ids)
+            key_copy(pa)
+            cbd = clip_read(pa)
+            check(cbd.get("text/plain") == '"a\tb"\t"line1\nline2"\r\n"say ""hi"""\t日本語\r\n', f"cell range TSV {cbd.get('text/plain')!r}")
+            nn = len(N(pa))
+            pa.mouse.move(1000, 600, steps=3)
+            key_paste(pa)   # pasted into VThink = a new 2 x 2 table (TSV)
+            pa.wait_for_function(f"() => Object.keys(VT.app.model.doc.nodes).length === {nn + 1}")
+            nt3 = pa.evaluate("() => VT.app.sel.nodeIds()[0]")
+            check(table_grid(pa, nt3) == [["a\tb", "line1\nline2"], ['say "hi"', "日本語"]], "the range pastes as a 2 x 2 table")
+
+            step("what Excel puts on the clipboard (TSV + <table>, merged cells, quotes, line break in a cell) pastes as a table")
+            XL_PLAIN = 'h1\th2\th3\r\n"multi\nline"\t"q ""x"""\tz\r\nmerged\t\t\r\n'
+            XL_HTML = ('<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"><style>td{mso-number-format:General}</style></head><body>\r\n'
+                       '<!--StartFragment--><table border=0 cellpadding=0 cellspacing=0 width=300 style="border-collapse:collapse">\r\n'
+                       ' <tr><td>h1</td><td>h2</td><td>h3</td></tr>\r\n'
+                       ' <tr><td>multi<br style="mso-data-placement:same-cell">line</td><td>q "x"</td><td>z</td></tr>\r\n'
+                       ' <tr><td colspan=3>merged</td></tr>\r\n'
+                       '</table><!--EndFragment--></body></html>')
+            n0 = len(N(pa))
+            pa.mouse.move(250, 700, steps=3)
+            synth_paste_html(pa, XL_PLAIN, XL_HTML)
+            pa.wait_for_function(f"() => Object.keys(VT.app.model.doc.nodes).length === {n0 + 1}")
+            nt4 = pa.evaluate("() => VT.app.sel.nodeIds()[0]")
+            check(table_grid(pa, nt4) == [["h1", "h2", "h3"], ["multi\nline", 'q "x"', "z"], ["merged", "", ""]], f"Excel table -> a table (merged cell, line break, quote kept) {table_grid(pa, nt4)}")
+            w4 = world(pa, 250, 700)
+            check(abs(N(pa)[nt4]["x"] - w4["x"]) <= 1 and abs(N(pa)[nt4]["y"] - w4["y"]) <= 1, "...at the pointer")
+            n0 = len(N(pa))
+            synth_paste_html(pa, "single\nline", None)   # no tab, no html: stays a text box (attachments.js)
+            pa.wait_for_function(f"() => Object.keys(VT.app.model.doc.nodes).length === {n0 + 1}")
+            check(N(pa)[pa.evaluate("() => VT.app.sel.nodeIds()[0]")]["type"] == "text", "plain text without a table is still a text box")
+            n0 = len(N(pa))
+            synth_paste_html(pa, "x y z", '<p>some page text</p><table><tr><td>a</td></tr></table><p>more text</p>')
+            pa.wait_for_function(f"() => Object.keys(VT.app.model.doc.nodes).length === {n0 + 1}")
+            check(N(pa)[pa.evaluate("() => VT.app.sel.nodeIds()[0]")]["type"] == "text", "a web page that only contains a table is pasted as text (not a table)")
+            shot(pa, "06_excel_paste")
+            print("PART 3 OK", flush=True)
             if errors:
                 raise AssertionError("page errors: " + "; ".join(errors))
             print("S7 CLIPBOARD (part 1-2) OK", flush=True)
