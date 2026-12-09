@@ -76,8 +76,11 @@ def analyse(root):
         return [j for j in B if j != c and inside(B[j], B[c]) and area(B[j]) < area(B[c]) * 0.98]
 
     # a "card with badges": a box whose only content is pills (status badges) -> a node with a corner badge, not a group
-    badge_cards = {c for c in cont if all(is_pill(j) for j in children(c))}
-    frames = cont - badge_cards
+    # (a group-shaped frame, e.g. an AWS group, is always a frame even when its only geometric children are pills:
+    #  its title is a separate text cell that sits outside the tolerance)
+    is_group_shape = lambda i: style(V[i]).get("shape", "").startswith("mxgraph.aws4.group")
+    badge_cards = {c for c in cont if all(is_pill(j) for j in children(c)) and not is_group_shape(c)}
+    frames = (cont - badge_cards) | {i for i in B if is_group_shape(i)}
     inner = {}
     for i, b in B.items():
         best = None
@@ -118,6 +121,10 @@ def analyse(root):
             kinds["card"] += 1
     out["leaf_kinds"] = dict(kinds)
     vals = [html.unescape(c.get("value") or "") for c in V.values()]
+    plain = lambda v: re.sub(r"<[^>]+>", "", re.sub(r"<br\s*/?>", "\n", v)).replace("\xa0", " ")
+    all_vals = [html.unescape(c.get("value") or "") for c in cells if c.get("value")]
+    out["text_all_cells"] = {"count": len(all_vals), "chars": sum(len(plain(v).replace("\n", "")) for v in all_vals),
+                             "lines": sum(len(plain(v).split("\n")) for v in all_vals)}
     out["text"] = {"with_value": sum(1 for v in vals if v), "multi_line": sum(1 for v in vals if "<br" in v), "bold_run": sum(1 for v in vals if "<b>" in v),
                    "inline_badge_span": sum(1 for v in vals if "<span" in v), "inline_font_run": sum(1 for v in vals if "<font" in v or "font-size" in v)}
     out["font_sizes"] = sorted({int(s.get("fontSize")) for s in map(style, V.values()) if s.get("fontSize")} |
@@ -130,8 +137,33 @@ def analyse(root):
     out["distinct_fill_colors"] = len(cols(["fillColor"], V.values()))
     out["distinct_stroke_colors"] = len(cols(["strokeColor"], list(V.values()) + E))
     out["distinct_edge_colors"] = len(cols(["strokeColor"], E))
+    allcols = set()
+    for c in cells:
+        for k in ("fillColor", "strokeColor", "fontColor", "gradientColor"):
+            v = style(c).get(k, "")
+            if v.startswith("#"):
+                allcols.add(v.upper())
+    for v in [html.unescape(c.get("value") or "") for c in cells]:
+        allcols.update(m.upper() for m in re.findall(r"#[0-9A-Fa-f]{6}", v))
+    out["distinct_colors_everywhere"] = len(allcols)  # fills, strokes, font colors, inline colors
     es = [style(e) for e in E]
     pts = [len(e.findall("mxGeometry/Array/mxPoint")) for e in E]
+
+    def centre(i):
+        b = B[i]
+        return ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
+
+    lens = []
+    for e in E:  # centre-to-centre through the waypoints (rough length)
+        p = [centre(e.get("source"))] + [(float(m.get("x")), float(m.get("y"))) for m in e.findall("mxGeometry/Array/mxPoint")] + [centre(e.get("target"))]
+        lens.append(sum(((p[i][0] - p[i + 1][0]) ** 2 + (p[i][1] - p[i + 1][1]) ** 2) ** 0.5 for i in range(len(p) - 1)))
+    lens.sort()
+    fan_in = collections.Counter(e.get("target") for e in E)
+    fan_out = collections.Counter(e.get("source") for e in E)
+    out["edge_length_px_rough"] = {"median": round(lens[len(lens) // 2]), "p90": round(lens[int(len(lens) * 0.9)]), "max": round(lens[-1]),
+                                   "over_600": sum(1 for x in lens if x > 600), "over_1000": sum(1 for x in lens if x > 1000)}
+    out["boxes_with_2plus_lines_in"] = sum(1 for n in fan_in.values() if n >= 2)
+    out["boxes_with_2plus_lines_out"] = sum(1 for n in fan_out.values() if n >= 2)
     out["edge"] = {
         "orthogonal": sum(1 for s in es if s.get("edgeStyle") == "orthogonalEdgeStyle"),
         "with_label": sum(1 for e in E if e.get("value")),
