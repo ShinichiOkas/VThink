@@ -48,6 +48,8 @@ if (opts.help) {
 }
 const SHEETS_DIR = path.join(opts.dataDir, 'sheets');
 fs.mkdirSync(SHEETS_DIR, { recursive: true });
+const blobs = require('./blobs'); // images / attachments: <sheet>.blobs/<sha256>
+const handleBlob = blobs.create(SHEETS_DIR, SHEET_RE);
 
 // ---------- client bundle (Yjs + y-websocket provider), built in memory at start ----------
 function buildVendorBundle() {
@@ -218,10 +220,11 @@ const server = http.createServer((req, res) => {
   let url;
   try { url = new URL(req.url, 'http://localhost'); } catch (e) { res.writeHead(400); res.end(); return; }
   const p = decodeURIComponent(url.pathname);
+  if (handleBlob(req, res, p, url)) return;
   if (p === '/') { res.writeHead(302, { Location: '/s/' + opts.sheet }); res.end(); return; }
   if (p === '/api/ping') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ app: 'vthink', version: 2 }));
+    res.end(JSON.stringify({ app: 'vthink', version: 2, maxBlobBytes: blobs.MAX_BYTES }));
     return;
   }
   if (p === '/vendor/yjs.js') {

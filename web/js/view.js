@@ -148,6 +148,7 @@ VT.View.prototype.renderNodes = function (model, ui, cam) {
       h.setAttribute('class', onAnchor ? 'handle drop-anchor' : 'handle');
       if (onAnchor) h.setAttribute('r', r * 1.6);
     }
+    if (n.type === 'image' || n.type === 'file') VT.Attach.renderFace(this, g, n, model); // web/js/attachments.js
   }
   for (var oid in this.nodeEls) {
     if (!seen[oid]) { this.layerNodes.removeChild(this.nodeEls[oid]); delete this.nodeEls[oid]; }

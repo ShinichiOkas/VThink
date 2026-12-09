@@ -26,6 +26,7 @@ VT.Editor.prototype.begin = function (nodeId, isNew) {
   if (this.isEditing()) this.commit();
   var n = this.app.model.node(nodeId);
   if (!n) return;
+  if (n.type === 'image' || n.type === 'file') { VT.Attach.open(nodeId); return; } // no text to edit: open / download
   if (this.app.deniedByLock(nodeId)) return; // someone else is moving/editing it
   this.app.presence.acquire(nodeId, 'edit');
   this.nodeId = nodeId;

@@ -91,7 +91,8 @@ VT.Model.prototype.apply = function (op) {
   this.ydoc.transact(function () {
     switch (op.type) {
       case 'addNode':
-        if (op.content) C.set(op.content.id, toYMap({ id: op.content.id, text: op.content.text || '' }));
+        // attachments add {kind, hash, name, mime, size, w, h} next to text (web/js/attachments.js)
+        if (op.content) C.set(op.content.id, toYMap(Object.assign({ text: '' }, op.content)));
         N.set(op.node.id, toYMap(Object.assign({ type: 'text', parentId: 'root' }, op.node)));
         break;
       case 'updateNode': {
