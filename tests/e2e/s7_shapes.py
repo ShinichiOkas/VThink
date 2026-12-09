@@ -94,6 +94,36 @@ def settle(page, ms=150):
     page.wait_for_timeout(ms)
 
 
+def rclick(page, x, y):
+    page.mouse.click(x, y, button="right")
+    page.wait_for_selector(".ctx-menu", state="visible", timeout=4000)
+
+
+def choose(page, *keys):
+    for k in keys[:-1]:
+        page.locator(f'.ctx-item[data-key="{k}"]').first.hover()
+    page.locator(f'.ctx-item[data-key="{keys[-1]}"]').first.click()
+    settle(page, 100)
+
+
+def menu_has(page, key):
+    return page.locator(f'.ctx-item[data-key="{key}"]').count() > 0
+
+
+def close_menu(page):
+    page.keyboard.press("Escape")
+    settle(page, 60)
+
+
+def click_pts(page, pts):
+    for x, y in pts:
+        page.mouse.click(x, y)
+
+
+def editor_open(page):
+    return page.evaluate("() => document.getElementById('editor').style.display !== 'none'")
+
+
 def run():
     tmp = tempfile.mkdtemp(prefix="vthink-s7sh-")
     host = Host(tmp).start()
@@ -218,8 +248,195 @@ def run():
             check(near(abs(w[1][0] - w[0][0]), 120, 1) and near(w[1][1], w[0][1], 0.5), f"a default horizontal line: {w}")
             check(len(nodes_of(pa, "line")) == 2, "two lines now")
 
+            # ------------------------------------------------------------------ 2. the polygon
+            popups = []
+            pa.on("popup", lambda p: popups.append(p))
+
+            step("多角形: click six vertices, then click the FIRST vertex again: a closed polygon (one node), Bob sees it")
+            before = nodes_of(pa)
+            tool(pa, "draw-polygon")
+            check(active_tool(pa) == "draw-polygon", "the 多角形 button is lit")
+            hexa = [(200, 430), (300, 400), (380, 450), (370, 540), (270, 580), (190, 520)]
+            click_pts(pa, hexa)
+            check(pa.evaluate("document.querySelectorAll('#layer-shape-draw circle').length") == 6, "the six placed vertices are shown while drawing")
+            check(len(new_ids(pa, before)) == 0, "nothing is written to the sheet until the polygon is finished")
+            pa.mouse.click(203, 433)  # the first vertex
+            made = new_ids(pa, before)
+            check(len(made) == 1, f"one node made: {made}")
+            pid = made[0]
+            n = nodes_of(pa)[pid]
+            check(n["type"] == "polygon" and len(n["world"]) == 6 and not n["open"], f"a closed polygon with 6 vertices: {n}")
+            check(all(near(w[0], h[0], 1) and near(w[1], h[1], 1) for w, h in zip(n["world"], hexa)), "the vertices are the clicked points")
+            check(active_tool(pa) == "select" and selected(pa) == [pid], "one-shot; the polygon is selected")
+            pb.wait_for_function("id => !!VT.app.model.doc.nodes[id]", arg=pid)
+            check(nodes_of(pb)[pid]["world"] == n["world"], "Bob has the same polygon")
+            shot(pa, "02_polygon")
+
+            step("a selected polygon: 6 vertex handles, side handles, 4 corner handles")
+            check(len(handles(pa)) == 6, f"6 vertex handles: {len(handles(pa))}")
+            check(len(handles(pa, "shape-mid")) == 6, f"a side handle on every side: {len(handles(pa, 'shape-mid'))}")
+            check(pa.evaluate("document.querySelectorAll('.node[data-node-id=\"%s\"] .rz-handle').length" % pid) == 4, "four corner handles (scale)")
+
+            step("the interior of a FILLED polygon selects it; a point outside does not")
+            pa.mouse.click(900, 700)
+            check(selected(pa) == [], "deselected")
+            pa.mouse.click(285, 490)
+            check(selected(pa) == [pid], "a click inside the filled polygon selects it")
+            pa.mouse.click(900, 700)
+            pa.mouse.click(120, 420)
+            check(selected(pa) == [], "a click outside selects nothing")
+
+            step("dragging a VERTEX handle moves that vertex (Bob sees it); Ctrl+Z puts it back")
+            pa.mouse.click(285, 490)
+            v = [h for h in handles(pa) if h["idx"] == 2][0]
+            old = nodes_of(pa)[pid]["world"]
+            pa.mouse.move(v["x"], v["y"])
+            pa.mouse.down()
+            pa.mouse.move(v["x"] + 25, v["y"] + 15, steps=5)
+            pa.mouse.move(v["x"] + 50, v["y"] + 30, steps=5)
+            pa.mouse.up()
+            new = nodes_of(pa)[pid]["world"]
+            check(near(new[2][0] - old[2][0], 50) and near(new[2][1] - old[2][1], 30), f"vertex 2 moved by (50,30): {old[2]} -> {new[2]}")
+            check(all(near(new[i][0], old[i][0], 0.1) and near(new[i][1], old[i][1], 0.1) for i in (0, 1, 3, 4, 5)), "the other vertices stayed")
+            settle(pa)
+            check(nodes_of(pb)[pid]["world"] == new, "Bob sees the move")
+            undo(pa)
+            settle(pa)
+            check(nodes_of(pa)[pid]["world"] == old, "Ctrl+Z: back to the old shape in one step")
+            redo(pa)
+            settle(pa)
+            pa.mouse.click(285, 490)  # Ctrl+Z / Ctrl+Y clear the selection: select it again
+            check(selected(pa) == [pid], "selected again")
+
+            step("pressing a SIDE handle and dragging makes a NEW vertex")
+            before_n = len(nodes_of(pa)[pid]["world"])
+            m = [h for h in handles(pa, "shape-mid") if h["idx"] == 0][0]
+            pa.mouse.move(m["x"], m["y"])
+            pa.mouse.down()
+            pa.mouse.move(m["x"], m["y"] - 20, steps=5)
+            pa.mouse.move(m["x"] + 5, m["y"] - 45, steps=5)
+            pa.mouse.up()
+            w = nodes_of(pa)[pid]["world"]
+            check(len(w) == before_n + 1, f"a 7th vertex was added: {len(w)}")
+            check(near(w[1][0], m["x"] + 5, 1) and near(w[1][1], m["y"] - 45, 1), "it sits where it was dragged, between vertices 0 and 1")
+            shot(pa, "03_polygon_edited")
+
+            step("DOUBLE-CLICK on a vertex deletes it (no box, no editor); the menu offers この頂点を削除 too")
+            nbefore = len(nodes_of(pa))
+            v = [h for h in handles(pa) if h["idx"] == 1][0]
+            pa.mouse.dblclick(v["x"], v["y"])
+            check(len(nodes_of(pa)[pid]["world"]) == before_n, "the vertex is gone again")
+            check(len(nodes_of(pa)) == nbefore, "the double-click made no new node")
+            check(not editor_open(pa), "no editor opened")
+            v = [h for h in handles(pa) if h["idx"] == 3][0]
+            rclick(pa, v["x"], v["y"])
+            check(menu_has(pa, "shape-del-vertex"), "the right-click menu on a vertex has この頂点を削除")
+            choose(pa, "shape-del-vertex")
+            check(len(nodes_of(pa)[pid]["world"]) == before_n - 1, "deleted via the menu")
+            undo(pa)
+            settle(pa)
+            check(len(nodes_of(pa)[pid]["world"]) == before_n, "Ctrl+Z brings it back")
+            pa.mouse.click(285, 490)
+
+            step("dragging a CORNER handle scales the polygon (all vertices proportionally)")
+            w0 = nodes_of(pa)[pid]
+            se = pa.evaluate(
+                """id => { const e = document.querySelector(`.node[data-node-id="${id}"] .rz-handle.rz-se`); const r = e.getBoundingClientRect();
+                    return {x: r.x + r.width / 2, y: r.y + r.height / 2}; }""", pid)
+            pa.mouse.move(se["x"], se["y"])
+            pa.mouse.down()
+            pa.mouse.move(se["x"] + 40, se["y"] + 20, steps=5)
+            pa.mouse.move(se["x"] + 80, se["y"] + 40, steps=5)
+            pa.mouse.up()
+            w1 = nodes_of(pa)[pid]
+            kx, ky = w1["w"] / w0["w"], w1["h"] / w0["h"]
+            check(kx > 1.2 and ky > 1.1, f"the box grew ({w0['w']:.0f}x{w0['h']:.0f} -> {w1['w']:.0f}x{w1['h']:.0f})")
+            ok = all(near(a[0] - w1["x"], (b[0] - w0["x"]) * kx, 0.6) and near(a[1] - w1["y"], (b[1] - w0["y"]) * ky, 0.6) for a, b in zip(w1["world"], w0["world"]))
+            check(ok, "every vertex scaled proportionally")
+            settle(pa)
+            check(nodes_of(pb)[pid]["world"] == w1["world"], "Bob sees the scaled polygon")
+            undo(pa)
+            settle(pa)
+            check(near(nodes_of(pa)[pid]["w"], w0["w"], 0.5), "Ctrl+Z scales it back")
+            pa.mouse.click(900, 700)
+
+            step("多角形 closed by DOUBLE-CLICK: exactly one node, no 'no name' box, no editor, no popup")
+            before = nodes_of(pa)
+            tool(pa, "draw-polygon")
+            click_pts(pa, [(700, 300), (820, 290), (860, 380)])
+            pa.mouse.dblclick(720, 400)
+            settle(pa, 300)
+            made = new_ids(pa, before)
+            check(len(made) == 1 and nodes_of(pa)[made[0]]["type"] == "polygon", f"exactly one polygon was made: {[(i, nodes_of(pa)[i]['type']) for i in made]}")
+            check(len(nodes_of(pa)[made[0]]["world"]) == 4, f"with 4 vertices (the double-click added just one): {nodes_of(pa)[made[0]]['world']}")
+            check(not editor_open(pa) and not popups, "no editor, no popup")
+            quad = made[0]
+
+            step("多角形 finished with Enter; Backspace takes a vertex back")
+            before = nodes_of(pa)
+            tool(pa, "draw-polygon")
+            click_pts(pa, [(900, 450), (1000, 430), (1020, 520), (960, 560)])
+            pa.keyboard.press("Backspace")
+            check(pa.evaluate("document.querySelectorAll('#layer-shape-draw circle').length") == 3, "Backspace removed the last vertex")
+            pa.keyboard.press("Enter")
+            made = new_ids(pa, before)
+            check(len(made) == 1 and len(nodes_of(pa)[made[0]]["world"]) == 3, "a triangle was made by Enter")
+            tri = made[0]
+
+            step("折れ線 stays OPEN; Esc cancels a half-drawn polygon")
+            before = nodes_of(pa)
+            tool(pa, "draw-polyline")
+            click_pts(pa, [(700, 520), (760, 600), (820, 540)])
+            pa.mouse.dblclick(880, 620)
+            made = new_ids(pa, before)
+            check(len(made) == 1, "one polyline")
+            pl = made[0]
+            check(nodes_of(pa)[pl]["open"] and len(nodes_of(pa)[pl]["world"]) == 4, "open, 4 points")
+            before = nodes_of(pa)
+            tool(pa, "draw-polygon")
+            click_pts(pa, [(500, 650), (560, 700), (520, 740)])
+            pa.keyboard.press("Escape")
+            check(len(new_ids(pa, before)) == 0, "Esc: nothing was made")
+            check(active_tool(pa) == "select" and pa.evaluate("document.querySelectorAll('#layer-shape-draw *').length") == 0, "the tool is off and the preview gone")
+            check(len(nodes_of(pa)) == len(before), "no stray node")
+            shot(pa, "04_shapes")
+
+            step("menu: 塗りの濃さ なし -> the interior no longer selects it (outline does); 不透明度; 矢印 on the polyline")
+            pa.mouse.click(285, 480)
+            rclick(pa, 285, 480)
+            check(menu_has(pa, "shape-fill") and menu_has(pa, "shape-opacity") and menu_has(pa, "shape-open"), "polygon items in the menu")
+            choose(pa, "shape-fill", "fillop-none")
+            check(nodes_of(pa)[pid] is not None and pa.evaluate("id => VT.app.model.doc.nodes[id].fillop", pid) == 0, "fillop = 0")
+            pa.mouse.click(900, 700)
+            pa.mouse.click(285, 480)
+            check(selected(pa) == [], "an unfilled polygon is not hit inside")
+            pa.mouse.click(300, 400 + 3)  # on the outline between vertices 0 and 1 (the vertex moved; use the stroke near v0)
+            check(selected(pa) == [] or selected(pa) == [pid], "(outline hit is checked on the line below)")
+            pa.mouse.click(900, 700)
+            sx, sy = nodes_of(pa)[pid]["world"][0]
+            ex, ey = nodes_of(pa)[pid]["world"][-1]
+            pa.mouse.click((sx + ex) / 2, (sy + ey) / 2)
+            check(selected(pa) == [pid], "the outline still selects it")
+            rclick(pa, (sx + ex) / 2, (sy + ey) / 2)
+            choose(pa, "shape-opacity", "opacity-40")
+            check(abs(pa.evaluate("id => VT.app.model.doc.nodes[id].opacity", pid) - 0.4) < 1e-9, "opacity 0.4")
+            check(pa.evaluate("id => document.querySelector(`.node[data-node-id='${id}']`).style.opacity", pid) == "0.4", "drawn with that opacity")
+            pa.mouse.click(900, 700)
+            a0 = nodes_of(pa)[pl]["world"][0]
+            pa.mouse.click(a0[0] + 12, a0[1] + 20)  # on the first segment of the polyline (700,520)-(760,600)
+            check(selected(pa) == [pl], "a click on the polyline's segment selects it")
+            rclick(pa, a0[0] + 12, a0[1] + 20)
+            check(menu_has(pa, "shape-arrow") and menu_has(pa, "shape-open"), "polyline items: 矢印 / 閉じた多角形にする")
+            choose(pa, "shape-arrow", "arrow-end")
+            check(pa.evaluate("id => VT.app.model.doc.nodes[id].arrow", pl) == "end", "arrow = end")
+            check(pa.evaluate("id => document.querySelectorAll(`.node[data-node-id='${id}'] .shape-arrow`).length", pl) == 1, "an arrowhead is drawn")
+            shot(pa, "05_menus")
+            rclick(pa, a0[0] + 12, a0[1] + 20)
+            choose(pa, "shape-open")
+            check(not nodes_of(pa)[pl]["open"], "the polyline is closed to a polygon by the menu")
+
             check(not errors, f"no page errors: {errors[:3]}")
-            print("S7 SHAPES (line part): OK", flush=True)
+            print("S7 SHAPES (line + polygon): OK", flush=True)
         finally:
             if browser:
                 browser.close()

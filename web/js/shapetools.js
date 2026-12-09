@@ -254,6 +254,7 @@ var VT = window.VT || (window.VT = {});
     isDrawing: function () { return !!tool; }
   };
   svg.addEventListener('dblclick', function (e) {
+    if (tool || performance.now() < quietUntil) return; // the double-click that ends a shape lands on the new shape's last vertex handle: it must not delete it
     var t = document.elementFromPoint(e.clientX, e.clientY), h = t && t.closest && t.closest('.shape-pt');
     if (!h) return;
     e.preventDefault(); e.stopPropagation();
