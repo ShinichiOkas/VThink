@@ -62,7 +62,8 @@ var VT = window.VT || (window.VT = {});
     for (var i = 0; i < els.length; i++) {
       var g = els[i].closest && els[i].closest('.node, .group, .imgg-img');
       if (!g) continue;
-      return g.classList.contains('node') && g.getAttribute('data-kind') === 'image' ? g.getAttribute('data-node-id') : null;
+      if (g.classList.contains('node') && g.getAttribute('data-kind') === 'image') return g.getAttribute('data-node-id');
+      if (g.classList.contains('group') || g.classList.contains('imgg-img')) return null; // a group (or an image group) is in front: its own children rule
     }
     return null;
   }

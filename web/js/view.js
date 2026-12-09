@@ -44,6 +44,7 @@ VT.View.prototype.render = function (app) {
   this.renderTables(model, ui, cam); // stage 5: tableview.js
   this.renderEdges(model, ui);
   this.renderNodes(model, ui, cam);
+  if (VT.ImageGroup) VT.ImageGroup.render(this, model, ui, cam); // the pictures of image groups (below the groups); after the nodes: it also keeps their pictures at the back
   this.renderEdgeEnds(model, ui, cam);
   this.renderEdgeSegs(model, ui, cam);
   if (VT.Shapes) VT.Shapes.renderHandles(this, model, ui, cam); // vertex handles of a selected line / polygon (shapes.js)
@@ -246,6 +247,7 @@ VT.View.prototype.renderGroups = function (model, ui, cam) {
     if (ui.dropGroupId === gid) cls += ' drop-target';
     if (ui.dropTargetId === gid) cls += ' link-target';
     if (n.layoutRole) cls += ' layout-center'; // a line is being dropped on this group
+    if (n.imgg) cls += ' imggroup'; // a picture that is also a group (imagegroup.js): no title strip, the picture is its face
     g.setAttribute('class', cls);
     var tip = lk ? lk.name + ' さんが' + (lk.kind === 'edit' ? '編集中' : '移動中') + '（操作できません）' : '';
     if (g.childNodes[4].textContent !== tip) g.childNodes[4].textContent = tip;

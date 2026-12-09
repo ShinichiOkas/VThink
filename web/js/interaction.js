@@ -261,6 +261,7 @@ VT.Interaction.prototype.startResize = function (e, h, wp) {
   var autoFix = isFrame && !n.fixed;
   var sdelta = autoFix ? { x: 0, y: 0 } : { x: n.sx == null ? 0 : n.x - n.sx, y: n.sy == null ? 0 : n.y - n.sy };
   this.drag = { nodeId: h.nodeId, corner: h.corner, start: { x: n.x, y: n.y, w: n.w, h: n.h }, sdelta: sdelta, autoFix: autoFix, off: { x: cx - wp.x, y: cy - wp.y }, startScreen: this.screenPt(e), moved: false };
+  if (n.imgg && !n.nofollow && VT.ImageGroup) this.drag.kids = VT.ImageGroup.snapshot(app, n); // an image group: the marks on it follow the resize (imagegroup.js)
   app.sel.only('node', h.nodeId);
   app.requestRender();
 };
@@ -309,13 +310,14 @@ VT.Interaction.prototype.onMove = function (e) {
     if (!rn) { this.cancel(); return; }
     if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
     d.moved = true;
-    var rk = VT.Kinds.get(rn), keep = !!rk.keepAspect && !shiftOf(e);
+    var rk = VT.Kinds.get(rn), keeps = VT.Resize.keeps(rn, rk), keep = keeps && !shiftOf(e);
     var r = VT.Resize.rect(d.start, d.corner, { x: wp.x + d.off.x, y: wp.y + d.off.y }, VT.Resize.limits(rn, app.model.doc.contents[rn.contentId]), keep);
     var rpatch = { x: r.x - d.sdelta.x, y: r.y - d.sdelta.y, w: r.w, h: r.h };
     if (d.autoFix) rpatch.fixed = true; // an auto-size frame becomes a manual-size one at the first move
-    app.model.apply({ type: 'updateNode', id: d.nodeId, patch: rpatch });
+    var rop = { type: 'updateNode', id: d.nodeId, patch: rpatch }, fops = d.kids ? VT.ImageGroup.followOps(app, d, r) : null; // the marks of an image group, in the same transaction
+    app.model.apply(fops && fops.length ? { type: 'batch', ops: [rop].concat(fops) } : rop);
     var tx = d.corner.charAt(1) === 'e' ? r.x + r.w : r.x, ty = d.corner.charAt(0) === 's' ? r.y + r.h : r.y;
-    app.ui.resizeTip = { x: tx, y: ty, text: r.w + ' × ' + r.h + (rk.keepAspect ? (shiftOf(e) ? '  縦横比: 自由' : '  縦横比を保つ（Shift で自由）') : '') };
+    app.ui.resizeTip = { x: tx, y: ty, text: r.w + ' × ' + r.h + (keeps ? (shiftOf(e) ? '  縦横比: 自由' : '  縦横比を保つ（Shift で自由）') : '') };
     app.requestRender();
   } else if (this.mode === 'bend') {
     var be = app.model.edge(d.edgeId);
@@ -533,7 +535,8 @@ VT.Interaction.prototype.cancel = function () {
     if (d.moved && this.app.model.node(d.nodeId)) {
       var back = { x: d.start.x - d.sdelta.x, y: d.start.y - d.sdelta.y, w: d.start.w, h: d.start.h };
       if (d.autoFix) back.fixed = null; // an auto-size frame goes back to auto-size
-      this.app.model.apply({ type: 'updateNode', id: d.nodeId, patch: back });
+      var backOps = [{ type: 'updateNode', id: d.nodeId, patch: back }].concat(d.kids ? VT.ImageGroup.restoreOps(this.app, d) : []); // the marks of an image group too
+      this.app.model.apply(backOps.length > 1 ? { type: 'batch', ops: backOps } : backOps[0]);
     }
   }
   this.app.requestRender();

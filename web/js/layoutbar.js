@@ -15,9 +15,9 @@ VT.installLayouts = function (app) {
   function context() {
     var N = nodes(), ids = app.selectedNodeIds().sort();
     if (!ids.length) return null;
-    if (ids.length === 1 && N[ids[0]].type === 'group') return { gid: ids[0], kids: [] };
+    if (ids.length === 1 && N[ids[0]].type === 'group') return N[ids[0]].imgg ? null : { gid: ids[0], kids: [] }; // an image group has no layout (imagegroup.js)
     var par = N[ids[0]].parent;
-    if (!par || par === 'root') return null;
+    if (!par || par === 'root' || (N[par] && N[par].imgg)) return null;
     for (var i = 1; i < ids.length; i++) if (N[ids[i]].parent !== par) return null;
     return { gid: par, kids: ids };
   }
