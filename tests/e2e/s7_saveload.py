@@ -328,6 +328,7 @@ def run():
             for fname, (body, needle) in bad.items():
                 p = work / fname
                 p.write_text(body, encoding="utf-8")
+                pa.evaluate("() => { document.getElementById('toast').textContent = ''; }")  # the previous file's toast must not satisfy the wait
                 pick(pa, "file-import", p)
                 msg = wait_toast(pa, "読み込めませんでした")
                 check(needle in msg, f"{fname}: {msg}")

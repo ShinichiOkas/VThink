@@ -241,12 +241,15 @@ function whoOf(sheetName, wsSet) {
 }
 const share = require('./share').create({ opts, SHEET_RE, WEB, TYPES, VENDOR_JS, handleBlob, handleThumb, sendFile, pingBody, whoOf, onConnection });
 
+const sheetsApi = require('./sheets').create({ SHEETS_DIR, SHEET_RE, sheets, controlToken: () => share.controlToken }); // host page only: list / create sheets
+
 const server = http.createServer((req, res) => {
   let url;
   try { url = new URL(req.url, 'http://localhost'); } catch (e) { res.writeHead(400); res.end(); return; }
   if (!share.loopbackHostOk(req)) { res.writeHead(403, { 'Content-Type': 'text/plain' }); res.end('forbidden host'); return; } // DNS rebinding / cross-site
   const p = decodeURIComponent(url.pathname);
   if (share.handleControl(req, res, p)) return;
+  if (sheetsApi.handle(req, res, p)) return;
   if (handleBlob(req, res, p, url)) return;
   if (thumbs.handle(req, res, p, url, true)) return;
   if (p === '/') { res.writeHead(302, { Location: '/s/' + opts.sheet }); res.end(); return; }
