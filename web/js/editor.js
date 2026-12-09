@@ -40,8 +40,8 @@ VT.Editor.prototype.begin = function (nodeId, isNew) {
   setTimeout(function () {
     if (self.nodeId !== nodeId) return; // already committed (a quick next click)
     ta.focus();
-    // a new box: the whole default text is selected, so typing replaces it
-    if (isNew) ta.setSelectionRange(0, ta.value.length);
+    // a new box (or one still called "no name"): the whole text is selected, so typing replaces it
+    if (isNew || ta.value === VT.DEFAULT_TEXT) ta.setSelectionRange(0, ta.value.length);
     else ta.setSelectionRange(ta.value.length, ta.value.length);
   }, 0);
 };
