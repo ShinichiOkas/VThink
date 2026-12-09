@@ -101,6 +101,60 @@ VT.SaveLoad = (function () {
     return file;
   }
 
+  // The SELECTED PART of the sheet as a file object (same format; "partial" marks it as a part). Null when no box is selected.
+  //   boxes   the selected boxes + everything inside a selected group / frame (a table is one box, all its cells come with it)
+  //   lines   only those whose both ends (a table part "<table>#..." counts as its table) are among the boxes
+  //   contents every content a kept box refers to (also a table's cell contents); inner nodes (anchors) live in those texts and in the lines' ends
+  //   styles  none: a named style is copied into the boxes when applied, no box refers to it afterwards
+  //   x / y   moved so the part's top-left corner is at (80, 80) (the loader places it like any import: new sheet as saved, "取り込む" at the view centre)
+  // A box whose group is not selected becomes a top level box; it keeps the place it is drawn at (a group with an automatic layout derives its children's places).
+  function snapshotPart(app) {
+    var full = snapshot(app), byId = {}, keep = {}, i;
+    full.nodes.forEach(function (n) { byId[n.id] = n; });
+    app.sel.nodeIds().forEach(function (id) { id = String(id).split('#')[0]; if (byId[id]) keep[id] = true; });
+    if (!Object.keys(keep).length) return null;
+    for (var grew = true; grew;) {
+      grew = false;
+      full.nodes.forEach(function (n) { if (!keep[n.id] && typeof n.parentId === 'string' && keep[n.parentId]) { keep[n.id] = true; grew = true; } });
+    }
+    var shown = app.model.doc.nodes;
+    var nodes = full.nodes.filter(function (n) { return keep[n.id]; }).map(function (n) {
+      var o = plain(n);
+      if (typeof o.parentId !== 'string' || !o.parentId || !keep[o.parentId]) {
+        if (o.parentId && o.parentId !== 'root' && shown[o.id] && typeof shown[o.id].x === 'number' && typeof shown[o.id].y === 'number') { o.x = shown[o.id].x; o.y = shown[o.id].y; }
+        o.parentId = 'root';
+      }
+      return o;
+    });
+    function base(end) { return end && typeof end.nodeId === 'string' ? end.nodeId.split('#')[0] : ''; }
+    var edges = full.edges.filter(function (e) { return keep[base(e.from)] && keep[base(e.to)]; }).map(plain);
+    var cmap = {}, need = {};
+    full.contents.forEach(function (c) { cmap[c.id] = c; });
+    (function scan(v, key) {
+      if (typeof v === 'string') { if (!TEXT_KEYS[key] && cmap[v]) need[v] = true; }
+      else if (Array.isArray(v)) v.forEach(function (x) { scan(x, key); });
+      else if (v && typeof v === 'object') Object.keys(v).forEach(function (k) { scan(v[k], k); });
+    })(nodes, '');
+    var contents = full.contents.filter(function (c) { return need[c.id]; }).map(plain);
+    var file = {
+      format: FORMAT, version: VERSION, savedAt: full.savedAt, generator: 'VThink',
+      sheet: { name: app.sheet },
+      partial: { of: app.sheet, nodes: nodes.length, edges: edges.length },
+      settings: {}, styles: {},
+      nodes: nodes, contents: contents, edges: edges
+    };
+    var bb = bbox(sizedNodes(file));
+    if (bb) {
+      var dx = Math.round(80 - bb.x0), dy = Math.round(80 - bb.y0);
+      nodes.forEach(function (n) { n.x += dx; n.y += dy; });
+      edges.forEach(function (e) {
+        if (Array.isArray(e.waypoints)) e.waypoints = e.waypoints.map(function (p) { return p && typeof p.x === 'number' ? Object.assign({}, p, { x: p.x + dx, y: p.y + dy }) : p; });
+      });
+    }
+    file._hashes = blobHashes(nodes, contents); // internal, removed by embed()
+    return file;
+  }
+
   function b64(buf) {
     var bytes = new Uint8Array(buf), s = '', i, CH = 0x8000;
     for (i = 0; i < bytes.length; i += CH) s += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
@@ -346,28 +400,42 @@ VT.SaveLoad = (function () {
     return p.then(function () { return fail; });
   }
 
+  // write the file's whole drawing into `ydoc` (replacing nodes / contents / edges; settings / styles / maps are merged in). Call inside a transaction.
+  function writeAll(ydoc, f) {
+    var N = ydoc.getMap('nodes'), C = ydoc.getMap('contents'), E = ydoc.getMap('edges');
+    var ysettings = ydoc.getMap('settings'), ystyles = ydoc.getMap('styles');
+    N.forEach(function (_, k) { N.delete(k); });
+    C.forEach(function (_, k) { C.delete(k); });
+    E.forEach(function (_, k) { E.delete(k); });
+    f.contents.forEach(function (c) { C.set(c.id, toYEntity(c)); });
+    f.nodes.forEach(function (n) { N.set(n.id, toYEntity(n)); });
+    f.edges.forEach(function (e) { E.set(e.id, toYEntity(e)); });
+    Object.keys(f.settings).forEach(function (k) { ysettings.set(k, f.settings[k]); });
+    Object.keys(f.styles).forEach(function (k) { ystyles.set(k, f.styles[k]); });
+    Object.keys(f.maps).forEach(function (name) {
+      var m; try { m = ydoc.getMap(name); } catch (e) { return; }
+      Object.keys(f.maps[name]).forEach(function (k) { m.set(k, f.maps[name][k]); });
+    });
+  }
+
   // replace the whole drawing with the file's (one undo step)
   function applyReplace(app, parsed) {
-    var f = parsed.file, ydoc = app.ydoc, N = ydoc.getMap('nodes'), C = ydoc.getMap('contents'), E = ydoc.getMap('edges');
-    var ysettings = ydoc.getMap('settings'), ystyles = ydoc.getMap('styles');
+    var f = parsed.file, ydoc = app.ydoc;
     app.editor.commit();
     app.sel.clear();
     app.history.mark();
-    ydoc.transact(function () {
-      N.forEach(function (_, k) { N.delete(k); });
-      C.forEach(function (_, k) { C.delete(k); });
-      E.forEach(function (_, k) { E.delete(k); });
-      f.contents.forEach(function (c) { C.set(c.id, toYEntity(c)); });
-      f.nodes.forEach(function (n) { N.set(n.id, toYEntity(n)); });
-      f.edges.forEach(function (e) { E.set(e.id, toYEntity(e)); });
-      Object.keys(f.settings).forEach(function (k) { ysettings.set(k, f.settings[k]); });
-      Object.keys(f.styles).forEach(function (k) { ystyles.set(k, f.styles[k]); });
-      Object.keys(f.maps).forEach(function (name) {
-        var m; try { m = ydoc.getMap(name); } catch (e) { return; }
-        Object.keys(f.maps[name]).forEach(function (k) { m.set(k, f.maps[name][k]); });
-      });
-    }, VT.LOCAL);
+    ydoc.transact(function () { writeAll(ydoc, f); }, VT.LOCAL);
     app.history.mark();
+  }
+
+  // The complete Yjs state of a NEW sheet holding the parsed file (built in a scratch document; nothing of this page's sheet is touched).
+  // The host stores it as the new sheet (server/sheets.js POST /api/sheets/create).
+  function buildState(parsed) {
+    var d = new Y.Doc();
+    d.transact(function () { writeAll(d, parsed.file); });
+    var u = Y.encodeStateAsUpdate(d);
+    d.destroy();
+    return u;
   }
 
   // add the file's drawing to the sheet with new ids, centred on world point `at` (one undo step). Returns the new node ids.
@@ -446,6 +514,74 @@ VT.SaveLoad = (function () {
       }).then(function (ok) { busy = false; return ok; });
     };
 
+    // ----- save as (名前を付けて保存): the whole sheet or the selected part, to a file of the user's choosing -----
+    function fileNameFor(name) {
+      var n = String(name || '').replace(/[\\\/:*?"<>|\u0000-\u001f]/g, '_').trim().replace(/\.vthink\.json$/i, '').replace(/\.json$/i, '').replace(/[. ]+$/, '');
+      return (n || app.sheet) + '.vthink.json';
+    }
+    // Where to write: the browser's real save dialog (File System Access API: a secure page only, i.e. the host's http://localhost)
+    // when there is one, else a plain download with the name typed in our own dialog. Must be called straight from the click (user activation).
+    function pickTarget(fileName) {
+      if (typeof window.showSaveFilePicker !== 'function') return Promise.resolve({ handle: null });
+      try {
+        return window.showSaveFilePicker({ suggestedName: fileName, types: [{ description: 'VThink のシート (.vthink.json)', accept: { 'application/json': ['.json'] } }] })
+          .then(function (h) { return { handle: h }; }, function (e) { return e && e.name === 'AbortError' ? { cancelled: true } : { handle: null }; });
+      } catch (e) { return Promise.resolve({ handle: null }); }
+    }
+    function writeTarget(target, fileName, text) {
+      if (!target.handle) { download(fileName, text); return Promise.resolve({ name: fileName, picker: false }); }
+      return target.handle.createWritable().then(function (w) {
+        return w.write(text).then(function () { return w.close(); });
+      }).then(function () { return { name: target.handle.name || fileName, picker: true }; }, function () {
+        download(fileName, text); // the chosen place could not be written: fall back to a download
+        return { name: fileName, picker: false };
+      });
+    }
+    // o = {part: true|false, name: <file name typed by the user>}. Resolves true when a file was written.
+    S.exportJson = function (o) {
+      o = o || {};
+      var part = !!o.part, fileName = fileNameFor(o.name);
+      if (busy) return Promise.resolve(false);
+      if (part && !app.sel.nodeIds().length) { app.toast('保存する箱を選んでから使ってください'); return Promise.resolve(false); }
+      busy = true;
+      return pickTarget(fileName).then(function (target) {
+        if (target.cancelled) return false;
+        app.editor.commit();
+        var file = part ? snapshotPart(app) : snapshot(app);
+        if (!file) { app.toast('保存する箱を選んでから使ってください'); return false; }
+        var nHint = Object.keys(file._hashes).length;
+        if (nHint) app.toast('保存しています…（添付 ' + nHint + ' 件を読み込み中）');
+        return embed(app, file).then(function (f) {
+          return writeTarget(target, fileName, toText(f)).then(function (w) {
+            var st = f._stats, note = '';
+            if (st.refs || st.missing) note = '（添付 ' + (st.refs + st.missing) + ' 件は参照のみ）';
+            app.toast('保存しました: ' + w.name + '（' + (part ? '選択部分 ' : '') + '箱 ' + f.nodes.length + '・線 ' + f.edges.length + '）' + note);
+            S.last = { name: w.name, picker: w.picker, part: part, nodes: f.nodes.length, edges: f.edges.length, stats: st };
+            return true;
+          });
+        });
+      }).catch(function (e) {
+        app.toast('保存できませんでした（' + (e && e.message || e) + '）');
+        return false;
+      }).then(function (ok) { busy = false; return ok; });
+    };
+
+    // The state for a new sheet made from this one ("複製") or from the selected part: {state: Yjs update, hashes: [attachments it uses], nodes, edges}
+    S.wholeAsState = function () {
+      app.editor.commit();
+      var file = snapshot(app);
+      return { state: Y.encodeStateAsUpdate(app.ydoc), hashes: Object.keys(file._hashes), nodes: file.nodes.length, edges: file.edges.length };
+    };
+    S.partAsState = function () {
+      app.editor.commit();
+      var file = snapshotPart(app);
+      if (!file) return null;
+      var hashes = Object.keys(file._hashes); delete file._hashes;
+      var parsed = parse(JSON.stringify(file));
+      return { state: buildState(parsed), hashes: hashes, nodes: file.nodes.length, edges: file.edges.length };
+    };
+    S.hasSelection = function () { return app.sel.nodeIds().length > 0; };
+
     // ----- read a File object -----
     function readFile(file) {
       if (file.size > MAX_FILE_BYTES) return Promise.reject(ja('ファイルが大きすぎます（' + Math.round(file.size / 1048576) + ' MB。上限 ' + Math.round(MAX_FILE_BYTES / 1048576) + ' MB）。'));
@@ -518,33 +654,40 @@ VT.SaveLoad = (function () {
     // ----- the toolbar button + menu -----
     var btn = document.createElement('button');
     btn.id = 'btn-file'; btn.type = 'button'; btn.textContent = 'ファイル ▾';
-    btn.title = 'シートを JSON ファイルとして保存（Ctrl+S）・開く・取り込む';
+    btn.title = '新規シート・シートを開く・名前を付けて保存（Ctrl+Shift+S）・JSON 保存（Ctrl+S）・開く・取り込む';
     var sheetSpan = toolbar.querySelector('.sheet');
     if (sheetSpan && sheetSpan.nextSibling) toolbar.insertBefore(btn, sheetSpan.nextSibling); else toolbar.appendChild(btn);
 
-    function menuItems(guest) {
-      return [
+    // sheets = the host's sheet list (server/sheets.js) or null (guest / not available); the sheet items live in web/js/sheets.js
+    function menuItems(guest, sheets) {
+      var sh = VT.sheets, top = sh ? sh.menuTop(guest, sheets) : [], hasSel = S.hasSelection();
+      return top.concat([
         { key: 'file-save', label: '保存（JSON）', shortcut: 'Ctrl+S', action: function () { S.save(); } },
+        { key: 'file-saveas', label: '名前を付けて保存…', shortcut: 'Ctrl+Shift+S', disabled: !sh, reason: '準備中です', action: function () { sh.saveAsDialog(false, guest); } },
+        { key: 'file-savepart', label: '選択部分を名前を付けて保存…', disabled: !sh || !hasSel, reason: !sh ? '準備中です' : '先に保存したい箱（や線）を選んでください', action: function () { sh.saveAsDialog(true, guest); } },
         { separator: true },
         { key: 'file-open', label: 'ファイルから開く…（現在のシートを置き換え）', disabled: guest, reason: 'ゲストは置き換えできません（ホストのみ）', action: function () { openInput.click(); } },
         { key: 'file-import', label: 'ファイルを取り込む…（現在のシートに追加）', action: function () { importInput.click(); } },
         { header: '.vthink.json をキャンバスにドロップしても取り込めます' }
-      ];
+      ]);
     }
     btn.addEventListener('click', function (e) {
       e.stopPropagation();
       var menu = app.menus.menu;
       if (menu.isOpen()) { menu.close(); return; }
       var r = btn.getBoundingClientRect();
-      roleIsGuest().then(function (guest) { menu.show(r.left, r.bottom + 2, menuItems(guest)); });
+      roleIsGuest().then(function (guest) {
+        return (VT.sheets && !guest ? VT.sheets.list() : Promise.resolve(null)).then(function (sheets) { menu.show(r.left, r.bottom + 2, menuItems(guest, sheets)); });
+      });
     });
 
-    // ----- Ctrl+S -----
+    // ----- Ctrl+S (JSON download) / Ctrl+Shift+S (名前を付けて保存) -----
     window.addEventListener('keydown', function (e) {
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.code === 'KeyS' || e.key === 's' || e.key === 'S')) {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'KeyS' || e.key === 's' || e.key === 'S')) {
         e.preventDefault();
         e.stopPropagation();
-        S.save();
+        if (!e.shiftKey) S.save();
+        else if (VT.sheets) roleIsGuest().then(function (guest) { VT.sheets.saveAsDialog(false, guest); });
       }
     }, true);
 
@@ -564,7 +707,7 @@ VT.SaveLoad = (function () {
     return S;
   }
 
-  var api = { FORMAT: FORMAT, VERSION: VERSION, snapshot: snapshot, embed: embed, toText: toText, parse: parse, install: install, applyReplace: applyReplace, applyImport: applyImport };
+  var api = { FORMAT: FORMAT, VERSION: VERSION, snapshot: snapshot, snapshotPart: snapshotPart, buildState: buildState, embed: embed, toText: toText, parse: parse, install: install, applyReplace: applyReplace, applyImport: applyImport };
   return api;
 })();
 

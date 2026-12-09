@@ -264,7 +264,7 @@ var VT = window.VT || (window.VT = {});
     ui.off.style.display = open ? 'none' : '';
     ui.on.style.display = open ? '' : 'none';
     ui.badge.style.display = open ? '' : 'none';
-    document.getElementById('share-sheet').textContent = app.sheet;
+    document.getElementById('share-sheet').textContent = open && st.sheet ? st.sheet : app.sheet; // the shared sheet (the host may have moved on to another one)
     if (!open) { ui.det.dataset.autoopened = ''; return; }
     if (ui.inUrl.value !== st.urls.primary) {
       ui.inUrl.value = st.urls.primary;
@@ -284,7 +284,7 @@ var VT = window.VT || (window.VT = {});
     var st = S.state;
     if (!ui || !st || !st.open) return;
     var left = st.expiresAt ? fmtLeft(st.expiresAt - (Date.now() + S.skew)) : '手動';
-    var text = st.ipChange ? '接続先が変わりました' : '共有中 · 残り ' + left + ' · ' + st.count + ' 人';
+    var text = st.ipChange ? '接続先が変わりました' : '共有中' + (st.sheet && st.sheet !== app.sheet ? '（別のシート「' + st.sheet + '」）' : '') + ' · 残り ' + left + ' · ' + st.count + ' 人';
     ui.badgeText.textContent = text;
     ui.badge.className = 'share-badge' + (st.ipChange || S.ipNotice ? ' warn' : '');
   }
