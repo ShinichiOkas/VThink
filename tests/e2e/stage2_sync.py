@@ -214,6 +214,50 @@ def run():
             wait_world_pos(pa, "shared idea", moved["x"], moved["y"])
             check(True, "Bob's Ctrl+Y x3 brings his box, line and move back for everyone")
 
+            step("Alice selects both boxes with a left-drag rectangle and drags them -> Bob sees both locked by Alice")
+            s_box, b_box = node_by_text(pa, "shared idea"), node_by_text(pa, "bob idea")
+            x0 = min(s_box["x"], b_box["x"]) - 30
+            y0 = min(s_box["y"], b_box["y"]) - 30
+            x1 = max(s_box["x"] + s_box["w"], b_box["x"] + b_box["w"]) + 30
+            y1 = max(s_box["y"] + s_box["h"], b_box["y"] + b_box["h"]) + 30
+            pa.mouse.move(x0, y0, steps=3)
+            pa.mouse.down()
+            pa.mouse.move(x1, y1, steps=12)
+            pa.mouse.up()
+            sel_n = pa.evaluate("VT.app.sel.nodeIds().length")
+            check(sel_n == 2, f"Alice has 2 boxes selected ({sel_n})")
+            ws0, wb0 = world_pos(pa, "shared idea"), world_pos(pa, "bob idea")
+            pa.mouse.move(s_box["cx"], s_box["cy"], steps=3)
+            pa.mouse.down()
+            pa.mouse.move(s_box["cx"] - 80, s_box["cy"] + 60, steps=12)
+            pb.wait_for_function("document.querySelectorAll('#layer-locks .lock-outline').length === 2")
+            labels = lock_labels(pb)
+            check(len(labels) == 2 and all(l.startswith("Alice") for l in labels), f"Bob sees two lock tags by Alice {labels}")
+            locked = sorted(pb.evaluate("Array.from(document.querySelectorAll('#layer-locks .lock-outline')).map(r => r.dataset.nodeId)"))
+            check(locked == sorted([s_box["id"], b_box["id"]]), "the locks are on both moving boxes")
+            shot(pb, "05b_bob_sees_alice_group_lock")
+            mid_b = world_pos(pa, "bob idea")
+            wait_world_pos(pb, "bob idea", mid_b["x"], mid_b["y"])  # Bob has caught up with Alice's drag
+            bb = node_by_text(pb, "bob idea")
+            before_bob = world_pos(pb, "bob idea")
+            pb.mouse.move(bb["cx"], bb["cy"], steps=3)
+            pb.mouse.down()
+            pb.mouse.move(bb["cx"] + 120, bb["cy"] + 80, steps=8)
+            pb.mouse.up()
+            check(world_pos(pb, "bob idea") == before_bob, "Bob's drag did not move the box Alice is moving")
+            check(not pb.evaluate("VT.app.presence.myLock"), "Bob could not grab it (no lock taken)")
+            pa.mouse.up()
+            pb.wait_for_function("document.querySelectorAll('#layer-locks .lock-outline').length === 0")
+            ws1, wb1 = world_pos(pa, "shared idea"), world_pos(pa, "bob idea")
+            dx, dy = ws1["x"] - ws0["x"], ws1["y"] - ws0["y"]
+            check(abs(dx + 80) < 8 and abs(dy - 60) < 8, f"group moved with Alice's mouse ({dx:.1f},{dy:.1f})")
+            check(abs(wb1["x"] - wb0["x"] - dx) < 0.5 and abs(wb1["y"] - wb0["y"] - dy) < 0.5, "both boxes moved by the same amount")
+            wait_world_pos(pb, "shared idea", ws1["x"], ws1["y"])
+            wait_world_pos(pb, "bob idea", wb1["x"], wb1["y"])
+            check(True, "Bob sees both boxes at their new place and the locks gone")
+            shot(pb, "05c_bob_after_alice_group_move")
+            pa.mouse.click(1200, 760)  # Alice clears her selection
+
             step("Alice starts editing a box, then closes her window -> Bob sees the lock, then it vanishes")
             pb.wait_for_selector("#toast", state="hidden")  # earlier toasts on Bob's side have faded
             a = node_by_text(pa, "shared idea")
