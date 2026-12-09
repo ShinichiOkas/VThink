@@ -20,7 +20,12 @@ VT.Interaction = function (app) {
   svg.addEventListener('dblclick', function (e) { self.onDblClick(e); });
   svg.addEventListener('wheel', function (e) { self.onWheel(e); }, { passive: false });
   // right button = pan the view; never open the browser's context menu on the canvas
+  // (also when a right-drag that started on the canvas is released over the toolbar/help)
+  this.rightFromCanvas = false;
   svg.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  window.addEventListener('contextmenu', function (e) {
+    if (self.rightFromCanvas) { e.preventDefault(); self.rightFromCanvas = false; }
+  }, true);
   window.addEventListener('keydown', function (e) { self.onKeyDown(e); });
   window.addEventListener('keyup', function (e) { self.onKeyUp(e); });
 };
@@ -72,6 +77,7 @@ VT.Interaction.prototype.onDown = function (e) {
   this.svg.setPointerCapture(e.pointerId);
 
   // right / middle button, or Space + left: pan anywhere (also over boxes, even locked ones)
+  this.rightFromCanvas = e.button === 2;
   if (this.spaceDown || e.button === 1 || e.button === 2) {
     this.startPan(sp);
     return;

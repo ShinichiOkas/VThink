@@ -99,6 +99,9 @@ def run():
             before = camera(page)
             page.mouse.click(1000, 700, button="right")
             check(camera(page) == before and selected(page) == {"nodes": [], "edges": 0}, "right click: no pan, no selection")
+            step("right-drag from the canvas released over the toolbar: still no context menu")
+            drag(page, 600, 200, 100, 25, button="right")
+            drag(page, 300, 500, 800, 675, button="right")  # pan back
             cm = page.evaluate("window.__cm")
             check(len(cm) >= 1 and all(cm), f"browser context menu suppressed on every right button release ({len(cm)} events, all prevented)")
             shot(page, "01_after_right_drag")
