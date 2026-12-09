@@ -256,6 +256,10 @@ function create(env) {
         if (url.searchParams.get('sheet') !== sh.sheet) { res.writeHead(403); res.end(); return; }
         if (env.handleBlob(req, res, p, url)) return;
       }
+      if (p.startsWith('/thumb/')) { // thumbnails of this sheet's attachments (server/thumbs.js: strict hash, its own sheet only)
+        if (url.searchParams.get('sheet') !== sh.sheet) { res.writeHead(403); res.end(); return; }
+        if (env.handleThumb(req, res, p, url)) return;
+      }
       const ms = /^\/s\/([^/]+)\/?$/.exec(p);
       if (ms) {
         if (ms[1] !== sh.sheet) { infoPage(res, 403, 'この招待では開けないシートです。'); return; }

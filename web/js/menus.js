@@ -382,7 +382,7 @@ VT.installMenus = function (app) {
         { key: 'fit', label: '全体を表示', action: function () { app.fitAll(); } },
         { separator: true },
         { key: 'neworth', label: '新しい線は最初から直交にする', checked: app.newEdgeRoute() === 'ortho', action: function () { app.setNewEdgeRoute(app.newEdgeRoute() === 'ortho' ? 'straight' : 'ortho'); } }
-      ] }
+      ].concat(VT.Thumbs ? VT.Thumbs.menuItems() : []) } // ホストだけ: Office でのサムネイル作成の ON/OFF (Office があるときだけ出る)
     ]);
   }
 

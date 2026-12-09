@@ -1,0 +1,218 @@
+// Thumbnails of attachments made on the host PC with the Microsoft Office installed there (PowerPoint / Word / Excel).
+//
+//   GET  /thumb/<sha256>?sheet=<name>&ext=<pptx|docx|xlsx|...>
+//        200 image/png          the thumbnail (cached: <data-dir>/thumbs/<sha256>.png)
+//        202 {state:'pending'}  queued / being made: ask again in a couple of seconds
+//        404 {state:'none'}     no thumbnail will come (no Office, switched off, unsupported, failed)
+//   GET  /api/thumbs            {office:{ppt,word,excel}, enabled}                      (host page only, see main.js)
+//   POST /api/thumbs {enabled}  host setting, header X-VThink: 1 required              (host page only, see main.js)
+//
+// The blob stays where blobs.js keeps it; only its hash + an extension HINT come from the client, the content is checked
+// (zip / OLE / RTF signature) before an Office program ever sees it. The file may come from a guest of an invitation, so:
+// the host can switch the whole thing off (default on), Office opens it read-only / no macros / no window / no prompts
+// (tools/office-thumb.ps1), one job at a time, a time limit after which the Office program WE started is killed.
+// No Office (or not Windows, or --no-office): everything answers 404 {state:'none'} and the client keeps the file icon.
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFile, spawn } = require('child_process');
+
+const HASH_RE = /^[0-9a-f]{64}$/;
+const KIND_OF_EXT = {
+  pptx: 'ppt', ppt: 'ppt', pptm: 'ppt', ppsx: 'ppt', pps: 'ppt', potx: 'ppt',
+  docx: 'word', doc: 'word', docm: 'word', dotx: 'word', rtf: 'word',
+  xlsx: 'excel', xls: 'excel', xlsm: 'excel', xlsb: 'excel'
+};
+const PROG_ID = { ppt: 'PowerPoint.Application', word: 'Word.Application', excel: 'Excel.Application' };
+const IMAGE_NAME = { ppt: 'POWERPNT.EXE', word: 'WINWORD.EXE', excel: 'EXCEL.EXE' };
+const TIMEOUT_MS = parseInt(process.env.VTHINK_THUMB_TIMEOUT_MS || '', 10) || 60000; // a cold Word takes ~30 s on its own
+
+function json(res, code, obj) {
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(obj));
+}
+
+// the file must look like what its extension says (an Office program is never fed an arbitrary file)
+function looksLike(kind, ext, head) {
+  const zip = head.length >= 4 && head[0] === 0x50 && head[1] === 0x4b;
+  const ole = head.length >= 8 && head[0] === 0xd0 && head[1] === 0xcf && head[2] === 0x11 && head[3] === 0xe0;
+  const rtf = head.toString('latin1', 0, 5) === '{\\rtf';
+  if (ext === 'rtf') return rtf;
+  if (/x$|m$|b$/.test(ext) || ext === 'ppsx' || ext === 'potx' || ext === 'dotx') return zip; // OOXML (and xlsb)
+  return ole; // legacy ppt / doc / xls / pps
+}
+
+function create(opts) {
+  const dataDir = opts.dataDir, sheetsDir = opts.sheetsDir, sheetRe = opts.sheetRe;
+  const thumbDir = path.join(dataDir, 'thumbs');
+  const settingsFile = path.join(dataDir, 'settings.json');
+  const script = path.join(opts.root, 'tools', 'office-thumb.ps1');
+  const noOffice = !!opts.noOffice || process.platform !== 'win32';
+
+  // ---- host setting (default on) ----
+  let settings = { thumbsEnabled: true };
+  try { settings = Object.assign(settings, JSON.parse(fs.readFileSync(settingsFile, 'utf8'))); } catch (e) { /* none yet */ }
+  function saveSettings() {
+    try { fs.mkdirSync(dataDir, { recursive: true }); fs.writeFileSync(settingsFile, JSON.stringify(settings)); } catch (e) { console.error('settings: ' + e.message); }
+  }
+
+  // ---- which Office programs are installed (COM ProgID in the registry), asked once ----
+  const office = { ppt: false, word: false, excel: false };
+  let detected = noOffice;
+  if (!noOffice) {
+    let left = 3;
+    Object.keys(PROG_ID).forEach((k) => {
+      execFile('reg', ['query', 'HKCR\\' + PROG_ID[k] + '\\CLSID'], { windowsHide: true, timeout: 8000 }, (err) => {
+        office[k] = !err;
+        if (--left === 0) { detected = true; console.log('thumbs: Office ' + Object.keys(office).filter((x) => office[x]).join(', ') + (Object.values(office).some(Boolean) ? '' : '(none)')); }
+      });
+    });
+  }
+  function caps() { return { office: Object.assign({}, office), enabled: !!settings.thumbsEnabled, detected }; }
+
+  // ---- the queue: one Office job at a time ----
+  const state = new Map(); // hash -> 'queued' | 'running' | 'failed'
+  const queue = [];
+  let busy = false;
+  const failMarker = (hash) => path.join(thumbDir, hash + '.fail');
+  const thumbFile = (hash) => path.join(thumbDir, hash + '.png');
+
+  function listPids(kind) {
+    return new Promise((ok) => {
+      execFile('tasklist', ['/FI', 'IMAGENAME eq ' + IMAGE_NAME[kind], '/FO', 'CSV', '/NH'], { windowsHide: true, timeout: 8000 }, (err, out) => {
+        const pids = [];
+        String(out || '').split(/\r?\n/).forEach((l) => { const m = /^"[^"]*","(\d+)"/.exec(l); if (m) pids.push(parseInt(m[1], 10)); });
+        ok(pids);
+      });
+    });
+  }
+  function kill(pid) { return new Promise((ok) => execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 8000 }, () => ok())); }
+
+  async function runJob(job) {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vthink-thumb-'));
+    const inFile = path.join(tmp, 'in.' + job.ext), outFile = path.join(tmp, 'out.png');
+    let ok = false;
+    try {
+      fs.copyFileSync(job.src, inFile);
+      const before = await listPids(job.kind);
+      await new Promise((done) => {
+        const ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Kind', job.kind, '-In', inFile, '-Out', outFile],
+          { windowsHide: true, stdio: ['ignore', 'ignore', 'ignore'] });
+        let finished = false;
+        const timer = setTimeout(async () => {
+          if (finished) return;
+          console.error('thumbs: time limit for ' + job.hash.slice(0, 8) + ' (' + job.kind + '): stopping it');
+          // the Office program we started (its pid is in out.png.pid; if not written yet: any new process when none ran before)
+          let pids = [];
+          try { pids.push(parseInt(fs.readFileSync(outFile + '.pid', 'utf8'), 10)); } catch (e) { /* not yet */ }
+          if (!pids.length && before.length === 0) { await new Promise((r) => setTimeout(r, 1500)); pids = await listPids(job.kind); }
+          await kill(ps.pid);
+          for (const p of pids) if (p > 0 && before.indexOf(p) < 0) await kill(p);
+          if (!finished) { finished = true; done(); }
+        }, TIMEOUT_MS);
+        ps.on('exit', (code) => { if (finished) return; finished = true; clearTimeout(timer); ok = code === 0; done(); });
+        ps.on('error', () => { if (finished) return; finished = true; clearTimeout(timer); done(); });
+      });
+      if (ok && fs.existsSync(outFile) && fs.statSync(outFile).size > 0) {
+        fs.mkdirSync(thumbDir, { recursive: true });
+        const tmpPng = thumbFile(job.hash) + '.tmp' + process.pid;
+        fs.copyFileSync(outFile, tmpPng);
+        fs.renameSync(tmpPng, thumbFile(job.hash));
+      } else ok = false;
+    } catch (e) {
+      console.error('thumbs: ' + e.message);
+      ok = false;
+    } finally {
+      for (let i = 0; i < 5; i++) { try { fs.rmSync(tmp, { recursive: true, force: true }); break; } catch (e) { await new Promise((r) => setTimeout(r, 400)); } }
+    }
+    if (!ok) { // do not try this content again (until the marker is removed)
+      try { fs.mkdirSync(thumbDir, { recursive: true }); fs.writeFileSync(failMarker(job.hash), job.kind); } catch (e) { /* ignore */ }
+    }
+    return ok;
+  }
+
+  async function pump() {
+    if (busy) return;
+    busy = true;
+    while (queue.length) {
+      const job = queue.shift();
+      state.set(job.hash, 'running');
+      const ok = await runJob(job);
+      if (ok) state.delete(job.hash); else state.set(job.hash, 'failed');
+    }
+    busy = false;
+  }
+
+  function enqueue(job) {
+    state.set(job.hash, 'queued');
+    queue.push(job);
+    pump();
+  }
+
+  function thumb(req, res, hash, sheet, url) {
+    const none = (why) => json(res, 404, { state: 'none', why });
+    if (req.method !== 'GET') { json(res, 405, { error: 'GET only' }); return; }
+    if (!sheetRe.test(sheet)) { json(res, 400, { error: 'bad sheet' }); return; }
+    const src = path.join(sheetsDir, sheet + '.blobs', hash);
+    if (!fs.existsSync(src)) { none('no such blob'); return; } // a sheet only gets thumbnails of its own attachments
+    const done = thumbFile(hash);
+    if (fs.existsSync(done)) {
+      fs.readFile(done, (err, buf) => {
+        if (err) { none('unreadable'); return; }
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': buf.length, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=31536000, immutable' });
+        res.end(buf);
+      });
+      return;
+    }
+    if (!settings.thumbsEnabled) { none('off'); return; }
+    if (!detected) { json(res, 202, { state: 'pending' }); return; } // still asking the registry
+    const ext = (url.searchParams.get('ext') || '').toLowerCase();
+    const kind = KIND_OF_EXT[ext];
+    if (!kind) { none('unsupported'); return; }
+    if (!office[kind]) { none('no office'); return; }
+    const st = state.get(hash);
+    if (st === 'queued' || st === 'running') { json(res, 202, { state: 'pending' }); return; }
+    if (st === 'failed' || fs.existsSync(failMarker(hash))) { none('failed'); return; }
+    let head = Buffer.alloc(8);
+    try { const fd = fs.openSync(src, 'r'); const n = fs.readSync(fd, head, 0, 8, 0); fs.closeSync(fd); head = head.subarray(0, n); } catch (e) { none('unreadable'); return; }
+    if (!looksLike(kind, ext, head)) { none('not that kind of file'); return; }
+    enqueue({ hash, kind, ext, src });
+    json(res, 202, { state: 'pending' });
+  }
+
+  // returns true when the request was one of ours
+  function handle(req, res, p, url, hostPage) {
+    if (p.startsWith('/thumb/')) {
+      const hash = p.slice('/thumb/'.length);
+      if (!HASH_RE.test(hash)) { json(res, 400, { error: 'bad hash' }); return true; }
+      thumb(req, res, hash, url.searchParams.get('sheet') || '', url);
+      return true;
+    }
+    if (hostPage && p === '/api/thumbs') {
+      if (req.method === 'GET') { json(res, 200, caps()); return true; }
+      if (req.method === 'POST') {
+        if (req.headers['x-vthink'] !== '1') { json(res, 403, { error: 'missing header' }); return true; }
+        let body = '';
+        req.on('data', (c) => { if (body.length < 4096) body += c; });
+        req.on('end', () => {
+          let j = null;
+          try { j = JSON.parse(body); } catch (e) { /* bad */ }
+          if (!j || typeof j.enabled !== 'boolean') { json(res, 400, { error: 'enabled: true|false' }); return; }
+          settings.thumbsEnabled = j.enabled;
+          saveSettings();
+          json(res, 200, caps());
+        });
+        return true;
+      }
+      json(res, 405, { error: 'GET or POST' });
+      return true;
+    }
+    return false;
+  }
+
+  return { handle, caps };
+}
+
+module.exports = { create, KIND_OF_EXT };
