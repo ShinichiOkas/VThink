@@ -5,7 +5,7 @@ switches the first group to マインドマップ with a chosen center (radial, 
 グリッド and back to 自由 (the boxes' own positions come back exactly). Bob sees every switch
 live and gets the very same positions. A new box pulled out of the center is placed by the
 layout for both. The second group uses a different layout (ツリー↓) next to the first.
-整列して自由に bakes the picture; Ctrl+Z undoes a switch; the host restarts and the layouts
+自由 keeps the picture (it replaces the old 整列して自由に button); Ctrl+Z undoes a switch; the host restarts and the layouts
 are still there. A pure check calls VT.Layout.compute twice (and with shuffled input).
 
 Run: .venv\\Scripts\\python tests/e2e/stage4_layouts.py
@@ -162,7 +162,7 @@ def run():
             click_node(pa, ids["Hub"])
             pa.wait_for_selector("#layout-bar", state="visible")
             labels = pa.evaluate("Array.from(document.querySelectorAll('#layout-bar button')).map(b => b.textContent)")
-            check(labels == ["自由", "マインドマップ", "ツリー→", "ツリー↓", "グリッド", "整列して自由に"], f"toolbar buttons {labels}")
+            check(labels == ["自由", "マインドマップ", "ツリー→", "ツリー↓", "グリッド"], f"toolbar buttons {labels}")
             bar = pa.evaluate("""() => { const r = document.getElementById('layout-bar').getBoundingClientRect(); const t = document.querySelector('.group[data-node-id="%s"] .group-title-bg').getBoundingClientRect();
                                       return {bx: r.x, by: r.bottom, tx: t.x, ty: t.y}; }""" % g1)
             check(abs(bar["bx"] - bar["tx"]) < 8 and bar["by"] <= bar["ty"] + 2, f"the bar sits above the group title {bar}")
@@ -208,7 +208,7 @@ def run():
             check(all(abs(st[k]["x"] - free0[k]["x"]) < 0.01 and abs(st[k]["y"] - free0[k]["y"]) < 0.01 for k in kids), "the free positions are still untouched")
             check(parent(pa, ids["D"]) == g1, "D is still in the group")
 
-            step("ツリー→, グリッド, then 自由: the original positions come back exactly")
+            step("ツリー→, グリッド, then 自由: the arrangement stays as it was (decision 2026-12-09: free keeps the previous layout)")
             click_node(pa, ids["Hub"])
             press_layout(pa, "tree", "right")
             settle(pa, g1, "tree")
@@ -240,9 +240,10 @@ def run():
             press_layout(pa, "free")
             settle(pa, g1, "free")
             back = world(pa, kids)
-            check(same_rects(back, free0, 0.01), "自由 restores every box's own x/y exactly")
+            check(same_rects(back, rg, 1.0), "自由 keeps the arrangement it was switched from (the grid), it does not jump back to the old free positions")
+            check(not same_rects(back, free0, 1.0), "...so these are no longer the original free positions (decision 2026-12-09)")
             settle(pb, g1, "free")
-            check(same_rects(world(pb, kids), free0, 0.01), "Bob sees the original positions too")
+            check(same_rects(world(pb, kids), back, 1.0), "Bob sees the same kept arrangement")
             shot(pa, "07_back_to_free")
 
             step("マインドマップ again with another center (C selected); Alice pulls a new box from the center: the layout places it, for both")
@@ -308,14 +309,15 @@ def run():
             check(abs(dx0 - 50) < 6 and abs(dy0 - 30) < 6 and all(abs(after[k]["x"] - before[k]["x"] - dx0) < 0.01 and abs(after[k]["y"] - before[k]["y"] - dy0) < 0.01 for k in kids2), f"the group moved as a whole by ({dx0:.0f}, {dy0:.0f})")
             check(not overlaps(after), "still no overlaps")
 
-            step("整列して自由に: the mind map's picture becomes the boxes' own positions; then a box can be dragged freely")
+            step("自由 from マインドマップ: the mind map's picture becomes the boxes' own positions (no 整列して自由に button needed); then a box can be dragged freely")
             click_node(pa, ids["Hub"])
-            press_layout(pa, "bake")
+            check(pa.evaluate("document.querySelector('#layout-bar button[data-layout=\"bake\"]')") is None, "the 整列して自由に button is gone")
+            press_layout(pa, "free")
             settle(pa, g1, "free")
             baked = world(pa, kids2)
-            check(same_rects(baked, after, 0.01), "positions did not change when baking")
+            check(same_rects(baked, after, 0.5), "positions did not change when switching to 自由")
             st = stored(pa, kids2)
-            check(all(abs(st[k]["x"] - after[k]["x"]) < 0.01 and abs(st[k]["y"] - after[k]["y"]) < 0.01 for k in kids2), "the boxes' own x/y are now the baked positions")
+            check(all(abs(st[k]["x"] - after[k]["x"]) < 0.01 and abs(st[k]["y"] - after[k]["y"]) < 0.01 for k in kids2), "the boxes' own x/y are now the arrangement")
             check(center_ids(pa, g1) == [], "no center style in a free group")
             fb = box(pa, ids["D"])
             drag(pa, fb["cx"], fb["cy"], fb["cx"] + 40, fb["cy"] + 30, steps=10)

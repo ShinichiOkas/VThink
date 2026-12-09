@@ -152,6 +152,7 @@ VT.Groups = {
         nd.x = r1.x; nd.y = r1.y; nd.w = r1.w; nd.h = r1.h;
         nd.layoutActive = (nd.layout && nd.layout.active) || 'free';
         nd.layoutName = VT.Layout.nameOf(nd.layout);
+        if (role[id]) nd.layoutRole = role[id]; // a group can be the center / root of its parent's layout
         out[id] = r1;
       } else {
         if (pos[id]) { nd.x = pos[id].x; nd.y = pos[id].y; }

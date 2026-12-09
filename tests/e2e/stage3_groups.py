@@ -163,7 +163,7 @@ def run():
             go, ra, rb = box(pa, g1), box(pa, a), box(pa, b)
             check(go["x"] < ra["x"] and go["y"] < ra["y"] and go["x"] + go["w"] > rb["x"] + rb["w"] and go["y"] + go["h"] > rb["y"] + rb["h"],
                   f"outline encloses A and B with padding {go}")
-            check(pa.evaluate(f"""document.querySelector('.group[data-node-id="{g1}"] .group-title').textContent""") == "グループ", "default title 'グループ'")
+            check(pa.evaluate(f"""document.querySelector('.group[data-node-id="{g1}"] .group-title').textContent""") == "no name", "default title 'no name'")
             wait_js(pb, "id => !!document.querySelector(`.group[data-node-id=\"${id}\"]`)", g1)
             check(True, "Bob sees the group")
             shot(pa, "01_grouped")

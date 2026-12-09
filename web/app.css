@@ -238,3 +238,4 @@ html, body {
 .ctx-sep { height: 1px; margin: 4px 0; background: #e2e5ea; }
 .ctx-header { padding: 2px 12px; font-size: 11px; color: #8a8a8a; }
 .ctx-swatch { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 3px; border: 1px solid #9aa4b2; vertical-align: -2px; }
+.group.layout-center .group-outline { stroke-width: 3.4px !important; stroke: #1f4f99; }

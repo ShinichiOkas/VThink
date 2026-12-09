@@ -217,7 +217,8 @@ VT.View.prototype.renderGroups = function (model, ui, cam) {
     if (ui.selection.nodes[gid]) cls += ' selected';
     if (ui.editingId === gid) cls += ' editing';
     if (ui.dropGroupId === gid) cls += ' drop-target';
-    if (ui.dropTargetId === gid) cls += ' link-target'; // a line is being dropped on this group
+    if (ui.dropTargetId === gid) cls += ' link-target';
+    if (n.layoutRole) cls += ' layout-center'; // a line is being dropped on this group
     g.setAttribute('class', cls);
     var tip = lk ? lk.name + ' さんが' + (lk.kind === 'edit' ? '編集中' : '移動中') + '（操作できません）' : '';
     if (g.childNodes[4].textContent !== tip) g.childNodes[4].textContent = tip;

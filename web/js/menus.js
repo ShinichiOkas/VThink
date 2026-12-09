@@ -279,10 +279,10 @@ VT.installMenus = function (app) {
       var on = act === kind && (kind !== 'tree' || dir === (d || 'right'));
       return gate(why, { key: key, label: label, checked: on, action: function () { app.setGroupLayout(gid, kind, d); } });
     };
-    items.push({ key: 'layout', label: 'レイアウト', submenu: [
+    items.push(gate(why, { key: 'layout', label: 'レイアウト', submenu: [
       L('layout-free', '自由', 'free'), L('layout-radial', 'マインドマップ', 'radial'),
       L('layout-tree-right', 'ツリー→', 'tree', 'right'), L('layout-tree-down', 'ツリー↓', 'tree', 'down'), L('layout-grid', 'グリッド', 'grid')
-    ] });
+    ] }));
     // center / root: the selected box inside this group (else the most connected one)
     var pick = app.selectedNodeIds().filter(function (k) { return N[k] && N[k].parent === gid; }).sort()[0];
     var centerLabel = pick ? '中心を「' + short(pick) + '」にする' : '中心を選択ノードにする';
@@ -293,9 +293,9 @@ VT.installMenus = function (app) {
     if (cp0) items.push(cp0);
     items.push({ separator: true });
     items.push(gate(why, { key: 'ungroup', label: 'グループを解く', shortcut: 'Ctrl+Shift+G', action: function () { app.ungroupSelection(); } }));
-    items.push({ key: 'color', label: '色', submenu: COLORS.map(function (c, i) {
+    items.push(gate(why, { key: 'color', label: '色', submenu: COLORS.map(function (c, i) {
       return gate(why, { key: 'color-' + i, label: c[1], swatch: c[0], checked: (g.color || '') === c[0], action: function () { app.setGroupColor(gid, c[0]); } });
-    }) });
+    }) }));
     items.push(lineItem(gid, cp));
     items.push({ separator: true });
     items.push(deleteItem([gid]));
