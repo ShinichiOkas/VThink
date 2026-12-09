@@ -80,8 +80,15 @@ echo [6/6] Self-check...
   echo ERROR: self-check failed
   exit /b 1
 )
+if exist package.json (
+  node -e "require('yjs');require('ws');require('y-protocols/sync');require('y-protocols/awareness');var r=require('esbuild').buildSync({entryPoints:['server/vendor-entry.js'],bundle:true,format:'iife',write:false,logLevel:'silent'});console.log('    node deps ok, client bundle', r.outputFiles[0].contents.length, 'bytes')" || (
+    echo ERROR: node self-check failed ^(server dependencies or client bundle^)
+    exit /b 1
+  )
+)
 
 echo.
 echo OK: environment is ready.
-echo     Tests: .venv\Scripts\python tests\e2e\stage1_smoke.py
+echo     Start: start.bat
+echo     Tests: .venv\Scripts\python tests\e2e\stage2_sync.py  and  tests\e2e\stage1_smoke.py
 exit /b 0
