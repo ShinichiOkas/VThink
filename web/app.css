@@ -74,6 +74,10 @@ html, body {
 .node.drop-target .handle { opacity: 1; }
 .node .handle.drop-anchor { fill: #e5484d; }
 
+/* end handles of a selected line: drag one onto another box to reconnect it */
+.edge-end { fill: #fff; stroke: #2b7de9; cursor: grab; }
+.edge-end:hover { fill: #2b7de9; }
+.edge.reconnecting .stroke, .edge.reconnecting .arrow, .edge.reconnecting .edge-label { opacity: 0.3; }
 .temp-line { stroke: #2b7de9; stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
 .marquee { fill: rgba(43, 125, 233, 0.08); stroke: #2b7de9; stroke-width: 1; stroke-dasharray: 4 3; pointer-events: none; }
 .guide { stroke: #e5484d; stroke-width: 1; stroke-dasharray: 4 3; pointer-events: none; }
