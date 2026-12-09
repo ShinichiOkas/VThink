@@ -125,6 +125,7 @@ VT.installFrames = function (app) {
       svg.classList.add('drawing-frame');
       app.toast('空白をドラッグして枠を描きます（クリックだけなら標準の大きさ・Esc でやめる）');
     },
+    disarm: function () { if (armed) { disarm(); app.requestRender(); } }, // the tool palette (toolpalette.js) switches tools
     isArmed: function () { return armed; }
   };
 };
