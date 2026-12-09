@@ -4,6 +4,7 @@ Runs the portable Node in .tools\\node directly (not start.bat) so that stop() k
 exactly this process. Always passes --port, --data-dir and --no-open, so tests never
 open the user's browser nor touch the real data/ folder.
 """
+import re
 import socket
 import subprocess
 import time
@@ -89,3 +90,11 @@ def join(page, url, name):
 def reload(page):
     page.reload()
     wait_synced(page)
+
+
+def restart_noise(msg):
+    """True for console errors that are only the browser noticing the server is gone during a restart test:
+    the WebSocket's own failed reconnects, and Chromium's own 'Failed to load resource: net::ERR_CONNECTION_*'
+    line for a fetch that was in flight / started just as the process was killed. That line is written by the
+    browser itself (not catchable from page JS), so restart tests ignore exactly these and nothing else."""
+    return "WebSocket" in msg or re.search(r"net::ERR_CONNECTION_(REFUSED|RESET|CLOSED)", msg) is not None

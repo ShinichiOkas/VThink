@@ -17,7 +17,7 @@ import time
 
 from playwright.sync_api import sync_playwright
 
-from host import Host, join, reload
+from host import Host, join, reload, restart_noise
 from stage1_smoke import OUT, check, edges, handle_center, step, wait_editor
 from stage3_edges import check_label_at_midpoint, edge_on_screen, label_info, model_edge, wait_label
 from stage3_groups import click_empty, make_box, wait_js, watch_errors, errors
@@ -319,6 +319,14 @@ def run():
             time.sleep(1.2)  # let the host's debounced save run
             port = host.port
             host.stop()
+            # while the server is down the page must not poll it (a refused fetch = a browser console.error)
+            for p in (pa, pb):
+                p.wait_for_function("!VT.app.provider.wsconnected", timeout=10000)
+            mark = len(errors)
+            for p in (pa, pb):
+                p.evaluate("VT.app.checkBuild()")  # what the 15 s version poll does
+            time.sleep(0.5)
+            check(not [e for e in errors[mark:] if "ERR_CONNECTION" in e], f"no ping while the server is down {errors[mark:]}")
             host = Host(tmp, port).start()
             reload(pa)
             for i in (e1, e2, e3):
@@ -328,7 +336,7 @@ def run():
             check(s["width"] == 6 and s["heads"] == 2 and s["dash"] not in ("none", ""), f"and is drawn so after the restart {s}")
             shot(pa, "after_restart")
 
-            errs = [e for e in errors if "WebSocket" not in e]
+            errs = [e for e in errors if not restart_noise(e)]
             check(not errs, f"no page errors: {errs}")
             print("\nALL STEPS PASSED")
             return 0

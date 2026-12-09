@@ -25,7 +25,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-from host import Host, join
+from host import Host, join, restart_noise
 from stage1_smoke import OUT, check, edges, handle_center, node_by_text, step, wait_editor
 
 errors = []
@@ -311,7 +311,7 @@ def run():
             shot(pc, "06_after_restart")
             cc.close()
 
-            errs = [e for e in errors if "WebSocket" not in e]
+            errs = [e for e in errors if not restart_noise(e)]
             check(not errs, f"no page errors: {errs}")
             print("\nALL STEPS PASSED")
             return 0

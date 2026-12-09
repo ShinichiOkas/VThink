@@ -16,7 +16,7 @@ import time
 
 from playwright.sync_api import sync_playwright
 
-from host import Host, join, reload
+from host import Host, join, reload, restart_noise
 from stage1_smoke import OUT, check, edges, handle_center, node_by_text, on_border, step
 from stage3_groups import box, click_empty, make_box, wait_js, watch_errors, errors
 from ux_menu_groups import choose, item, rclick, shot as _shot
@@ -246,7 +246,7 @@ def run():
             check(look(pa, A)["stroke"] == "rgb(43, 125, 233)" and cattr(pa, A, "font") == "mincho", "A's styling persisted")
             shot(pa, "after_restart")
 
-            errs = [x for x in errors if "WebSocket" not in x]
+            errs = [x for x in errors if not restart_noise(x)]
             check(not errs, f"no page errors: {errs}")
             print("\nALL STEPS PASSED")
             return 0

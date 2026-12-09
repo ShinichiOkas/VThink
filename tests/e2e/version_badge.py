@@ -17,7 +17,7 @@ import time
 
 from playwright.sync_api import sync_playwright
 
-from host import Host, join, ROOT
+from host import Host, join, ROOT, restart_noise
 from stage1_smoke import OUT, check, step
 
 TOUCHED = ROOT / "web" / "app.css"
@@ -96,7 +96,7 @@ def run():
             check(not page.is_visible("#stale-banner"), "after Reload the banner is gone")
             shot(page, "after_reload")
 
-            check(not [e for e in errors if "WebSocket" not in e], f"no page errors: {errors}")
+            check(not [e for e in errors if not restart_noise(e)], f"no page errors: {errors}")
             print("\nALL STEPS PASSED")
             browser.close()
             browser = None

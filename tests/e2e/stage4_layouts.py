@@ -19,7 +19,7 @@ import time
 
 from playwright.sync_api import sync_playwright
 
-from host import Host, join
+from host import Host, join, restart_noise
 from stage1_smoke import OUT, check, step, wait_editor
 from stage3_groups import box, click_empty, drag, groups, make_box, node_id, parent, title_center, wait_js, watch_errors
 
@@ -421,7 +421,7 @@ def run():
             for spec, flags in res.items():
                 check(all(flags), f"deterministic {spec}")
 
-            errs = [e for e in errors if "WebSocket" not in e]
+            errs = [e for e in errors if not restart_noise(e)]
             check(not errs, f"no page errors: {errs}")
             print("\nALL STEPS PASSED")
             return 0

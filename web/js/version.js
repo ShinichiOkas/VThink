@@ -84,6 +84,10 @@
   }
 
   function check() {
+    // While the WebSocket is down (server restarting / unreachable) do not poll: a refused fetch makes the
+    // browser itself log "Failed to load resource: net::ERR_CONNECTION_REFUSED" (not catchable from JS), and
+    // the 'connected' status event below re-checks the moment the server is back.
+    if (loaded && app.provider && !app.provider.wsconnected) return Promise.resolve();
     return fetch('/api/ping', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (p) {
       if (!p || !p.build) return;
       current = p;
