@@ -428,11 +428,46 @@ def run():
             check(ok, f"doc resized: the end is on the (new) row: {info}")
             shot(pa, "doc")
 
+            # ================================================================== rich markup + saved file
+            step("a box whose text mixes **bold** / {red}: a range ACROSS the styles keeps the drawn text and size identical")
+            rich = make(pa, "create", 300, 700)
+            pa.keyboard.type("**bold** and {red}red words{/} end")
+            commit(pa)
+            rb = label_geom(pa, rich)
+            pa.mouse.dblclick(*center_of(pa, rich))
+            wait_editor(pa)
+            s0 = pa.evaluate("document.getElementById('editor').value").index("and {red}red")
+            select_keys(pa, s0, len("and {red}red"))
+            make_inner(pa)
+            commit(pa)
+            ra = label_geom(pa, rich)
+            check(same_geom(rb, ra), f"mixed-style text: layout unchanged by the range: {rb} / {ra}")
+            rh = hls(pa, rich)
+            check(len(rh) == 1 and rh[0]["w"] > 30, f"the highlight spans the styled words: {rh}")
+            rid = re.search(r"\{@([a-z0-9]+)\}", content(pa, rich)["text"]).group(1)
+
+            step("save to a .vthink.json text and import it again: new ids, the ranges and the line ends stay consistent")
+            old_ids = set(node_ids(pa))
+            n_anch_before = sum(1 for e in edges(pa) if e["to"].get("anchorId") or e["from"].get("anchorId"))
+            pa.evaluate("""() => { const T = VT.SaveLoad.toText(VT.SaveLoad.snapshot(VT.app)); const parsed = VT.SaveLoad.parse(T);
+                VT.SaveLoad.applyImport(VT.app, parsed, {x: 600, y: 400}); }""")
+            new_ids = [i for i in node_ids(pa) if i not in old_ids]
+            check(len(new_ids) >= 8, f"the file was imported as new nodes ({len(new_ids)})")
+            ne = [e for e in edges(pa) if e["to"]["nodeId"] in new_ids or e["from"]["nodeId"] in new_ids]
+            check(sum(1 for e in ne if e["to"].get("anchorId") or e["from"].get("anchorId")) == n_anch_before,
+                  "every imported line kept its range end")
+            for e in ne:
+                for end in ("from", "to"):
+                    if e[end].get("anchorId"):
+                        ok_ = pa.evaluate("([id, a]) => { const n = VT.app.model.doc.nodes[id]; const r = n && VT.Inner.rects(VT.app.model, n); return !!(r && r[a] && r[a].length); }", [e[end]["nodeId"], e[end]["anchorId"]])
+                        check(ok_ and e[end]["nodeId"] in new_ids, f"imported end {end} resolves to a range of the NEW parent {e[end]['nodeId']}")
+            shot(pa, "after_import")
+
             # ================================================================== persistence, Bob, delete
             step("reload: ranges and line ends survive (they are in the text and the edge)")
             n_edges = len(edges(pa))
             reload(pa)
-            check(len(edges(pa)) == n_edges and sum(1 for e in edges(pa) if e["to"].get("anchorId") or e["from"].get("anchorId")) == 4, "edges with anchorId after reload")
+            check(len(edges(pa)) == n_edges and sum(1 for e in edges(pa) if e["to"].get("anchorId") or e["from"].get("anchorId")) == 2 * n_anch_before, "edges with anchorId after reload (originals + imported)")
             check(len(hls(pa, memo, iid)) == 1 and len(hls(pa, cls, cid_)) == 1 and len(hls(pa, doc, did)) >= 1, "all three highlights drawn after reload")
             wait_js(pb, "([d, i]) => document.querySelectorAll(`.node[data-node-id=\"${d}\"] .inner-hl`).length >= 1", [doc, did])
             check(len(hls(pb, doc, did)) >= 1 and len(hls(pb, cls, cid_)) == 1, "Bob sees the doc and class ranges too")
@@ -441,7 +476,7 @@ def run():
             step("deleting the parent removes the lines on its ranges (the ordinary node delete rule)")
             before_n = len(edges(pa))
             pa.mouse.click(1000, 780)
-            pa.mouse.click(*center_of(pa, cls))
+            pa.evaluate("id => { VT.app.sel.only('node', id); VT.app.requestRender(); }", cls)  # the imported copies overlap it on screen
             pa.keyboard.press("Delete")
             wait_js(pa, "id => !VT.app.model.doc.nodes[id]", cls)
             check(not any(e["to"]["nodeId"] == cls or e["from"]["nodeId"] == cls for e in edges(pa)), "lines on the class are gone")
