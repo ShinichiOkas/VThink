@@ -55,7 +55,12 @@ function create(opts) {
   let settings = { thumbsEnabled: true };
   try { settings = Object.assign(settings, JSON.parse(fs.readFileSync(settingsFile, 'utf8'))); } catch (e) { /* none yet */ }
   function saveSettings() {
-    try { fs.mkdirSync(dataDir, { recursive: true }); fs.writeFileSync(settingsFile, JSON.stringify(settings)); } catch (e) { console.error('settings: ' + e.message); }
+    try { // read-merge-write: linkthumb.js keeps its own keys in the same file
+      let disk = {};
+      try { disk = JSON.parse(fs.readFileSync(settingsFile, 'utf8')) || {}; } catch (e) { /* none yet */ }
+      disk.thumbsEnabled = settings.thumbsEnabled;
+      fs.mkdirSync(dataDir, { recursive: true }); fs.writeFileSync(settingsFile, JSON.stringify(disk));
+    } catch (e) { console.error('settings: ' + e.message); }
   }
 
   // ---- which Office programs are installed (COM ProgID in the registry), asked once ----

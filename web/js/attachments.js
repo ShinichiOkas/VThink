@@ -216,6 +216,8 @@ VT.Attach = {
   addText: function (text, client) {
     var app = VT.app;
     var wp = VT.Attach.clientToWorld(client);
+    var linkUrl = VT.LinkNode && VT.LinkNode.urlOf(text); // exactly one http(s) URL -> a link node (linknode.js)
+    if (linkUrl) return VT.LinkNode.add(linkUrl, wp);
     if (VT.Icons && VT.Icons.looksLikeSvgText(text)) { // pasted SVG source -> an attached .svg file (thumbnail card, original kept)
       return VT.Attach.addFiles([new File([text], 'pasted.svg', { type: 'image/svg+xml' })], client);
     }

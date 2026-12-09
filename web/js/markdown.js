@@ -7,7 +7,7 @@
 //
 // Supported: # headings (1-6), **bold** / __bold__, *italic* / _italic_, ~~strike~~, `code`, fenced
 // ``` code blocks, GFM tables, - * + bullet lists and 1. numbered lists (nested by indentation), > quotes,
-// --- *** ___ horizontal rules, [text](url) links. A single line break inside a paragraph is a <br>
+// --- *** ___ horizontal rules, [text](url) links and bare http(s) URLs (auto-links). A single line break inside a paragraph is a <br>
 // (this is a note-taking tool, not a typesetting one).
 var VT = window.VT || (window.VT = {});
 
@@ -33,6 +33,13 @@ VT.Markdown = (function () {
     s = s.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, function (m, text, url) {
       if (!/^(https?:\/\/|mailto:)/i.test(url)) return m;
       return lift('<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + emph(text) + '</a>');
+    });
+    // a bare http(s) URL is a link too (auto-link; lifted so that _ and * inside it are not read as emphasis)
+    s = s.replace(/(^|[\s(（「])(https?:\/\/(?:(?!&quot;|&#39;|&lt;|&gt;)[^\s\u0000])+)/g, function (m, pre, url) {
+      var tail = /[.,;:!?)\]）」』。、]+$/.exec(url), cut = tail ? tail[0] : '';
+      url = url.slice(0, url.length - cut.length);
+      if (!/^https?:\/\/[^/?#\s]+/i.test(url)) return m;
+      return pre + lift('<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + url + '</a>') + cut;
     });
     s = emph(s);
     // restore; a lifted link may contain a lifted code span (a placeholder inside a placeholder's html): repeat until none is left
