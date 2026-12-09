@@ -5,7 +5,11 @@
 // rebuilt after every transaction, local or remote.
 //
 // Y.Doc shape (top-level maps):
-//   nodes:    Y.Map<id, Y.Map{id, type:'text', parentId:'root', contentId, x, y, w, h}>  (x,y = top-left, world units)
+//   nodes:    Y.Map<id, Y.Map{id, type:'text'|'group', parentId:'root'|<group id>, contentId, x, y, w, h}>
+//             (x,y = top-left, world units; children keep absolute coordinates. For a group,
+//             x/y/w/h are only a fallback for an empty group: its outline is derived from
+//             its children in rebuild(). A group's content is its title.)
+//             Avatars (spec 3.3) = several nodes with the same contentId.
 //   contents: Y.Map<id, Y.Map{id, text}>   (shared by avatar nodes in later stages)
 //   edges:    Y.Map<id, Y.Map{id, from:{nodeId, anchor}, to:{nodeId, anchor}, label, dir}>
 //             anchor: 'auto' | 'n' | 'e' | 's' | 'w'
@@ -51,7 +55,14 @@ VT.Model.prototype.rebuild = function () {
     edges: this.yedges.toJSON(),
     groups: {}
   };
+  // groups (stage 3): their outline is derived from their children (auto-fit), written into
+  // the plain mirror so edges, locks and the editor read a group like any other node.
+  // `excluded` = nodes this client is dragging right now (local UI state, see groups.js).
+  if (VT.Groups) this.groupCache = VT.Groups.layout(this.doc.nodes, this.excluded || null, this.groupCache || {});
 };
+
+// Re-derive the mirror without a document change (e.g. the local drag exclusion changed).
+VT.Model.prototype.relayout = function () { this.rebuild(); };
 
 VT.Model.prototype.onChange = function (fn) { this.listeners.push(fn); };
 
@@ -86,10 +97,23 @@ function toYMap(obj) {
 //   {type:'batch', ops}                    several ops in one transaction
 //   {type:'clear'}
 //   {type:'load', doc}                     replace everything with a plain JSON doc
+//   {type:'addContent', content}           (stage 3) a new content, e.g. when an avatar is unlinked
+//   {type:'batch', ops:[...]}              (stage 3) several ops in one transaction = one undo step
 VT.Model.prototype.apply = function (op) {
+  var self = this;
+  this.ydoc.transact(function () { self.applyOne(op); }, VT.LOCAL);
+};
+
+VT.Model.prototype.applyOne = function (op) {
   var self = this, N = this.ynodes, C = this.ycontents, E = this.yedges;
-  this.ydoc.transact(function () {
+  (function () {
     switch (op.type) {
+      case 'batch':
+        for (var bi = 0; bi < op.ops.length; bi++) self.applyOne(op.ops[bi]);
+        break;
+      case 'addContent':
+        C.set(op.content.id, toYMap({ id: op.content.id, text: op.content.text || '' }));
+        break;
       case 'addNode':
         // attachments add {kind, hash, name, mime, size, w, h} next to text (web/js/attachments.js)
         if (op.content) C.set(op.content.id, toYMap(Object.assign({ text: '' }, op.content)));
@@ -108,8 +132,8 @@ VT.Model.prototype.apply = function (op) {
         break;
       }
       case 'removeNode': {
-        var n = self.doc.nodes[op.id];
         if (!N.has(op.id)) return;
+        var n = N.get(op.id).toJSON();
         N.delete(op.id);
         E.forEach(function (ye, eid) {
           var f = ye.get('from'), t = ye.get('to');
@@ -157,7 +181,7 @@ VT.Model.prototype.apply = function (op) {
       default:
         throw new Error('unknown op: ' + op.type);
     }
-  }, VT.LOCAL);
+  })();
 };
 
 VT.Model.prototype.toJSON = function () { return this.doc; };
