@@ -83,12 +83,14 @@ var VT = window.VT || (window.VT = {});
   };
 
   // Sheet setting (shared by everyone on the sheet, kept in the Y.Doc map 'settings'; not an undo step): the shape a NEW line
-  // starts with. 'straight' (default) | 'ortho'. Existing lines keep their own shape (menu 線の形 changes those).
+  // starts with. 'straight' (default) | 'ortho' | 'curve'. Existing lines keep their own shape (menu 線の形 changes those).
   var ysettings = app.ydoc.getMap('settings');
-  app.newEdgeRoute = function () { return ysettings.get('newEdgeRoute') === 'ortho' ? 'ortho' : 'straight'; };
+  var ROUTE_NOTE = { straight: '新しい線は直線で引きます', ortho: '新しい線は直交（折れ線）で引きます', curve: '新しい線は曲線で引きます' };
+  app.newEdgeRoute = function () { var v = ysettings.get('newEdgeRoute'); return v === 'ortho' || v === 'curve' ? v : 'straight'; };
   app.setNewEdgeRoute = function (v) {
-    ysettings.set('newEdgeRoute', v === 'ortho' ? 'ortho' : 'straight'); // transaction origin null: not tracked by Ctrl+Z
-    app.toast(v === 'ortho' ? '新しい線は直交（折れ線）で引きます' : '新しい線は直線で引きます');
+    v = v === 'ortho' || v === 'curve' ? v : 'straight';
+    ysettings.set('newEdgeRoute', v); // transaction origin null: not tracked by Ctrl+Z
+    app.toast(ROUTE_NOTE[v]);
   };
 
   // toAnchor: 'n'|'e'|'s'|'w' when the line was dropped on one of the target's handles
@@ -98,7 +100,7 @@ var VT = window.VT || (window.VT = {});
     var id = VT.newId('e');
     var edge = { id: id, from: { nodeId: fromId, anchor: 'auto' }, to: { nodeId: toId, anchor: toAnchor || 'auto' }, label: '' };
     if (edgeKind && edgeKind !== VT.EdgeKinds.BASE) edge.type = edgeKind; // a derived kind supplies its own default direction
-    else { edge.dir = 'forward'; if (app.newEdgeRoute() === 'ortho') edge.route = 'ortho'; } // the sheet's "new lines start orthogonal" setting (shared)
+    else { edge.dir = 'forward'; if (app.newEdgeRoute() !== 'straight') edge.route = app.newEdgeRoute(); } // the sheet's "new lines start orthogonal / curved" setting (shared)
     app.model.apply({ type: 'addEdge', edge: edge });
     return id;
   };

@@ -20,7 +20,16 @@ VT.Frames = {
   // menu options: [attribute value (null = the default look), label, key part]
   TPOS: [[null, '左上', 'left'], ['center', '上中央', 'center']],
   FILLS: [[0, 'なし', 'none'], [null, '薄い（標準）', 'std'], [0.35, '半透明', '35'], [0.7, '濃い', '70'], [1, '不透明', '100']],
-  RADII: [[0, 'なし（0）', '0'], [4, '小（4）', '4'], [null, '標準（10）', 'std'], [20, '大（20）', '20']]
+  RADII: [[0, 'なし（0）', '0'], [4, '小（4）', '4'], [null, '標準（10）', 'std'], [20, '大（20）', '20']],
+
+  // Does this group offer the four corner handles? A manual-size frame (fixed) always. An auto-size group too: dragging a corner
+  // turns it manual at the rectangle it is drawn with (interaction.js startResize) - except inside a mind map / tree / grid group,
+  // where the layout draws it away from any rectangle of its own (same limit as 枠のサイズを固定, see app.frameFixReason).
+  resizable: function (nodes, n) {
+    if (!n || n.type !== 'group') return false;
+    if (n.fixed) return true;
+    return !VT.Groups.ancestors(nodes, n.id).some(function (a) { return VT.Groups.isLive(nodes[a]); });
+  }
 };
 
 VT.installFrames = function (app) {
