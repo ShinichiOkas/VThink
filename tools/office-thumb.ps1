@@ -47,11 +47,14 @@ function Fit-Bitmap([System.Drawing.Image]$src, [int]$w) {
 try {
   $app = New-Object -ComObject $progId
   $new = @()
-  for ($i = 0; $before.Count -eq 0 -and $i -lt 40 -and $new.Count -eq 0; $i++) {   # the process may take a moment to show up
+  # PowerPoint is one instance for everybody (a running one is reused, no new process); Word / Excel start a NEW process per
+  # New-Object even when the user's own is running. A process that is new since $before is ours: only that one is ever quit / killed.
+  $wait = if ($Kind -eq 'ppt') { $before.Count -eq 0 } else { $true }
+  for ($i = 0; $wait -and $i -lt 40 -and $new.Count -eq 0; $i++) {   # the process may take a moment to show up
     $new = @(Get-Process -Name $procName -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id })
     if ($new.Count -eq 0) { Start-Sleep -Milliseconds 250 }
   }
-  if ($before.Count -eq 0 -and $new.Count -ge 1) {
+  if ($new.Count -ge 1) {
     $owned = $true
     Set-Content -LiteralPath ($Out + '.pid') -Value ([string]$new[0].Id) -Encoding ASCII
   }
@@ -130,7 +133,13 @@ catch {
   exit 2
 }
 finally {
-  if ($app -ne $null -and $owned) { try { $app.Quit() } catch { } }
+  if ($app -ne $null -and $owned) {
+    # quit only the program we started, and only if nobody opened something in it meanwhile
+    try {
+      $open = if ($Kind -eq 'ppt') { [int]$app.Presentations.Count } elseif ($Kind -eq 'word') { [int]$app.Documents.Count } else { [int]$app.Workbooks.Count }
+      if ($open -eq 0) { $app.Quit() }
+    } catch { try { $app.Quit() } catch { } }
+  }
   if ($app -ne $null) { try { [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($app) } catch { } }
   Remove-Item -LiteralPath ($Out + '.pid') -ErrorAction SilentlyContinue
 }

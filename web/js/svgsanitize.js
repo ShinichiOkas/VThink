@@ -60,6 +60,31 @@ VT.SvgSanitize = (function () {
     return null;
   }
 
+  // The <style> sheets of a document (never put into the page): only rules whose selector is  tag | .class | #id | tag.class  (lists with
+  // commas allowed), declarations through the same allow-list as attributes. @rules, combinators, pseudo-classes: ignored.
+  var curRules = [];
+  function readSheet(doc) {
+    var rules = [], sheets = doc.getElementsByTagNameNS(NS, 'style'), i;
+    for (i = 0; i < sheets.length && i < 4; i++) {
+      var css = (sheets[i].textContent || '').slice(0, 60000).replace(/\/\*[\s\S]*?\*\//g, '').replace(/@[^{;]*;/g, '').replace(/@[^{]*\{[^{}]*\}/g, '');
+      var re = /([^{}]+)\{([^{}]*)\}/g, m;
+      while ((m = re.exec(css)) && rules.length < 400) {
+        var decls = {};
+        m[2].split(';').forEach(function (d) {
+          var k = d.indexOf(':');
+          if (k < 0) return;
+          var pn = CAMEL[d.slice(0, k).trim().toLowerCase()], pv = d.slice(k + 1).replace(/!important/i, '').trim();
+          if (pn && pn !== 'id' && pn !== 'd' && valueOk(pn, pv)) decls[pn] = pv;
+        });
+        m[1].split(',').forEach(function (sel) {
+          var s = /^\s*([A-Za-z][\w-]*)?(?:\.([\w-]+))?(?:#([\w-]+))?\s*$/.exec(sel);
+          if (s && (s[1] || s[2] || s[3])) rules.push({ tag: s[1] ? s[1].toLowerCase() : '', cls: s[2] || '', id: s[3] || '', decls: decls });
+        });
+      }
+    }
+    return rules;
+  }
+
   // read the attributes of one source element into {name: value}, allow-listed
   function readAttrs(el, tag) {
     var out = {}, i, a;
@@ -76,6 +101,14 @@ VT.SvgSanitize = (function () {
       if (!name || ln.toLowerCase().indexOf('on') === 0) continue;
       var v = a.value.trim();
       if (valueOk(name, v)) out[name] = v;
+    }
+    // rules of a <style> sheet (simple selectors only, see readSheet): they win over presentation attributes, lose against style=""
+    if (curRules.length) {
+      var cl = (el.getAttribute('class') || '').split(/\s+/), eid = el.getAttribute('id') || '';
+      curRules.forEach(function (r) {
+        if ((r.tag && r.tag !== tag) || (r.cls && cl.indexOf(r.cls) < 0) || (r.id && r.id !== eid)) return;
+        for (var pn in r.decls) out[pn] = r.decls[pn];
+      });
     }
     // style="fill:#f00;stroke:none": only allow-listed properties, each value checked like an attribute
     var st = el.getAttribute('style');
@@ -137,7 +170,9 @@ VT.SvgSanitize = (function () {
     }
     var vb = parseViewBox(root);
     if (!vb) return { ok: false, error: 'SVG の大きさ（viewBox）がありません' };
-    var ctx = { count: 0, over: false }, kids = copyKids(root, ctx, 1);
+    curRules = readSheet(doc);
+    var ctx = { count: 0, over: false }, kids;
+    try { kids = copyKids(root, ctx, 1); } finally { curRules = []; }
     if (ctx.over) return { ok: false, error: 'SVG が複雑すぎます' };
     if (!kids.length) return { ok: false, error: '描ける図形がありません' };
     // the root's own paint attributes (fill="#000" on <svg>) are kept as an implicit group

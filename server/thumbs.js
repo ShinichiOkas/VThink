@@ -88,6 +88,15 @@ function create(opts) {
       });
     });
   }
+  // pids of the Office program of `kind` that were started by automation (command line has -Embedding / /automation), i.e. not opened by a person
+  function listAutomationPids(kind) {
+    return new Promise((ok) => {
+      const q = "Get-CimInstance Win32_Process -Filter \"Name='" + IMAGE_NAME[kind] + "'\" | Where-Object { $_.CommandLine -match '(?i)-Embedding|/automation' } | ForEach-Object { $_.ProcessId }";
+      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', q], { windowsHide: true, timeout: 15000 }, (err, out) => {
+        ok(String(out || '').split(/\r?\n/).map((s) => parseInt(s, 10)).filter((n) => n > 0));
+      });
+    });
+  }
   function kill(pid) { return new Promise((ok) => execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 8000 }, () => ok())); }
 
   async function runJob(job) {
@@ -107,7 +116,10 @@ function create(opts) {
           // the Office program we started (its pid is in out.png.pid; if not written yet: any new process when none ran before)
           let pids = [];
           try { pids.push(parseInt(fs.readFileSync(outFile + '.pid', 'utf8'), 10)); } catch (e) { /* not yet */ }
-          if (!pids.length && before.length === 0) { await new Promise((r) => setTimeout(r, 1500)); pids = await listPids(job.kind); }
+          if (!pids.length) { // new since we began AND started by automation (COM), never a program the user opened
+            await new Promise((r) => setTimeout(r, 1500));
+            pids = await listAutomationPids(job.kind);
+          }
           await kill(ps.pid);
           for (const p of pids) if (p > 0 && before.indexOf(p) < 0) await kill(p);
           if (!finished) { finished = true; done(); }

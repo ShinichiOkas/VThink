@@ -49,7 +49,7 @@ def shot(page, name):
 
 
 def pids(image):
-    out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {image}", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
+    out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {image}", "/FO", "CSV", "/NH"], capture_output=True, encoding="mbcs", errors="replace").stdout or ""
     return sorted(int(l.split('","')[1]) for l in out.splitlines() if l.startswith('"') and '","' in l)
 
 
@@ -158,6 +158,14 @@ def run():
             n = wait_node(pa, "broken.svg")
             check(abs(n["h"] - 52) < 2 and n["thumb"] is None, f"an unsanitizable SVG is attached as the classic file row, nothing drawn from it ({n['w']:.0f}x{n['h']:.0f}, thumb={n['thumb']})")
 
+            step("SVG: realistic exports - style attributes are kept; a <style> sheet with class selectors is applied (simple selectors only)")
+            drop_files(pa, 120, 250, [("inline-style.svg", "image/svg+xml", b'<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" width="120" height="60" viewBox="0 0 120 60"><rect x="4" y="4" width="50" height="50" style="fill:#2b7de9;stroke:#123456;stroke-width:3"/><circle cx="90" cy="30" r="22" style="fill:#f76b15"/></svg>')])
+            drop_files(pa, 300, 250, [("classed.svg", "image/svg+xml", b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 60"><style>.a{fill:#f76b15}.b{fill:#2b7de9}</style><rect class="b" x="4" y="4" width="50" height="50"/><circle class="a" cx="90" cy="30" r="22"/></svg>')])
+            pa.wait_for_function("document.querySelectorAll('.node .icon-art').length === 3")
+            fills = pa.evaluate("""() => Array.from(document.querySelectorAll('.node')).filter(g => g.querySelector('.icon-art') && /inline-style|classed/.test(g.textContent)).map(g => [g.textContent.match(/inline-style|classed/)[0], Array.from(g.querySelectorAll('.icon-art rect, .icon-art circle')).map(s => getComputedStyle(s).fill)])""")
+            print("  SVG fills as drawn:", fills, flush=True)
+            check(any(f[0] == "inline-style" and "rgb(43, 125, 233)" in f[1] for f in fills), "inline style attributes survive (blue square drawn)")
+            check(any(f[0] == "classed" and f[1] == ["rgb(43, 125, 233)", "rgb(247, 107, 21)"] for f in fills), "a <style> sheet with class selectors is applied (blue square, orange circle), not drawn black")
             step("SVG: an EVIL SVG inside a file node is shown as a thumbnail that runs nothing and loads nothing")
             add_legacy_svg_file(pa, "evil-legacy.svg", evil_svg(pport))
             n = wait_thumb(pa, "evil-legacy.svg", "ok", 10000)
@@ -240,6 +248,45 @@ def run():
                 check(not left, f"no Word / Excel started by the thumbnail job is left ({left})")
                 check(all(p in pids("POWERPNT.EXE") for p in ppt_before), f"a PowerPoint that was already running is still there ({ppt_before})")
                 check(not any(Path(tempfile_dir).exists() for tempfile_dir in Path(tempfile.gettempdir()).glob("vthink-thumb-*")), "the temp copies of the files are removed")
+
+                step("a person's own PowerPoint / Word / Excel is already running with their file open: it is never quit or killed, ours is separate and goes away")
+                (fix / "u").mkdir(); (fix / "v").mkdir()
+                variants = {
+                    "POWERPNT.EXE": ("pptx", pptx_bytes(fix / "u"), pptx_bytes(fix / "v"), 300, "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+                    "WINWORD.EXE": ("docx", docx_bytes("PERSON DOC"), docx_bytes("OTHER DOC"), 560, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+                    "EXCEL.EXE": ("xlsx", xlsx_bytes("P"), xlsx_bytes("Q"), 820, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+                }
+                for image, (ext, mine, other, x, mime) in variants.items():
+                    if pids(image) or mine is None:
+                        print(f"  SKIPPED {image}: one is running before the test (not ours to start/stop)", flush=True)
+                        continue
+                    upath = fix / f"person.{ext}"
+                    upath.write_bytes(mine)
+                    os.startfile(str(upath))  # like a person double-clicking the file
+                    upid = None
+                    for _ in range(80):
+                        now = pids(image)
+                        if now:
+                            upid = now[0]
+                            break
+                        time.sleep(0.5)
+                    check(upid is not None, f"{image}: the person's program is up (pid {upid})")
+                    time.sleep(4)
+                    drop_files(pa, x, 800, [(f"other-{ext}.{ext}", mime, other)])
+                    wait_thumb(pa, f"other-{ext}", "ok", 120000)
+                    for _ in range(60):
+                        extra = [p for p in pids(image) if p != upid]
+                        if not extra:
+                            break
+                        time.sleep(0.5)
+                    check(upid in pids(image), f"{image}: the person's program (pid {upid}) is still running")
+                    check(not extra, f"{image}: the instance the job started is gone ({extra})")
+                    subprocess.run(["taskkill", "/PID", str(upid), "/F"], capture_output=True)  # we started it for this test
+                    for _ in range(20):
+                        if not pids(image):
+                            break
+                        time.sleep(0.5)
+                shot(pa, "04b_with_person_programs")
 
                 step("a fake .pptx (really text): the host does not start Office, no thumbnail, the card shows the plain icon")
                 drop_files(pa, 1100, 600, [("fake.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation", b"I am not a presentation")])

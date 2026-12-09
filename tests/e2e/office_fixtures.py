@@ -36,10 +36,10 @@ def docx_bytes(title="VThink DOCX thumbnail"):
     ])
 
 
-def xlsx_bytes():
+def xlsx_bytes(tag=""):
     rows = ""
     for r in range(1, 6):
-        cells = "".join(f'<c r="{"ABCD"[c]}{r}" t="inlineStr"><is><t>R{r} C{c + 1}</t></is></c>' for c in range(4))
+        cells = "".join(f'<c r="{"ABCD"[c]}{r}" t="inlineStr"><is><t>{tag}R{r} C{c + 1}</t></is></c>' for c in range(4))
         rows += f'<row r="{r}">{cells}</row>'
     return _zip([
         ("[Content_Types].xml", CT + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
