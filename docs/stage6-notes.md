@@ -26,7 +26,7 @@
 | `editItems(ctx, id)` / `extraItems(ctx, id)` / `frameOnly` / `menu(ctx, items, id)` | 右クリックメニューの拡張（編集の項目・「線を引く…」の後ろ・スタイルを背景と枠だけにする・自由な書き換え。鎖の根から順に呼ぶ） |
 | `avatar` / `textStyle` / `composite` | 能力の旗（化身を作れる／フォント・文字色が効く／グループ・表のように専用の描画） |
 
-`VT.Kinds.can(ノード, '旗')`・`isKind(ノード, 名前)`・`lookOf(ノード)`（属性＋種類の既定）・`sizeFor(ノード, content)`・`newNode(種類, x, y, 親)` が基底側の道具。これまで `type === 'group' / 'table' / 'text' / 'image'` を直に見ていた所（化身・描画・スタイルのメニュー・エディタ・添付の面）はこれらに置き換えた。
+`VT.Kinds.can(ノード, '旗')`・`extend(名前, 追加の仕様)`（登録後にフックを足す。`menus.js` が group・table に `nodeMenu` を付ける）・`isKind(ノード, 名前)`・`lookOf(ノード)`（属性＋種類の既定）・`sizeFor(ノード, content)`・`newNode(種類, x, y, 親)` が基底側の道具。これまで `type === 'group' / 'table' / 'text' / 'image'` を直に見ていた所（化身・描画・スタイルのメニュー・エディタ・添付の面）はこれらに置き換えた。
 
 ### エッジ — `VT.EdgeKinds`（同じ構造）
 
@@ -50,6 +50,7 @@
 
 | 項目 | 今 | 理由 |
 |---|---|---|
+| group・table の整理 | 登録簿には載せ、能力の旗（`avatar`・`textStyle`・`composite`）とメニュー（`nodeMenu`）は種類のフックで引く。**描画（`renderGroups` / `renderTables`）・エディタの位置と確定（`editor.js` の `group` / `table` / `cell` の枝）・レイアウト（`groups.js` / `layout.js` が `type === 'group'` を見る所）・Delete の中身ごと削除は、まだ `type` を直に見る枝のまま** | 動いている構造化複合ノードの挙動を変えない（依頼の最優先）。`editor` / `render` フックに寄せるのは次 |
 | 種類を後から変える（右クリック） | 無い | 余裕があればの項目。`type` を書き換える `updateNode` ＋ 中身のキー補完で作れる |
 | 文章のリンク | 見た目だけ（押して開けない） | ノード全体のクリック・ドラッグと両立させる方法が未決（右クリックの「リンクを開く」案） |
 | 文章・クラスの縮小 | 中身が少なくなっても自動では縮まない（角で手動） | 利用者の手動サイズを壊さないため（`sizeFor` は伸びるだけ） |

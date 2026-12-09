@@ -28,6 +28,8 @@
 //   fieldAt(n, content, localPt) -> which content key a double-click at that point edits
 //   enterCommits(field)  does a plain Enter finish the edit? (base yes; Markdown / lists: no, Ctrl+Enter does)
 //   activate(app, id, field)  double-click / Enter. default: the text editor
+//   nodeMenu(id, cp)  the WHOLE right-click menu of a node of this kind (group, table); default: the box menu built
+//              from the hooks below
 //   editItems(ctx, id)  menu items that start editing (default: one "編集");  extraItems(ctx, id) after "線を引く…"
 //   frameOnly  true -> the style menu has only background / frame (no text styling)
 //   menu(ctx, items, id)  free hook to change the node's right-click menu (called base -> derived)
@@ -72,6 +74,11 @@ VT.Kinds = {
     var out = [], k = this.get(t);
     while (k) { out.unshift(k); k = k.parentKind; }
     return out;
+  },
+  // Add / override properties of a registered kind later (e.g. menus.js gives group and table their menu hook)
+  extend: function (name, props) {
+    Object.assign(this.specs[name], props);
+    this.resolved = {};
   },
   isKind: function (n, name) { // is node n of kind `name` or derived from it?
     var k = this.get(n);

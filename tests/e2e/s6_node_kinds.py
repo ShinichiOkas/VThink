@@ -334,10 +334,15 @@ def run():
             check(pa.evaluate("['memo','doc','class','image','file','group','table'].every(k => VT.Kinds.isKind({type: k}, 'text'))") is True, "every kind derives from the base")
             pa.evaluate("VT.app.model.apply({type: 'removeNode', id: 'n_old'})")
 
+            step("Markdown corner cases: code inside link text, underscores in a URL, a quote in an attribute-like text")
+            html = pa.evaluate("VT.Markdown.render('[`a`](https://x.y/_z_) and [q\"](https://x.y/?a=\"><b>)')")
+            check('<a href="https://x.y/_z_" target="_blank" rel="noopener noreferrer"><code>a</code></a>' in html and "\u0000" not in html, f"code in a link, no stray placeholder: {html[:160]}")
+            check("<b>" not in html, "a quote in a URL cannot open a tag")
+
             step("a new KIND can be added with VT.Kinds.define and inherits everything (extension point), edge kinds the same")
             pa.evaluate("""() => {
                 VT.Kinds.define('probe', {parent: 'memo', label: 'probe', look: {bg: '#c6f6d5'}});
-                VT.EdgeKinds.define('thick', {defaults: {width: 6, style: 'dashed'}});
+                VT.EdgeKinds.define('thick', {defaults: {width: 6, style: 'dashed', dir: 'both'}});
             }""")
             pid = pa.evaluate("() => { const m = VT.Kinds.newNode('probe', 1100, 450); VT.app.model.apply({type: 'addNode', content: m.content, node: m.node}); return m.node.id; }")
             check(pa.evaluate("VT.Kinds.get('probe').createLabel") == "メモを作る" and pa.evaluate("VT.Kinds.get('probe').avatar") is True, "probe inherits memo / base capabilities")
@@ -347,6 +352,8 @@ def run():
             check(pa.evaluate("id => VT.app.model.doc.edges[id].type", eid) == "thick", "edge stores its kind")
             ew = pa.evaluate("id => document.querySelector(`.edge[data-edge-id=\"${id}\"] .stroke`).getAttribute('stroke-width')", eid)
             check(ew == "6", f"edge kind default width applied: {ew}")
+            check(pa.evaluate("id => document.querySelector(`.edge[data-edge-id=\"${id}\"] .arrow`).getAttribute('data-dir')", eid) == "both", "edge kind default arrow direction applied (dir is not stamped on a derived kind)")
+            check(pa.evaluate("id => VT.app.model.doc.edges[id].dir", eid) is None, "derived edge stores no dir")
             check(pa.evaluate("VT.app.model.doc.edges[Object.keys(VT.app.model.doc.edges)[0]].type") is None, "plain edges have no type attribute (= base line)")
             pa.evaluate("id => VT.app.model.apply({type: 'removeNode', id})", pid)
 

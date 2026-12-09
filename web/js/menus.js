@@ -408,7 +408,6 @@ VT.installMenus = function (app) {
   // hook per kind of the chain (base -> derived). A new kind gets move / avatar / style / group / line / delete for free.
   function boxMenu(id, cp) {
     var n = nodes()[id], k = VT.Kinds.get(n), items = [];
-    if (n.type === 'table') return app.tableMenu(id, cp);
     var ctx = { app: app, gate: gate, lockReason: lockReason, short: short, cp: cp };
     if (k.editItems) items = items.concat(k.editItems(ctx, id));
     else items.push(gate(lockReason([id]), { key: 'edit', label: '編集', shortcut: 'Enter / F2', action: function () { app.editor.begin(id, false); } }));
@@ -510,6 +509,9 @@ VT.installMenus = function (app) {
     return items;
   }
 
+  VT.Kinds.extend('group', { nodeMenu: groupMenu });
+  VT.Kinds.extend('table', { nodeMenu: function (id, cp) { return app.tableMenu(id, cp); } });
+
   // ---------- entry point (called by interaction.js on a right click without movement) ----------
   function openFor(e, h) {
     app.editor.commit();
@@ -525,7 +527,7 @@ VT.installMenus = function (app) {
       if (!app.sel.has('node', id)) app.sel.only('node', id); // standard: an unselected object is selected first
       var ids = app.selectedNodeIds();
       if (ids.length > 1) items = multiMenu(ids);
-      else items = nodes()[id].type === 'group' ? groupMenu(id, cp) : boxMenu(id, cp);
+      else { var nk = VT.Kinds.get(nodes()[id]); items = nk.nodeMenu ? nk.nodeMenu(id, cp) : boxMenu(id, cp); } // a kind may own its whole menu (group, table)
     } else {
       app.sel.clear();
       items = canvasMenu(wp, cp);

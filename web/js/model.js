@@ -227,7 +227,8 @@ VT.Model.prototype.applyOne = function (op) {
       }
       case 'addEdge':
         if (!self.hasNode(op.edge.from.nodeId) || !self.hasNode(op.edge.to.nodeId)) return;
-        E.set(op.edge.id, toYMap(Object.assign({ label: '', dir: 'forward' }, op.edge)));
+        // a derived edge kind (type) supplies its own default direction, so `dir` is not stamped on it
+        E.set(op.edge.id, toYMap(Object.assign(op.edge.type ? { label: '' } : { label: '', dir: 'forward' }, op.edge)));
         break;
       case 'updateEdge': {
         var ye = E.get(op.id);

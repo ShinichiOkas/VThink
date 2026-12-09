@@ -87,8 +87,9 @@ var VT = window.VT || (window.VT = {});
   app.connect = function (fromId, toId, toAnchor, edgeKind) {
     if (fromId === toId) return null;
     var id = VT.newId('e');
-    var edge = { id: id, from: { nodeId: fromId, anchor: 'auto' }, to: { nodeId: toId, anchor: toAnchor || 'auto' }, label: '', dir: 'forward' };
-    if (edgeKind && edgeKind !== VT.EdgeKinds.BASE) edge.type = edgeKind;
+    var edge = { id: id, from: { nodeId: fromId, anchor: 'auto' }, to: { nodeId: toId, anchor: toAnchor || 'auto' }, label: '' };
+    if (edgeKind && edgeKind !== VT.EdgeKinds.BASE) edge.type = edgeKind; // a derived kind supplies its own default direction
+    else edge.dir = 'forward';
     app.model.apply({ type: 'addEdge', edge: edge });
     return id;
   };

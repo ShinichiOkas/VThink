@@ -34,7 +34,10 @@ VT.Markdown = (function () {
       if (!/^(https?:\/\/|mailto:)/i.test(url)) return m;
       return lift('<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + emph(text) + '</a>');
     });
-    return emph(s).replace(/\u0000(\d+)\u0000/g, function (_, i) { return lifted[+i]; });
+    s = emph(s);
+    // restore; a lifted link may contain a lifted code span (a placeholder inside a placeholder's html): repeat until none is left
+    for (var guard = 0; guard < 8 && /\u0000\d+\u0000/.test(s); guard++) s = s.replace(/\u0000(\d+)\u0000/g, function (_, i) { return lifted[+i]; });
+    return s;
   }
 
   var LIST = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;

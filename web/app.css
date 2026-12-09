@@ -288,7 +288,6 @@ body.has-banner .toolbar { top: 44px; }
 
 /* ---------- stage 6: node kinds (web/js/kinds.js, nodekinds.js, markdown.js) ---------- */
 .kind-face { pointer-events: none; }
-.node.editing .kind-face { visibility: hidden; }
 /* memo: sticky note = shadow + folded corner */
 .k-memo .box { filter: drop-shadow(2px 3px 2.5px rgba(60, 50, 0, 0.30)); }
 .memo-fold { fill: #e8cf55; stroke: #cfae1a; stroke-width: 1; stroke-linejoin: round; }
