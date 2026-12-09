@@ -70,6 +70,21 @@ def same_rects(a, b, tol=1.0):
     return all(abs(a[k][f] - b[k][f]) <= tol for k in a for f in ("x", "y", "w", "h"))
 
 
+def wait_same(page, ids, expected, tol=1.0, timeout=15.0):
+    """Poll until `page`'s boxes match `expected` (True), or give up after `timeout` s (False).
+    A second client's mirror trails the first by a network hop (and the 200 ms slide), more so under load: a one-shot read races it."""
+    end = time.time() + timeout
+    while True:
+        try:
+            if same_rects(world(page, ids), expected, tol):
+                return True
+        except Exception:  # a node of `ids` not there yet
+            pass
+        if time.time() > end:
+            return False
+        time.sleep(0.1)
+
+
 def dom_rects(page, ids):
     return {i: box(page, i) for i in ids}
 
@@ -191,7 +206,7 @@ def run():
             wait_js(pb, "([g, a]) => VT.app.model.doc.nodes[g] && VT.app.model.doc.nodes[g].layoutActive === a", [g1, "radial"])
             settle(pb, g1, "radial")
             check(same_dom(dom_rects(pb, kids), dr), "Bob sees exactly the same positions (within 1 px)")
-            check(same_rects(world(pb, kids), ra, 0.01), "...and the same world coordinates")
+            check(wait_same(pb, kids, ra, 0.01), "...and the same world coordinates")
             check(pb.evaluate(f"document.querySelector('.group[data-node-id=\"{g1}\"]').getAttribute('data-layout')") == "radial", "Bob sees the layout name on the group")
             shot(pb, "03b_bob_mindmap")
             st = stored(pa, kids)
@@ -220,7 +235,7 @@ def run():
             check(pa.evaluate(f"document.querySelector('.group[data-node-id=\"{g1}\"] .group-layout-tag').textContent") == "〔ツリー→〕", "title shows ツリー→")
             shot(pa, "04_tree_right")
             settle(pb, g1, "tree")
-            check(same_rects(world(pb, kids), rt, 0.01), "Bob sees the same tree")
+            check(wait_same(pb, kids, rt, 0.01), "Bob sees the same tree")
             press_layout(pa, "tree", "down")
             settle(pa, g1, "tree")
             rd = world(pa, kids)
@@ -236,14 +251,14 @@ def run():
             check(center_ids(pa, g1) == [], "no center style in a grid")
             shot(pa, "06_grid")
             settle(pb, g1, "grid")
-            check(same_rects(world(pb, kids), rg, 0.01), "Bob sees the same grid")
+            check(wait_same(pb, kids, rg, 0.01), "Bob sees the same grid")
             press_layout(pa, "free")
             settle(pa, g1, "free")
             back = world(pa, kids)
             check(same_rects(back, rg, 1.0), "自由 keeps the arrangement it was switched from (the grid), it does not jump back to the old free positions")
             check(not same_rects(back, free0, 1.0), "...so these are no longer the original free positions (decision 2026-12-09)")
             settle(pb, g1, "free")
-            check(same_rects(world(pb, kids), back, 1.0), "Bob sees the same kept arrangement")
+            check(wait_same(pb, kids, back, 1.0), "Bob sees the same kept arrangement")
             shot(pa, "07_back_to_free")
 
             step("マインドマップ again with another center (C selected); Alice pulls a new box from the center: the layout places it, for both")
@@ -270,7 +285,7 @@ def run():
             check(abs(rn[nid]["x"] - 900) > 1 or abs(rn[nid]["y"] - 700) > 1, "the box was placed by the layout, not where the pointer was released")
             wait_js(pb, "id => !!VT.app.model.doc.nodes[id]", nid)
             settle(pb, g1)
-            check(same_rects(world(pb, kids2), rn, 0.01), "Bob sees the same positions including the new box")
+            check(wait_same(pb, kids2, rn, 0.01), "Bob sees the same positions including the new box")
             shot(pa, "08_new_box_placed")
 
             step("Two groups side by side: the second one becomes ツリー↓ while the first stays マインドマップ")
@@ -289,7 +304,7 @@ def run():
             shot(pa, "09_two_groups")
             settle(pb, g2, "tree")
             shot(pb, "09b_bob_two_groups")
-            check(same_rects(world(pb, kids2 + ka), allr, 0.01), "Bob sees the same arrangement of both groups")
+            check(wait_same(pb, kids2 + ka, allr, 0.01), "Bob sees the same arrangement of both groups")
 
             step("Dragging a box of the ツリー group out of its outline still takes it out of the group")
             sb = box(pa, ids["S"])
@@ -377,7 +392,7 @@ def run():
             check(pa.evaluate(f"document.querySelector('.group[data-node-id=\"{g1}\"]').getAttribute('data-layout')") == "radial", "the inner group is still マインドマップ")
             shot(pa, "11b_nested_grid")
             settle(pb, g0, "grid")
-            check(same_rects(world(pb, kids2 + ka), world(pa, kids2 + ka), 0.01), "Bob sees the same nested arrangement")
+            check(wait_same(pb, kids2 + ka, world(pa, kids2 + ka), 0.01), "Bob sees the same nested arrangement")
             final_w = world(pa, kids2 + ka)
             final_dom = dom_rects(pa, kids2)
             final_layout = pa.evaluate("""() => { const r = {}; for (const id in VT.app.model.doc.nodes) { const n = VT.app.model.doc.nodes[id]; if (n.type === 'group') r[id] = n.layout; } return r; }""")
