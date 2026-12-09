@@ -365,6 +365,8 @@ VT.installMenus = function (app) {
       { key: 'create', label: 'ここにボックスを作る', action: function () { var id = app.createNodeAt(wp.x, wp.y); app.editor.begin(id, true); } }
     ].concat(VT.Kinds.createItems(app, wp), [ // メモを作る / 文章を作る / クラスを作る ... : one item per creatable kind of the registry
       { key: 'table', label: '表を作る', submenu: app.tableCreateItems(wp) },
+      { key: 'frame', label: 'ここに枠を作る', action: function () { app.createFrame(wp.x, wp.y, VT.Frames.DEFAULT_W, VT.Frames.DEFAULT_H); } }, // manual-size group (frames.js)
+      { key: 'frame-draw', label: '枠を描く…', action: function () { app.frames.arm(); } },
       { key: 'paste', label: '貼り付け', shortcut: 'Ctrl+V', action: function () { pasteHere(cp); } },
       { key: 'attach', label: '画像・ファイルを追加…', action: function () { VT.Attach.pick(cp); } },
       { separator: true },
@@ -447,6 +449,19 @@ VT.installMenus = function (app) {
     }));
     var cp0 = centerOfParent(gid);
     if (cp0) items.push(cp0);
+    items.push({ separator: true });
+    // frame (frames.js): manual size, title position, fill density, corner radius (colour / frame line: below)
+    if (g.fixed) {
+      var noKids = G.childrenOf(N, gid).length ? null : '中身が無い枠は、中身の大きさに合わせられません（自動サイズだと空のとき消えます）';
+      items.push(gate(why || noKids, { key: 'frame-auto', label: '枠を自動サイズに戻す', action: function () { app.setFrameFixed(gid, false); } }));
+      items.push(gate(why || noKids, { key: 'frame-fit', label: '内容に合わせる', action: function () { app.fitFrame(gid); } }));
+    } else {
+      items.push(gate(why, { key: 'frame-fix', label: '枠のサイズを固定', action: function () { app.setFrameFixed(gid, true); } }));
+    }
+    var F = VT.Frames, fa = function (k) { return g[k] == null ? '' : g[k]; };
+    items.push(gate(why, { key: 'tpos', label: '題の位置', submenu: optItems('tpos', F.TPOS, fa('tpos'), function (v) { app.setFrameAttr([gid], { tpos: v }); }, why) }));
+    items.push(gate(why, { key: 'fill', label: '塗りの濃さ', submenu: optItems('fillop', F.FILLS, fa('fillop'), function (v) { app.setFrameAttr([gid], { fillop: v }); }, why) }));
+    items.push(gate(why, { key: 'radius', label: '角丸', submenu: optItems('rx', F.RADII, fa('rx'), function (v) { app.setFrameAttr([gid], { rx: v }); }, why) }));
     items.push({ separator: true });
     items.push(gate(why, { key: 'ungroup', label: 'グループを解く', shortcut: 'Ctrl+Shift+G', action: function () { app.ungroupSelection(); } }));
     items.push(gate(why, { key: 'color', label: '色', submenu: colorItems('color', g.color || '', function (v) { app.setGroupColor(gid, v || ''); }, why) }));

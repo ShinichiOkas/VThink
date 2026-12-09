@@ -221,7 +221,8 @@ VT.Interaction.prototype.startMove = function (id, sp, wp, shift) {
 VT.Interaction.prototype.startResize = function (e, h, wp) {
   var app = this.app, n = app.model.node(h.nodeId);
   var drop = function (self) { try { self.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ } };
-  if (!n || !VT.Kinds.get(n).resizable || app.deniedByLock(h.nodeId)) { drop(this); return; }
+  // resizable kinds (picture, doc, class) and manual-size frames (a group with `fixed`, frames.js)
+  if (!n || !(VT.Kinds.get(n).resizable || (n.type === 'group' && n.fixed)) || app.deniedByLock(h.nodeId)) { drop(this); return; }
   if (!app.presence.acquire([h.nodeId], 'resize').length) { drop(this); return; }
   var cx = h.corner.charAt(1) === 'e' ? n.x + n.w : n.x, cy = h.corner.charAt(0) === 's' ? n.y + n.h : n.y;
   this.mode = 'resize';

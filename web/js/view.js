@@ -221,6 +221,9 @@ VT.View.prototype.renderGroups = function (model, ui, cam) {
       this.el('text', { 'class': 'group-layout-tag' }, g);                           // 5 active layout name
       var ga = ['n', 'e', 's', 'w'];                                                 // 6..9 connection handles (groups are nodes: lines attach to them)
       for (var gi = 0; gi < 4; gi++) this.el('circle', { 'class': 'handle', r: 5, 'data-anchor': ga[gi], 'data-node-id': gid }, g);
+      g._mark = null;
+      g._rzwrap = this.el('g', { 'class': 'rz-wrap' }, g);                           // 10 corner handles of a manual-size frame (VT.Resize, kinds.js)
+      g._rzwrap._mark = null;
       this.groupEls[gid] = g;
     }
     // keep depth order, but never re-insert an element that is already in place (that would
@@ -245,10 +248,21 @@ VT.View.prototype.renderGroups = function (model, ui, cam) {
     o.setAttribute('stroke-width', (ui.selection.nodes[gid] ? 2.2 : 1.4) / Math.max(cam.k, 0.5));
     hit.setAttribute('x', n.x); hit.setAttribute('y', n.y); hit.setAttribute('width', n.w); hit.setAttribute('height', n.h);
     hit.setAttribute('stroke-width', 10 / cam.k);
-    // optional tint (menu: 色)
-    if (n.color) { o.style.fill = n.color; o.style.fillOpacity = ui.dropGroupId === gid ? 0.2 : 0.12; o.style.stroke = n.color; }
-    else { o.style.fill = ''; o.style.fillOpacity = ''; o.style.stroke = ''; }
+    // corner radius (frames: rx) and optional tint (menu: 色) with its own opacity (fillop: 0 = no fill ... 1 = opaque)
+    var grx = n.rx != null && isFinite(Number(n.rx)) ? Number(n.rx) : 10;
+    o.setAttribute('rx', grx); o.setAttribute('ry', grx); hit.setAttribute('rx', grx); hit.setAttribute('ry', grx);
+    var hasOp = n.fillop != null && isFinite(Number(n.fillop));
+    if (n.color || hasOp) {
+      var fop = hasOp ? Math.max(0, Math.min(1, Number(n.fillop))) : 0.12;
+      o.style.fill = n.color || '#2b7de9';
+      o.style.fillOpacity = ui.dropGroupId === gid ? Math.max(fop, 0.2) : fop;
+      o.style.stroke = n.color || '';
+    } else { o.style.fill = ''; o.style.fillOpacity = ''; o.style.stroke = ''; }
     VT.View.applyGroupFrame(o, n, ui.selection.nodes[gid] ? 1 : 0, cam);
+    var rzw = g._rzwrap; // a manual-size frame: corner handles like a picture (kinds.js VT.Resize)
+    rzw.setAttribute('transform', 'translate(' + n.x + ',' + n.y + ')');
+    if (n.fixed) VT.Resize.render(this, rzw, n, ui, cam); else if (rzw._rz) rzw._rz.style.display = 'none';
+    g.setAttribute('data-fixed', n.fixed ? '1' : '0');
     var gp = [[n.x + n.w / 2, n.y], [n.x + n.w, n.y + n.h / 2], [n.x + n.w / 2, n.y + n.h], [n.x, n.y + n.h / 2]];
     for (var hj = 0; hj < 4; hj++) {
       var gh = g.childNodes[6 + hj], onA = ui.dropTargetId === gid && ui.dropAnchor === gh.getAttribute('data-anchor');
@@ -263,9 +277,11 @@ VT.View.prototype.renderGroups = function (model, ui, cam) {
     g.setAttribute('data-layout', n.layoutActive || 'free');
     var tw0 = Math.max(60, VT.Text.measureSmall(title) * 13 / 12 + 20), tagW = VT.Text.measureSmall(tagText) * 11 / 12 + 8;
     var tw = Math.min(n.w, tw0 + tagW);
-    tb.setAttribute('x', n.x); tb.setAttribute('y', n.y); tb.setAttribute('width', tw); tb.setAttribute('height', TH);
-    tt.setAttribute('x', n.x + 10); tt.setAttribute('y', n.y + TH - 7);
-    tag.setAttribute('x', n.x + tw0 - 6); tag.setAttribute('y', n.y + TH - 7);
+    var bx = n.tpos === 'center' ? n.x + Math.max(0, n.w - tw) / 2 : n.x; // title strip: top left (default) or top middle
+    g.setAttribute('data-tpos', n.tpos === 'center' ? 'center' : 'left');
+    tb.setAttribute('x', bx); tb.setAttribute('y', n.y); tb.setAttribute('width', tw); tb.setAttribute('height', TH);
+    tt.setAttribute('x', bx + 10); tt.setAttribute('y', n.y + TH - 7);
+    tag.setAttribute('x', bx + tw0 - 6); tag.setAttribute('y', n.y + TH - 7);
   }
   for (var oid in this.groupEls) {
     if (!seen[oid]) { this.layerGroups.removeChild(this.groupEls[oid]); delete this.groupEls[oid]; }

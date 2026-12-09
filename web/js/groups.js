@@ -5,6 +5,11 @@
 // bounds + padding + a title strip) in Model.rebuild() via VT.Groups.layout(). The sheet
 // root ('root') is the implicit root group. A group left with no children is removed in the
 // same transaction (drag-out, delete, ungroup).
+// Frames (G1, web/js/frames.js): a group with `fixed: true` is a MANUAL-SIZE group ("枠"): its outline is its own
+// stored x/y/w/h (the user sizes it), it is not fitted to the children and it is NOT removed when empty. Other
+// attributes: tpos 'left'|'center' (title position), fillop 0..1 (fill opacity; 0 = none), rx (corner radius),
+// plus the existing color (tint) / bcolor / bstyle / bwidth. With a layout (radial/tree/grid) the children are still
+// placed by the layout from the frame's top-left; only the outline stays manual.
 // Avatars: nodes sharing one contentId. Text edits go to the shared content, so every
 // avatar changes; each avatar keeps its own position, parent and edges.
 var VT = window.VT || (window.VT = {});
@@ -80,6 +85,8 @@ VT.Groups = {
       if (n.type !== 'group') { pos[nid] = { x: n.sx, y: n.sy }; return { x: n.sx, y: n.sy, w: n.w, h: n.h }; }
       if (rects[nid]) return rects[nid];
       var ks = kids[nid] || [], i;
+      // a manual-size frame: the outline is the stored rectangle whatever is inside
+      var fixedRect = n.fixed ? { x: +n.sx || 0, y: +n.sy || 0, w: n.w > 0 ? +n.w : 120, h: n.h > 0 ? +n.h : 80 } : null;
       var spec = layoutSpec(n);
       if (spec && ks.length) {
         var items = [], natural = {};
@@ -103,7 +110,7 @@ VT.Groups = {
           }
         }
         for (var rid in res.role) role[rid] = res.role[rid];
-        rects[nid] = { x: ox, y: oy, w: res.w + G.PAD * 2, h: res.h + G.PAD * 2 + G.TITLE_H };
+        rects[nid] = fixedRect || { x: ox, y: oy, w: res.w + G.PAD * 2, h: res.h + G.PAD * 2 + G.TITLE_H };
         return rects[nid];
       }
       var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, any = false, out1 = false;
@@ -115,6 +122,7 @@ VT.Groups = {
         minX = Math.min(minX, r.x); minY = Math.min(minY, r.y);
         maxX = Math.max(maxX, r.x + r.w); maxY = Math.max(maxY, r.y + r.h);
       }
+      if (fixedRect) { rects[nid] = fixedRect; return fixedRect; }
       var res2;
       if (any) {
         res2 = { x: minX - G.PAD, y: minY - G.PAD - G.TITLE_H, w: maxX - minX + G.PAD * 2, h: maxY - minY + G.PAD * 2 + G.TITLE_H };
@@ -222,12 +230,17 @@ VT.installGroups = function (app) {
   };
 
   // Innermost group whose outline contains world point p, skipping `skip` ids. 'root' if none.
-  app.groupAt = function (p, skip) {
+  // Among groups of the same depth (overlapping manual frames) the one drawn on top wins (render order: depth, id).
+  // `mover` (the node being dropped): a manual-size frame never joins a frame that is not bigger than itself
+  // (dragging a big frame over a small one must not turn it inside out).
+  app.groupAt = function (p, skip, mover) {
     var N = nodes(), best = 'root', bestDepth = -1;
     for (var id in N) {
       var n = N[id];
       if (n.type !== 'group' || (skip && skip[id])) continue;
-      if (G.contains(n, p) && n.depth > bestDepth) { best = id; bestDepth = n.depth; }
+      if (mover && mover.type === 'group' && (mover.fixed || n.fixed) && n.w * n.h <= mover.w * mover.h) continue;
+      if (!G.contains(n, p)) continue;
+      if (n.depth > bestDepth || (n.depth === bestDepth && id > best)) { best = id; bestDepth = n.depth; }
     }
     return best;
   };
@@ -241,7 +254,7 @@ VT.installGroups = function (app) {
     while (changed) {
       changed = false;
       for (var g in check) {
-        if (g === 'root' || (keep && keep[g]) || gone[g] || !N[g]) continue;
+        if (g === 'root' || (keep && keep[g]) || gone[g] || !N[g] || N[g].fixed) continue; // a manual-size frame stays even when empty
         var left = G.childrenOf(N, g).filter(function (c) { return !gone[c]; });
         if (left.length === 0) {
           gone[g] = true;
@@ -456,7 +469,7 @@ VT.installGroups = function (app) {
   // The group a drop would put node `id` in: the innermost one under its center.
   app.dropTarget = function (mv, id) {
     var n = nodes()[id];
-    return n ? app.groupAt(centerOf(n), mv.skip) : 'root';
+    return n ? app.groupAt(centerOf(n), mv.skip, n) : 'root';
   };
 
   // End of a move: each moved box/group goes into the group its center was dropped in
@@ -488,3 +501,6 @@ VT.installGroups = function (app) {
     app.model.relayout();
   };
 };
+
+// A manual-size frame (frames.js) can be shrunk to a small label-sized box, not only to the 60 x 36 of a text box.
+VT.Kinds.extend('group', { minSize: function () { return { w: 60, h: 40 }; } });

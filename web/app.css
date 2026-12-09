@@ -205,6 +205,7 @@ html, body {
 .group-title { font-size: 13px; fill: #3d4a5c; font-weight: 600; pointer-events: none; }
 .group.editing .group-title { display: none; }
 .group.locked .group-hit, .group.locked .group-title-bg { cursor: not-allowed; }
+#canvas.drawing-frame, #canvas.drawing-frame * { cursor: crosshair; } /* "枠を描く…": the next drag draws a frame (frames.js) */
 
 .avatar-mark { cursor: pointer; }
 .avatar-mark circle { fill: #8e4ec6; stroke: #fff; stroke-width: 1.5; }
