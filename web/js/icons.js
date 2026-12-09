@@ -179,6 +179,31 @@ VT.Icons = (function () {
       return { id: id, name: name, parsed: p, text: text };
     }, function (e) { app.toast('「' + name + '」を送れませんでした（' + e.message + '）'); return null; });
   };
+  // A file node holding an SVG -> the same node turned into an icon node (links, position, group kept; one undo step).
+  // The SVG goes through the strict sanitizer; if it cannot be sanitized (too big / complex / script-only ...) a toast says why and nothing changes.
+  I.fileNodeToIcon = function (nodeId) {
+    var app = VT.app, n = app.model.node(nodeId), c = n && app.model.doc.contents[n.contentId];
+    if (!c || !c.hash) return Promise.resolve(null);
+    var name = (c.name || 'icon').replace(/\.svg$/i, '') || 'icon';
+    return fetch(VT.Attach.blobUrl(c, false)).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }).then(function (raw) {
+      return I.importText(raw, name);
+    }).then(function (r) {
+      if (!r) return null;
+      var cur = app.model.node(nodeId);
+      if (!cur || cur.type !== 'file') return null; // changed / deleted meanwhile
+      var vb = r.parsed.viewBox, s = I.IMPORT_SIDE / Math.max(vb[2], vb[3]);
+      var w = Math.max(24, Math.round(vb[2] * s)), h = Math.max(24, Math.round(vb[3] * s)), cid = VT.newId('c');
+      app.history.mark();
+      app.model.apply({ type: 'batch', ops: [
+        { type: 'addContent', content: { id: cid, text: name, icon: r.id } },
+        { type: 'updateNode', id: nodeId, patch: { type: 'icon', contentId: cid, x: Math.round(cur.x + cur.w / 2 - w / 2), y: Math.round(cur.y + cur.h / 2 - h / 2), w: w, h: h } }
+      ] });
+      app.sel.only('node', nodeId);
+      app.requestRender();
+      app.toast('アイコンにしました（Ctrl+Z で元のファイルに戻せます）');
+      return nodeId;
+    });
+  };
   // A dropped / pasted SVG file -> an icon node around world point wp (+ off)
   I.addSvgFile = function (file, wp, off) {
     return I.importFile(file).then(function (r) {

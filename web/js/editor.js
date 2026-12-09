@@ -173,10 +173,14 @@ VT.Editor.prototype.position = function () {
   s.textAlign = '';
   var st = T.styleOf(this.app.model.doc.contents[n.contentId]); // the box's own font (text styling lives with the content)
   // a rich-text box shows its RAW markup while editing, which is wider / taller than the drawn text: grow the editor around the node
-  var ex = 0, ey = 0;
+  var ex = 0, ey = 0, wrapLines = 0;
   if (VT.TextRenderers.of(VT.Kinds.get(n)) === VT.TextRenderers.specs.rich) {
-    var rm = T.measure(this.ta.value, st);
-    ex = Math.max(0, rm.w + 8 - n.w); ey = Math.max(0, rm.h - n.h);
+    var rm = T.measure(this.ta.value, st), wrapW = VT.Kinds.get(n).wrapWidth ? VT.Kinds.get(n).wrapWidth(n) : null;
+    if (wrapW) { // a manual-size memo wraps at its own width: the editor keeps the node width and only grows downwards
+      rm = VT.TextRenderers.specs.rich.measureWrapped(this.ta.value, st, content, wrapW);
+      wrapLines = Math.max(1, Math.round(rm.th / st.lineH));
+      ey = Math.max(0, rm.h - n.h);
+    } else { ex = Math.max(0, rm.w + 8 - n.w); ey = Math.max(0, rm.h - n.h); }
   }
   s.left = ((n.x - ex / 2) * cam.k + cam.x) + 'px';
   s.top = ((n.y - ey / 2) * cam.k + cam.y) + 'px';
@@ -186,7 +190,7 @@ VT.Editor.prototype.position = function () {
   s.fontSize = (st.size * cam.k) + 'px';
   s.lineHeight = (st.lineH * cam.k) + 'px';
   s.color = st.color;
-  var lines = this.ta.value.split('\n').length;
+  var lines = wrapLines || this.ta.value.split('\n').length;
   var padY = Math.max(0, ((n.h + ey) * cam.k - lines * st.lineH * cam.k) / 2 - 2);
   s.padding = padY + 'px ' + (4 * cam.k) + 'px';
 };

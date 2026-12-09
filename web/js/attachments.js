@@ -167,12 +167,6 @@ VT.Attach = {
     function next() {
       if (i >= files.length) return Promise.resolve();
       var f = files[i++];
-      if (VT.Icons && VT.Icons.isSvg(f) && f.size <= 4 * VT.SvgSanitize.MAX_BYTES) { // an SVG is sanitized and shown as an icon node (icons.js), never put into the page as it came
-        return f.text().then(function (raw) {
-          if (VT.SvgSanitize.parse(raw).ok) return VT.Icons.addSvgFile(f, wp, off).then(function () { off += 24; });
-          return placeFile(f); // not sanitizable (script-only, no size, too complex ...): attached as a file, nothing is drawn from it
-        }).then(next);
-      }
       return placeFile(f).then(next);
     }
     function placeFile(f) {
@@ -184,8 +178,9 @@ VT.Attach = {
       if (f.size > 1024 * 1024) app.toast('「' + name + '」を送っています…');
       var isImg = !!A.IMAGE_MIMES[(f.type || '').toLowerCase()];
       var dims = isImg ? A.imageSize(f).catch(function () { return null; }) : Promise.resolve(null);
-      return Promise.all([A.upload(f), dims]).then(function (r) {
-        var info = r[0], d = r[1];
+      var svgOk = !isImg && VT.Thumbs && VT.Thumbs.kindOf({ name: name, mime: f.type }) === 'svg' ? VT.Thumbs.probeSvg(f) : Promise.resolve(null); // an SVG the browser can draw (<= 20 MB) is a thumbnail card, else the one-line file
+      return Promise.all([A.upload(f), dims, svgOk]).then(function (r) {
+        var info = r[0], d = r[1], svgPic = r[2];
         var kind = d && d.w > 0 && d.h > 0 ? 'image' : 'file';
         var w, h;
         if (kind === 'image') {
@@ -196,7 +191,7 @@ VT.Attach = {
           w = Math.max(180, Math.min(320, Math.max(VT.Text.measure(name).w + 44, VT.Text.measureSmall(sizeLine) + 60)));
           h = A.FILE_H;
           if (VT.DocView && VT.DocView.expects(name, f.type)) { w = VT.DocView.DEFAULT.w; h = VT.DocView.DEFAULT.h; } // an .md / .html is shown as a scrollable document (docview.js)
-          else if (VT.Thumbs && VT.Thumbs.expectsThumb(name, f.type)) { w = VT.Thumbs.BIG.w; h = VT.Thumbs.BIG.h; } // a thumbnail card (thumbs.js), not the one-line file row
+          else if (svgPic || (VT.Thumbs && VT.Thumbs.expectsThumb(name, f.type))) { w = VT.Thumbs.BIG.w; h = VT.Thumbs.BIG.h; } // a thumbnail card (thumbs.js), not the one-line file row
         }
         var cid = VT.newId('c'), nid = VT.newId('n');
         app.history.mark(); // one dropped file = one undo step
@@ -221,8 +216,8 @@ VT.Attach = {
   addText: function (text, client) {
     var app = VT.app;
     var wp = VT.Attach.clientToWorld(client);
-    if (VT.Icons && VT.Icons.looksLikeSvgText(text)) { // pasted SVG source -> a sanitized icon node
-      return VT.Icons.addSvgFile(new File([text], 'pasted.svg', { type: 'image/svg+xml' }), wp, 0);
+    if (VT.Icons && VT.Icons.looksLikeSvgText(text)) { // pasted SVG source -> an attached .svg file (thumbnail card, original kept)
+      return VT.Attach.addFiles([new File([text], 'pasted.svg', { type: 'image/svg+xml' })], client);
     }
     if (VT.Table.parseTSV(text)) { // tab-separated (Excel, spreadsheets): a table with those cells
       app.history.mark();

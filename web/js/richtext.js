@@ -125,9 +125,10 @@ VT.RichText = (function () {
   // text + base style -> lines of positioned-by-width runs; null = draw it plain (no markup, no lead badge)
   //   lead: width reserved at the start of the FIRST line (an in-line badge, badges.js)
   // force: lay out even plain text (innerRects needs the positions); withMarks: split at the inner-node markers (see parse)
-  function layout(text, st, lead, force, withMarks) {
+  // maxW (a memo of manual size, kinds `wrapWidth`): break the lines at this width (words / CJK characters); implies `force`
+  function layout(text, st, lead, force, withMarks, maxW) {
     var P = parse(text, withMarks);
-    if (P.plain && !lead && !force) return null;
+    if (P.plain && !lead && !force && !maxW) return null;
     var T = VT.Text, lines = [{ runs: [], w: 0, size: 0 }];
     P.runs.forEach(function (r) {
       var size = r.size != null ? r.size : Math.max(6, Math.round(st.size * r.rel)), bold = st.bold || r.b, italic = st.italic || r.i;
@@ -139,16 +140,67 @@ VT.RichText = (function () {
         ln.w += w; ln.size = Math.max(ln.size, size);
       });
     });
-    var total = 0, maxW = 0;
+    if (maxW) lines = wrapLines(lines, st, maxW, lead || 0);
+    var total = 0, widest = 0;
     lines.forEach(function (ln, idx) {
       if (idx === 0) ln.w += lead || 0;
       ln.h = T.lineHeight(ln.size || st.size);
-      total += ln.h; maxW = Math.max(maxW, ln.w);
+      total += ln.h; widest = Math.max(widest, ln.w);
     });
-    return { lines: lines, w: maxW, h: total };
+    return { lines: lines, w: widest, h: total };
+  }
+
+  // Break every laid-out line at `maxW` (the first one has `lead` less room: the in-line badge). Break units: a Latin word,
+  // a run of blanks, or one character (so Japanese breaks anywhere); closing punctuation never starts a line (it hangs over).
+  // Blanks at a break are dropped. A word wider than the line is cut by characters. Runs keep their style (and inner-node tags).
+  var NO_START = '、。，．,.）)」』】〕］｝〉》！？!?・：；ー々ゝゞぁぃぅぇぉっゃゅょァィゥェォッャュョ';
+  function wrapLines(lines, st, maxW, lead) {
+    var out = [];
+    lines.forEach(function (ln) {
+      var cur = { runs: [], w: 0, size: 0 }, avail = maxW - (out.length ? 0 : lead);
+      function brk() { out.push(cur); cur = { runs: [], w: 0, size: 0 }; avail = maxW; }
+      function put(r, t, w) {
+        var last = cur.runs[cur.runs.length - 1];
+        if (last && last.src === r) { last.t += t; last.w += w; }
+        else cur.runs.push({ t: t, size: r.size, bold: r.bold, italic: r.italic, color: r.color, w: w, sizeDiff: r.sizeDiff, inn: r.inn, src: r });
+        cur.w += w; cur.size = Math.max(cur.size, r.size);
+      }
+      ln.runs.forEach(function (r) {
+        var bold = st.bold || r.bold, italic = st.italic || r.italic;
+        var wd = function (s) { return widthOf(s, r.size, bold, italic, st.family); };
+        var units = r.t.match(/[\x21-\x7e]+|[ \t]+|[\s\S]/gu) || [];
+        units.forEach(function (u) {
+          var w = wd(u), blank = /^[ \t]+$/.test(u);
+          if (blank) { if (cur.w > 0 && cur.w + w <= avail) put(r, u, w); return; } // a blank that does not fit is dropped (the break)
+          if (cur.w > 0 && cur.w + w > avail && NO_START.indexOf(u) < 0) brk();
+          if (w > avail && u.length > 1) { // a word wider than a whole line: by characters
+            Array.from(u).forEach(function (ch) {
+              var cw = wd(ch);
+              if (cur.w > 0 && cur.w + cw > avail) brk();
+              put(r, ch, cw);
+            });
+            return;
+          }
+          put(r, u, w);
+        });
+      });
+      out.push(cur);
+    });
+    return out;
+  }
+
+  // the width a node's text wraps at (kind `wrapWidth(n)`, memo of manual size) or null = never wraps
+  function wrapOf(n) {
+    var k = n && n.type ? VT.Kinds.get(n) : null, w = k && k.wrapWidth ? k.wrapWidth(n) : null;
+    return w > 0 ? w : null;
   }
 
   var rich = {
+    // size of the text wrapped at maxW (no node needed: the least height a memo of manual size may have, kinds minHeightAt)
+    measureWrapped: function (text, st, content, maxW) {
+      var T = VT.Text, lead = VT.Badges ? VT.Badges.leadW(content) : 0, L = layout(text, st, lead, true, false, maxW);
+      return { w: Math.max(T.MIN_W, Math.ceil(L.w) + T.PAD_X * 2), h: Math.max(T.MIN_H, L.h + T.PAD_Y * 2), tw: L.w, th: L.h };
+    },
     measure: function (text, st, content) {
       var T = VT.Text, lead = VT.Badges ? VT.Badges.leadW(content) : 0, L = layout(text, st, lead);
       if (!L) { // no markup: the original measure, plus the bare text block (tw / th) for kinds that pad it themselves
@@ -163,7 +215,7 @@ VT.RichText = (function () {
       };
     },
     layout: function (view, label, text, n, st, content) {
-      var lead = VT.Badges ? VT.Badges.leadW(content) : 0, L = layout(text, st, lead);
+      var lead = VT.Badges ? VT.Badges.leadW(content) : 0, L = layout(text, st, lead, false, false, wrapOf(n));
       if (!L) { VT.TextRenderers.specs.plain.layout(view, label, VT.Inner.strip(text), n, st, content); return; }
       while (label.firstChild) label.removeChild(label.firstChild);
       label.style.whiteSpace = 'pre';
@@ -192,7 +244,7 @@ VT.RichText = (function () {
     innerRects: function (text, st, n, content) {
       var out = {}, lead = VT.Badges ? VT.Badges.leadW(content) : 0;
       if (!VT.Inner.split(text).marks.length) return out;
-      var L = layout(text, st, lead, true, true), y = (n.h - L.h) / 2;
+      var L = layout(text, st, lead, true, true, wrapOf(n)), y = (n.h - L.h) / 2;
       L.lines.forEach(function (ln, idx) {
         var x = (n.w - ln.w) / 2 + (idx === 0 ? lead || 0 : 0), got = {};
         ln.runs.forEach(function (r) {
@@ -211,7 +263,7 @@ VT.RichText = (function () {
     leadAt: function (text, st, n, content) {
       var lead = VT.Badges ? VT.Badges.leadW(content) : 0;
       if (!lead) return null;
-      var L = layout(text, st, lead);
+      var L = layout(text, st, lead, false, false, wrapOf(n));
       return { x: (n.w - L.lines[0].w) / 2, y: (n.h - L.h) / 2 + L.lines[0].h / 2 };
     }
   };

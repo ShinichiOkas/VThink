@@ -21,6 +21,8 @@
 //   fit(n, content, style) -> {w, h}  minimum size for the content (resizable kinds: grow only)
 //   resizable  true -> 4 corner handles (VT.Resize below);  keepAspect  (pictures) ratio kept unless Shift;
 //              minSize(n, content) / maxSize(n, content) -> {w, h}
+//              fixedOnResize  a drag marks the node manual-size (n.fixed; memo);  fitWhen(n)  `fit` applies only then
+//              wrapWidth(n) -> px | null  the text wraps at this width (richtext.js);  minHeightAt(n, content, w)  least height at width w
 //   render(view, g, n, model, ui, cam)  draws the kind's face inside the node's <g> (after the base box)
 //   ownLabel   true -> the base centered label is not drawn (the kind draws its own text)
 //   avatar / textStyle / composite  capabilities (inherited flags): may have avatars / takes the
@@ -135,7 +137,7 @@ VT.Kinds = {
   // the others re-measure around their centre (the original box behaviour).
   sizeFor: function (n, content) {
     var k = this.get(n), st = VT.Text.styleOf(content), m, cx, cy;
-    if (k.fit) {
+    if (k.fit && (!k.fitWhen || k.fitWhen(n))) { // fitWhen: only some nodes of the kind are manual-size (memo: n.fixed)
       m = k.fit(n, content, st);
       var w = Math.max(n.w, m.w), h = Math.max(n.h, m.h);
       return w === n.w && h === n.h ? null : { w: w, h: h };
@@ -223,7 +225,10 @@ VT.Resize = {
 
   limits: function (n, content) {
     var k = VT.Kinds.get(n), max = k.maxSize ? k.maxSize(n, content) : null;
-    return { min: VT.Kinds.minSizeOf(n, content), max: max || { w: this.MAX_SIDE, h: this.MAX_SIDE } };
+    var lim = { min: VT.Kinds.minSizeOf(n, content), max: max || { w: this.MAX_SIDE, h: this.MAX_SIDE } };
+    // minHeightAt(n, content, w): the least height at a given width (memo: the wrapped text must fit)
+    if (k.minHeightAt) lim.minHAt = function (w) { return k.minHeightAt(n, content, w); };
+    return lim;
   },
 
   render: function (view, g, n, ui, cam) {
@@ -258,7 +263,9 @@ VT.Resize = {
     var fx = sx > 0 ? start.x : start.x + start.w, fy = sy > 0 ? start.y : start.y + start.h;
     var w = sx * (p.x - fx), h = sy * (p.y - fy);
     if (!keepAspect) {
-      w = Math.min(max.w, Math.max(min.w, w)); h = Math.min(max.h, Math.max(min.h, h));
+      w = Math.min(max.w, Math.max(min.w, w));
+      var minH = lim.minHAt ? Math.min(max.h, Math.max(min.h, lim.minHAt(Math.round(w)))) : min.h;
+      h = Math.min(max.h, Math.max(minH, h));
     } else {
       var k = Math.max(w / start.w, h / start.h);
       var kmin = Math.max(min.w / start.w, min.h / start.h), kmax = Math.min(max.w / start.w, max.h / start.h);

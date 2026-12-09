@@ -876,7 +876,14 @@ def run_probes(page):
             kind = page.evaluate("id => VT.app.model.doc.nodes[id].type", new[-1] if new else ids[0])
             break
         time.sleep(0.1)
-    P["I1"] = (kind in ("image", "icon"), f"an .svg dropped becomes node type {kind}")
+    shown = False
+    if kind == "file":  # an attached SVG is a file node with a thumbnail of the original (right-click 'アイコンにする' makes it an icon)
+        try:
+            page.wait_for_selector('.att-face[data-thumb="ok"]', timeout=4000)
+            shown = True
+        except Exception:
+            shown = False
+    P["I1"] = (kind in ("image", "icon") or (kind == "file" and shown), f"an .svg dropped becomes node type {kind}" + (" with its thumbnail" if shown else ""))
     # G1: a frame can be widened by its corner (manual size)
     ids2 = node_ids(page)
     page.mouse.click(a["cx"], a["cy"])
