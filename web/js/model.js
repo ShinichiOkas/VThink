@@ -94,7 +94,6 @@ function toYMap(obj) {
 //   {type:'addEdge', edge}
 //   {type:'updateEdge', id, patch}         patch: any of label, dir, from, to
 //   {type:'removeEdge', id}
-//   {type:'batch', ops}                    several ops in one transaction
 //   {type:'clear'}
 //   {type:'load', doc}                     replace everything with a plain JSON doc
 //   {type:'addContent', content}           (stage 3) a new content, e.g. when an avatar is unlinked
@@ -159,9 +158,6 @@ VT.Model.prototype.applyOne = function (op) {
       case 'removeEdge':
         if (!E.has(op.id)) return;
         E.delete(op.id);
-        break;
-      case 'batch': // several ops in this one transaction (group move, multi delete)
-        for (var bi = 0; bi < op.ops.length; bi++) self.apply(op.ops[bi]);
         break;
       case 'clear':
         N.forEach(function (_, k) { N.delete(k); });

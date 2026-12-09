@@ -79,7 +79,8 @@ var VT = window.VT || (window.VT = {});
     app.model.apply({
       type: 'addNode',
       content: { id: cid, text: '' },
-      node: { id: nid, type: 'text', parentId: 'root', contentId: cid, x: wx - mm.w / 2, y: wy - mm.h / 2, w: mm.w, h: mm.h }
+      // inside a group's outline = a new box of that group
+      node: { id: nid, type: 'text', parentId: app.groupAt ? app.groupAt({ x: wx, y: wy }) : 'root', contentId: cid, x: wx - mm.w / 2, y: wy - mm.h / 2, w: mm.w, h: mm.h }
     });
     return nid;
   };
@@ -104,6 +105,7 @@ var VT = window.VT || (window.VT = {});
     app.toast({ forward: '矢印: →', both: '矢印: ↔', none: '矢印: なし' }[next]);
   };
 
+  VT.installGroups(app); // groups (囲み) and avatars (化身): stage 3
   app.editor = new VT.Editor(app, document.getElementById('editor'));
   app.interaction = new VT.Interaction(app);
 
@@ -114,7 +116,8 @@ var VT = window.VT || (window.VT = {});
     app.toast(winner.name + ' さんが先に掴みました');
   };
 
-  app.model.onChange(function () { app.requestRender(); });
+  // avatars appear/disappear with edits: re-derive whose locks cover which avatars
+  app.model.onChange(function () { app.presence.recompute(); app.requestRender(); });
 
   // ---------- toolbar: sheet, connection status, people ----------
   var elStatus = document.getElementById('status');

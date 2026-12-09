@@ -181,3 +181,19 @@ html, body {
 .att-ext { font-size: 8px; font-weight: 700; fill: #3d5a80; }
 .att-name { font-size: 14px; fill: #222; }
 .att-size { font-size: 11px; fill: #777; }
+/* ---------- stage 3: groups (囲み) and avatars (化身) ---------- */
+.group-outline { fill: rgba(43, 125, 233, 0.035); stroke: #7a8aa0; stroke-dasharray: none; pointer-events: none; }
+.group.selected .group-outline { stroke: #2b7de9; }
+.group.drop-target .group-outline { stroke: #2b7de9; stroke-dasharray: 6 4; fill: rgba(43, 125, 233, 0.09); }
+.group-hit { fill: none; stroke: transparent; pointer-events: stroke; cursor: move; }
+.group-title-bg { fill: rgba(122, 138, 160, 0.14); pointer-events: all; cursor: move; rx: 6px; }
+.group.selected .group-title-bg { fill: rgba(43, 125, 233, 0.18); }
+.group-title { font-size: 13px; fill: #3d4a5c; font-weight: 600; pointer-events: none; }
+.group.editing .group-title { display: none; }
+.group.locked .group-hit, .group.locked .group-title-bg { cursor: not-allowed; }
+
+.avatar-mark { cursor: pointer; }
+.avatar-mark circle { fill: #8e4ec6; stroke: #fff; stroke-width: 1.5; }
+.avatar-mark text { font-size: 11px; font-weight: 700; fill: #fff; pointer-events: none; }
+.node.avatar .box { stroke: #8e4ec6; }
+.node.avatar.selected .box { stroke: #2b7de9; }

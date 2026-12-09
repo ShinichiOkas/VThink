@@ -43,6 +43,10 @@ VT.Interaction.prototype.toWorld = function (p) {
 VT.Interaction.prototype.hit = function (target) {
   var t = target && target.closest ? target : null;
   if (!t) return { kind: 'empty' };
+  var am = t.closest('.avatar-mark');
+  if (am) return { kind: 'avatar-mark', nodeId: am.getAttribute('data-node-id') };
+  var gg = t.closest('.group-grab'); // a group's outline or title strip
+  if (gg) return { kind: 'group', nodeId: gg.getAttribute('data-node-id') };
   var h = t.closest('.handle');
   if (h) return { kind: 'handle', nodeId: h.getAttribute('data-node-id'), anchor: h.getAttribute('data-anchor') };
   var band = t.closest('.edge-band');
@@ -83,18 +87,30 @@ VT.Interaction.prototype.onDown = function (e) {
     return;
   }
   var h = this.hit(e.target);
-  // someone else is dragging/editing this box: it is visible but cannot be grabbed (spec 6)
-  if ((h.kind === 'handle' || h.kind === 'band' || h.kind === 'node') && app.deniedByLock(h.nodeId)) {
+  if (h.kind === 'avatar-mark') { // jump to the next avatar of this box
+    try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    app.jumpToNextAvatar(h.nodeId);
+    return;
+  }
+  // someone else is dragging/editing this box (or moving a group it is in): it is visible
+  // but cannot be grabbed (spec 6)
+  var grab = h.kind === 'node' || h.kind === 'group';
+  if (grab ? !app.movableByMe(h.nodeId) : ((h.kind === 'handle' || h.kind === 'band') && app.deniedByLock(h.nodeId))) {
     try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     return;
   }
-  var sel = app.sel, shift = e.shiftKey;
+  var sel = app.sel, shift = e.shiftKey, altAvatar = false;
+  if (h.kind === 'node' && e.altKey && !shift) { // Alt+drag: drag out a new avatar, the original stays
+    var av = app.makeAvatar(h.nodeId, 0, 0);
+    if (av) { h = { kind: 'node', nodeId: av }; altAvatar = true; sel.clear(); }
+  }
   if (h.kind === 'handle' || h.kind === 'band') {
     this.mode = 'link';
     this.drag = { sourceId: h.nodeId, startScreen: sp, moved: false };
     sel.only('node', h.nodeId);
-  } else if (h.kind === 'node') {
+  } else if (grab) {
     this.startMove(h.nodeId, sp, wp, shift);
+    this.drag.altAvatar = altAvatar;
   } else if (h.kind === 'edge') {
     this.mode = null;
     if (shift) sel.toggle('edge', h.edgeId);
@@ -126,11 +142,14 @@ VT.Interaction.prototype.startMove = function (id, sp, wp, shift) {
   });
   if (skipped) app.toast(skipped.name + ' さんが操作中の箱は動かしません');
   var got = app.presence.acquire(ids, 'move');
-  var group = got.map(function (x) { var m = model.node(x); return { id: x, ox: m.x, oy: m.y }; });
+  // a selected group moves with everything inside it (groups.js); start positions are the
+  // stored ones (a group's outline itself is derived)
+  var mv = app.beginMove(got);
+  var group = mv.moving.map(function (x) { return { id: x, ox: mv.starts[x].x, oy: mv.starts[x].y }; });
   var n = model.node(id);
   this.mode = 'move';
   this.drag = {
-    nodeId: id, group: group, startWorld: wp, startScreen: sp, ox: n.x, oy: n.y,
+    nodeId: id, group: group, mv: mv, startWorld: wp, startScreen: sp, ox: n.x, oy: n.y,
     moved: false, shift: shift, wasSelected: wasSelected
   };
 };
@@ -165,6 +184,8 @@ VT.Interaction.prototype.onMove = function (e) {
     app.ui.guides = snapped.guides;
     var ops = d.group.map(function (g) { return { type: 'updateNode', id: g.id, patch: { x: g.ox + dx, y: g.oy + dy } }; });
     app.model.apply({ type: 'batch', ops: ops }); // one transaction: others see the group move as one
+    var tg = app.dropTarget(d.mv, d.nodeId); // the group a drop here puts it in: highlighted
+    app.ui.dropGroupId = tg !== 'root' ? tg : null;
   } else if (this.mode === 'marquee') {
     if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
     d.moved = true;
@@ -204,9 +225,17 @@ VT.Interaction.prototype.onUp = function (e) {
     app.ui.guides = [];
     app.presence.release();
     if (!d.moved) {
+      app.abortMove();
+      if (d.altAvatar) { // Alt+click without a drag: no avatar after all
+        app.model.apply({ type: 'removeNode', id: d.nodeId });
+        app.sel.clear();
+      }
       // a click (no drag): Shift+click on a selected box drops it; a plain click selects only it
-      if (d.shift && d.wasSelected) app.sel.remove('node', d.nodeId);
+      else if (d.shift && d.wasSelected) app.sel.remove('node', d.nodeId);
       else if (!d.shift) app.sel.only('node', d.nodeId);
+    } else {
+      // dropped outside its group = leaves it; onto another group = joins it
+      app.endMove(d.mv);
     }
   } else if (mode === 'marquee') {
     app.ui.marquee = null;
@@ -239,7 +268,7 @@ VT.Interaction.prototype.cancel = function () {
   this.app.ui.dropTargetId = null;
   this.app.ui.marquee = null;
   this.app.ui.dropAnchor = null;
-  if (mode === 'move' && d) this.app.presence.release();
+  if (mode === 'move' && d) { this.app.presence.release(); this.app.abortMove(); }
   this.app.requestRender();
 };
 
@@ -250,6 +279,7 @@ VT.Interaction.prototype.dropFromGroup = function (nodeId) {
   if (this.mode !== 'move' || !d || !d.group) return false;
   var before = d.group.length;
   d.group = d.group.filter(function (g) { return g.id !== nodeId; });
+  if (d.mv) d.mv.top = d.mv.top.filter(function (x) { return x !== nodeId; });
   if (d.group.length === before) return false;
   if (!d.group.length) this.cancel();
   return true;
@@ -280,7 +310,7 @@ VT.Interaction.prototype.snap = function (n, x, y, exclude) {
   var nodes = app.model.doc.nodes;
   var mx = [0, n.w / 2, n.w], my = [0, n.h / 2, n.h];
   for (var id in nodes) {
-    if (id === n.id || (exclude && exclude[id])) continue;
+    if (id === n.id || (exclude && exclude[id]) || nodes[id].type === 'group') continue; // not group outlines
     var o = nodes[id];
     var ox = [o.x, o.x + o.w / 2, o.x + o.w], oy = [o.y, o.y + o.h / 2, o.y + o.h];
     for (var i = 0; i < 3; i++) for (var j = 0; j < 3; j++) {
@@ -308,8 +338,8 @@ VT.Interaction.prototype.onDblClick = function (e) {
   var app = this.app;
   // pointer capture retargets click/dblclick to the svg, so hit-test by position
   var h = this.hit(document.elementFromPoint(e.clientX, e.clientY));
-  if (h.kind === 'node' || h.kind === 'band' || h.kind === 'handle') {
-    app.editor.begin(h.nodeId, false); // refuses (with a toast) if someone else holds the box
+  if (h.kind === 'node' || h.kind === 'band' || h.kind === 'handle' || h.kind === 'group') {
+    app.editor.begin(h.nodeId, false); // refuses (with a toast) if someone else holds the box; a group: its title
   } else if (h.kind === 'edge') {
     app.editor.beginEdge(h.edgeId); // edge label; refuses if someone else is editing it
   } else if (h.kind === 'empty') {
@@ -343,6 +373,9 @@ VT.Interaction.prototype.onKeyDown = function (e) {
   if (mod && z && !e.shiftKey) { e.preventDefault(); app.undo(); return; }
   if (mod && ((z && e.shiftKey) || y)) { e.preventDefault(); app.redo(); return; }
   app.history.mark(); // one key press = one undo step
+  // groups and avatars (stage 3); e.code so Shift does not change the key
+  if (mod && e.code === 'KeyG') { e.preventDefault(); if (e.shiftKey) app.ungroupSelection(); else app.groupSelection(); return; }
+  if (mod && e.code === 'KeyD') { e.preventDefault(); if (e.shiftKey) app.unlinkSelection(); else app.avatarSelection(); return; }
   if (e.code === 'Space') {
     e.preventDefault();
     this.spaceDown = true;
@@ -350,22 +383,9 @@ VT.Interaction.prototype.onKeyDown = function (e) {
   } else if (e.key === 'Delete') {
     // Backspace is deliberately ignored: after Enter commits text the box stays
     // selected, and a reflex Backspace must not wipe the whole box.
-    var nids = app.sel.nodeIds(), eids = app.sel.edgeIds();
-    if (!nids.length && !eids.length) return;
+    if (!app.sel.nodeIds().length && !app.sel.edgeIds().length) return;
     e.preventDefault();
-    var ops = [], blocked = null;
-    eids.forEach(function (id) {
-      if (app.presence.lockedByOther(id)) { blocked = blocked || id; return; } // label being edited: keep it
-      ops.push({ type: 'removeEdge', id: id });
-    });
-    nids.forEach(function (id) {
-      if (app.presence.lockedByOther(id)) { blocked = blocked || id; return; } // someone holds it: keep it
-      ops.push({ type: 'removeNode', id: id }); // also removes its lines
-    });
-    if (blocked) app.deniedByLock(blocked);
-    app.model.apply({ type: 'batch', ops: ops }); // one transaction = one Ctrl+Z restores all
-    app.sel.clear();
-    app.requestRender();
+    app.deleteSelection(); // groups go with their insides; boxes someone holds stay (groups.js)
   } else if ((e.key === 'Enter' || e.key === 'F2') && app.sel.nodeIds().length === 1) {
     e.preventDefault();
     app.editor.begin(app.sel.nodeIds()[0], false);

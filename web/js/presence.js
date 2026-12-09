@@ -75,8 +75,31 @@ VT.Presence.prototype.release = function (nodeId) {
   this.aw.setLocalStateField('lock', null);
 };
 
+// Editing content locks every avatar of it (spec 3.3): an 'edit' lock on one node also
+// claims all nodes with the same contentId. Moving locks only that node.
+VT.Presence.prototype.recompute = function () {
+  if (this.app.model) this.app.ui.locks = this.expand(this.rawClaims || []);
+};
+
+VT.Presence.prototype.expand = function (raw) {
+  var claims = {}, nodes = this.app.model ? this.app.model.doc.nodes : {};
+  function claim(nodeId, c) {
+    var o = claims[nodeId];
+    if (!o || c.clientID < o.clientID) claims[nodeId] = c;
+  }
+  for (var i = 0; i < raw.length; i++) {
+    var c = raw[i];
+    claim(c.nodeId, c);
+    var n = nodes[c.nodeId];
+    if (c.kind === 'edit' && n && n.type !== 'group') {
+      for (var k in nodes) if (k !== c.nodeId && nodes[k].contentId === n.contentId && nodes[k].type !== 'group') claim(k, c);
+    }
+  }
+  return claims;
+};
+
 VT.Presence.prototype.refresh = function () {
-  var me = this.me(), claims = {}, peers = [];
+  var me = this.me(), raw = [], peers = [];
   this.aw.getStates().forEach(function (st, id) {
     if (!st) return;
     var u = st.user || { name: '?', color: '#888' };
@@ -84,12 +107,11 @@ VT.Presence.prototype.refresh = function () {
     var l = st.lock;
     if (!l) return;
     var ids = l.nodeIds || (l.nodeId ? [l.nodeId] : []);
-    for (var i = 0; i < ids.length; i++) {
-      var c = claims[ids[i]];
-      if (!c || id < c.clientID) claims[ids[i]] = { clientID: id, name: u.name, color: u.color, kind: l.kind };
-    }
+    for (var i = 0; i < ids.length; i++) raw.push({ nodeId: ids[i], clientID: id, name: u.name, color: u.color, kind: l.kind });
   });
   peers.sort(function (a, b) { return a.clientID - b.clientID; });
+  this.rawClaims = raw;
+  var claims = this.expand(raw);
   this.app.ui.me = me;
   this.app.ui.locks = claims;
   this.app.ui.peers = peers;

@@ -7,6 +7,8 @@ VT.View = function (svg) {
   this.viewport = svg.querySelector('#viewport');
   this.layerNodes = svg.querySelector('#layer-nodes');
   this.layerEdges = svg.querySelector('#layer-edges');
+  this.layerGroups = svg.querySelector('#layer-groups');
+  this.groupEls = {};
   this.layerGuides = svg.querySelector('#layer-guides');
   this.layerLocks = svg.querySelector('#layer-locks');
   this.layerCursors = svg.querySelector('#layer-cursors');
@@ -32,6 +34,7 @@ VT.View.prototype.render = function (app) {
   var gs = 24 * cam.k;
   this.svg.style.backgroundSize = gs + 'px ' + gs + 'px';
   this.svg.style.backgroundPosition = cam.x + 'px ' + cam.y + 'px';
+  this.renderGroups(model, ui, cam);
   this.renderEdges(model, ui);
   this.renderNodes(model, ui, cam);
   this.renderGuides(ui, cam);
@@ -102,8 +105,12 @@ VT.View.prototype.renderCursors = function (ui, cam) {
 
 VT.View.prototype.renderNodes = function (model, ui, cam) {
   var nodes = model.doc.nodes, seen = {};
+  // avatars: how many nodes share each content (spec 3.3)
+  var share = {};
+  for (var sid in nodes) if (nodes[sid].type !== 'group') share[nodes[sid].contentId] = (share[nodes[sid].contentId] || 0) + 1;
   for (var id in nodes) {
     var n = nodes[id];
+    if (n.type === 'group') continue; // drawn by renderGroups
     seen[id] = true;
     var g = this.nodeEls[id];
     if (!g) {
@@ -114,6 +121,10 @@ VT.View.prototype.renderNodes = function (model, ui, cam) {
       var anchors = ['n', 'e', 's', 'w'];
       for (var i = 0; i < 4; i++) this.el('circle', { 'class': 'handle', r: 5, 'data-anchor': anchors[i], 'data-node-id': id }, g);
       this.el('title', null, g); // tooltip while someone else holds the box
+      var mk = this.el('g', { 'class': 'avatar-mark', 'data-node-id': id }, g); // childNodes[8]
+      this.el('circle', { r: 9 }, mk);
+      this.el('text', { 'text-anchor': 'middle', y: 4 }, mk);
+      this.el('title', null, mk);
       g._text = null;
       this.nodeEls[id] = g;
     }
@@ -137,6 +148,17 @@ VT.View.prototype.renderNodes = function (model, ui, cam) {
       this.layoutLabel(label, text, n);
       g._text = text; g._w = n.w; g._h = n.h;
     }
+    var cnt = share[n.contentId] || 1, mark = g.childNodes[8];
+    if (cnt > 1) {
+      cls += ' avatar';
+      mark.style.display = '';
+      mark.setAttribute('transform', 'translate(' + n.w + ',0) scale(' + (1 / cam.k) + ')');
+      if (mark.childNodes[1].textContent !== String(cnt)) mark.childNodes[1].textContent = String(cnt);
+      mark.childNodes[2].textContent = '化身 ' + cnt + ' 個（クリックで次の化身へ）';
+    } else {
+      mark.style.display = 'none';
+    }
+    g.setAttribute('class', cls);
     var hp = [[n.w / 2, 0], [n.w, n.h / 2], [n.w / 2, n.h], [0, n.h / 2]];
     // keep handles a constant screen size
     var r = 5 / cam.k;
@@ -152,6 +174,59 @@ VT.View.prototype.renderNodes = function (model, ui, cam) {
   }
   for (var oid in this.nodeEls) {
     if (!seen[oid]) { this.layerNodes.removeChild(this.nodeEls[oid]); delete this.nodeEls[oid]; }
+  }
+};
+
+// Groups (stage 3): an outline with a title strip, auto-fitted to the children (geometry
+// comes from the model mirror). Outer groups first so inner ones are drawn on top.
+// Only the outline stroke and the title strip take the pointer: blank space inside a
+// group still pans / double-clicks like the sheet.
+VT.View.prototype.renderGroups = function (model, ui, cam) {
+  var nodes = model.doc.nodes, seen = {}, list = [];
+  for (var id in nodes) if (nodes[id].type === 'group') list.push(nodes[id]);
+  list.sort(function (a, b) { return a.depth - b.depth || (a.id < b.id ? -1 : 1); });
+  var TH = VT.Groups.TITLE_H, prev = null;
+  for (var i = 0; i < list.length; i++) {
+    var n = list[i], gid = n.id;
+    seen[gid] = true;
+    var g = this.groupEls[gid];
+    if (!g) {
+      g = this.el('g', { 'class': 'group', 'data-node-id': gid }, this.layerGroups);
+      this.el('rect', { 'class': 'group-outline', rx: 10, ry: 10 }, g);              // 0
+      this.el('rect', { 'class': 'group-title-bg group-grab', 'data-node-id': gid }, g); // 1
+      this.el('text', { 'class': 'group-title' }, g);                                // 2
+      this.el('rect', { 'class': 'group-hit group-grab', rx: 10, ry: 10, 'data-node-id': gid }, g); // 3
+      this.el('title', null, g);                                                     // 4
+      this.groupEls[gid] = g;
+    }
+    // keep depth order, but never re-insert an element that is already in place (that would
+    // break click/dblclick on it)
+    var want = prev ? prev.nextSibling : this.layerGroups.firstChild;
+    if (want !== g) this.layerGroups.insertBefore(g, want);
+    prev = g;
+    var cls = 'group';
+    var lk = ui.locks && ui.locks[gid];
+    if (lk && lk.clientID === ui.me) lk = null;
+    if (lk) cls += ' locked';
+    if (ui.selection.nodes[gid]) cls += ' selected';
+    if (ui.editingId === gid) cls += ' editing';
+    if (ui.dropGroupId === gid) cls += ' drop-target';
+    g.setAttribute('class', cls);
+    var tip = lk ? lk.name + ' さんが' + (lk.kind === 'edit' ? '編集中' : '移動中') + '（操作できません）' : '';
+    if (g.childNodes[4].textContent !== tip) g.childNodes[4].textContent = tip;
+    var o = g.childNodes[0], tb = g.childNodes[1], tt = g.childNodes[2], hit = g.childNodes[3];
+    o.setAttribute('x', n.x); o.setAttribute('y', n.y); o.setAttribute('width', n.w); o.setAttribute('height', n.h);
+    o.setAttribute('stroke-width', (ui.selection.nodes[gid] ? 2.2 : 1.4) / Math.max(cam.k, 0.5));
+    hit.setAttribute('x', n.x); hit.setAttribute('y', n.y); hit.setAttribute('width', n.w); hit.setAttribute('height', n.h);
+    hit.setAttribute('stroke-width', 10 / cam.k);
+    var title = model.textOf(gid) || '';
+    if (tt.textContent !== title) tt.textContent = title;
+    var tw = Math.min(n.w, Math.max(60, VT.Text.measureSmall(title) * 13 / 12 + 20));
+    tb.setAttribute('x', n.x); tb.setAttribute('y', n.y); tb.setAttribute('width', tw); tb.setAttribute('height', TH);
+    tt.setAttribute('x', n.x + 10); tt.setAttribute('y', n.y + TH - 7);
+  }
+  for (var oid in this.groupEls) {
+    if (!seen[oid]) { this.layerGroups.removeChild(this.groupEls[oid]); delete this.groupEls[oid]; }
   }
 };
 

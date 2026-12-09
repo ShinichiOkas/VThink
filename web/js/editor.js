@@ -105,6 +105,19 @@ VT.Editor.prototype.position = function () {
   if (!n) return;
   var cam = this.app.camera, T = VT.Text;
   var s = this.ta.style;
+  if (n.type === 'group') { // the title strip of a group
+    var tw = Math.max(160, Math.min(n.w, 320));
+    s.left = (n.x * cam.k + cam.x) + 'px';
+    s.top = (n.y * cam.k + cam.y) + 'px';
+    s.width = (tw * cam.k) + 'px';
+    s.height = (VT.Groups.TITLE_H * cam.k) + 'px';
+    s.fontSize = (13 * cam.k) + 'px';
+    s.lineHeight = (VT.Groups.TITLE_H * cam.k - 6) + 'px';
+    s.padding = '0 ' + (6 * cam.k) + 'px';
+    s.textAlign = 'left';
+    return;
+  }
+  s.textAlign = '';
   s.left = (n.x * cam.k + cam.x) + 'px';
   s.top = (n.y * cam.k + cam.y) + 'px';
   s.width = (n.w * cam.k) + 'px';
@@ -127,11 +140,21 @@ VT.Editor.prototype.onInput = function () {
   var n = model.node(this.nodeId);
   if (!n) return;
   var text = this.ta.value;
+  if (n.type === 'group') { // a group title: the outline keeps fitting its children
+    model.apply({ type: 'setText', contentId: n.contentId, text: text.replace(/\n/g, ' ') });
+    this.position();
+    return;
+  }
   var m = VT.Text.measure(text);
-  // grow/shrink around the center so the box does not jump while typing
-  var cx = n.x + n.w / 2, cy = n.y + n.h / 2;
-  model.apply({ type: 'setText', contentId: n.contentId, text: text });
-  model.apply({ type: 'updateNode', id: n.id, patch: { w: m.w, h: m.h, x: cx - m.w / 2, y: cy - m.h / 2 } });
+  // every avatar shows the same text: resize them all, each around its own center
+  var ops = [{ type: 'setText', contentId: n.contentId, text: text }], all = model.doc.nodes;
+  for (var id in all) {
+    var o = all[id];
+    if (o.contentId !== n.contentId || o.type === 'group') continue;
+    var cx = o.x + o.w / 2, cy = o.y + o.h / 2; // grow/shrink around the center so the box does not jump
+    ops.push({ type: 'updateNode', id: id, patch: { w: m.w, h: m.h, x: cx - m.w / 2, y: cy - m.h / 2 } });
+  }
+  model.apply({ type: 'batch', ops: ops });
   this.position();
 };
 
