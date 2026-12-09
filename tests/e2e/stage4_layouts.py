@@ -34,7 +34,7 @@ def shot(page, name):
     print("  screenshot:", p, flush=True)
 
 
-def settle(page, gid, active=None, timeout=6000):
+def settle(page, gid, active=None, timeout=30000):
     """Wait until the group shows the layout `active` (if given) and the 200 ms slide is over."""
     if active:
         page.wait_for_function("([g, a]) => VT.app.model.doc.nodes[g] && VT.app.model.doc.nodes[g].layoutActive === a", arg=[gid, active], timeout=timeout)

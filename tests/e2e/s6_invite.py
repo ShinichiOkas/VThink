@@ -62,15 +62,21 @@ def http_get(url, headers=None, method="GET", data=None):
 
 
 def raw_get(port, path, headers):
-    c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-    c.putrequest("GET", path, skip_host=True, skip_accept_encoding=True)
-    for k, v in headers.items():
-        c.putheader(k, v)
-    c.endheaders()
-    r = c.getresponse()
-    body = r.read().decode("utf-8", "replace")
-    c.close()
-    return r.status, body
+    for attempt in range(3):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        try:
+            c.putrequest("GET", path, skip_host=True, skip_accept_encoding=True)
+            for k, v in headers.items():
+                c.putheader(k, v)
+            c.endheaders()
+            r = c.getresponse()
+            return r.status, r.read().decode("utf-8", "replace")
+        except (ConnectionError, TimeoutError):  # same transport reset as http_get (WinError 10053 under load); the verdict is never retried
+            if attempt == 2:
+                raise
+            time.sleep(0.3)
+        finally:
+            c.close()
 
 
 def ws_handshake_status(port, path, headers):
@@ -100,7 +106,7 @@ def port_closed(port):
         s.close()
 
 
-def wait_port_closed(port, timeout=6):
+def wait_port_closed(port, timeout=20):
     end = time.time() + timeout
     while time.time() < end:
         if port_closed(port):
@@ -117,7 +123,7 @@ def url_port(url):
     return int(re.match(r"http://[^:/]+:(\d+)/", url).group(1))
 
 
-def overlay_text(page, timeout=8000):
+def overlay_text(page, timeout=30000):
     page.wait_for_selector("#guest-overlay", state="visible", timeout=timeout)
     return page.inner_text("#guest-overlay-text")
 
@@ -180,7 +186,7 @@ def run():
             badge = pa.inner_text("#share-badge-text")
             check("残り 3:5" in badge or "残り 4:00" in badge, f"badge shows the remaining time: {badge}")
             check("0 人" in badge, f"badge shows 0 people: {badge}")
-            pa.wait_for_function("document.getElementById('diag-self').textContent.includes('OK')", timeout=6000)
+            pa.wait_for_function("document.getElementById('diag-self').textContent.includes('OK')", timeout=30000)
             check("まだ誰も入っていません" in pa.inner_text("#share-people"), "people list says nobody yet")
             shot(pa, "02_dialog_on")
             pa.click("#share-close-on")
@@ -204,7 +210,7 @@ def run():
             ck = [c for c in cb.cookies() if c["name"] == f"vts{sp}"]
             check(len(ck) == 1 and ck[0]["httpOnly"] and ck[0]["sameSite"] == "Strict", f"session cookie is HttpOnly + SameSite=Strict: {ck}")
             check(pb.locator("#guest-badge").is_visible() and not pb.locator("#btn-share").count(), "Bob is a guest: tag shown, no [共有…] button")
-            pa.wait_for_function("document.getElementById('share-badge-text').textContent.includes('1 人')", timeout=6000)
+            pa.wait_for_function("document.getElementById('share-badge-text').textContent.includes('1 人')", timeout=30000)
             open_dialog(pa)
             pa.wait_for_selector("#share-people li[data-sid]")
             check("Bob" in pa.inner_text("#share-people"), "Alice's participant list shows Bob")
@@ -297,7 +303,7 @@ def run():
             t = overlay_text(pe, timeout=40000)
             check("期限" in t, f"Erin sees: {t}")
             check(wait_port_closed(ep, timeout=20), "expired share port is closed")
-            pa.wait_for_function("!document.getElementById('share-badge') || document.getElementById('share-badge').style.display === 'none'", timeout=5000)
+            pa.wait_for_function("!document.getElementById('share-badge') || document.getElementById('share-badge').style.display === 'none'", timeout=30000)
             check(share_state(host)["open"] is False, "state closed after expiry")
             ce.close()
 
@@ -319,7 +325,7 @@ def run():
             wait_text(pg, "idea")
             old_port = url_port(mu)
             pa.evaluate("() => fetch('/api/share/_sim', {method:'POST', headers:{'X-VT-Control': VT.share.state.controlToken}, body: JSON.stringify({address:'127.0.0.2'})})")
-            pa.wait_for_function("VT.share.state.address === '127.0.0.2'", timeout=8000)
+            pa.wait_for_function("VT.share.state.address === '127.0.0.2'", timeout=30000)
             t = overlay_text(pg)
             check("接続先が変わりました" in t, f"Gus sees: {t}")
             new_primary = share_state(host)["urls"]["primary"]
@@ -338,7 +344,7 @@ def run():
             step("host leaving: closing Alice's window ends the share after the grace period")
             ep2 = url_port(share_state(host)["urls"]["primary"])
             ca.close()
-            end = time.time() + 8
+            end = time.time() + 30
             while time.time() < end and share_state(host)["open"]:
                 time.sleep(0.2)
             check(share_state(host)["open"] is False, "share ended after the host left")

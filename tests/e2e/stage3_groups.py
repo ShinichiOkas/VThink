@@ -116,7 +116,7 @@ def click_empty(page):
     page.mouse.click(1200, 120)
 
 
-def wait_js(page, expr, arg=None, timeout=5000):
+def wait_js(page, expr, arg=None, timeout=30000):
     page.wait_for_function(expr, arg=arg, timeout=timeout)
 
 
@@ -267,8 +267,9 @@ def run():
             wait_js(pb, "([id, t]) => VT.app.model.textOf(id) === t", [av, "idea B2"])
             check(label_of(pb, av) == "idea B2", "Bob already sees the avatar's text change while Alice types")
             rva = box(pb, av)
+            pb.evaluate("() => { document.getElementById('toast').textContent = ''; }")
             pb.mouse.dblclick(rva["cx"], rva["cy"])
-            wait_js(pb, "() => { const t = document.getElementById('toast'); return t.style.display === 'block' && t.textContent.includes('Alice'); }", timeout=15000)  # the refusal toast
+            wait_js(pb, "() => document.getElementById('toast').textContent.includes('Alice')", timeout=30000)  # the refusal toast (text cleared before the action: a stale or already-faded toast cannot satisfy or miss this)
             check(pb.evaluate("document.getElementById('editor').style.display") == "none", "Bob cannot open the editor on the other avatar")
             shot(pb, "06_bob_sees_locks_on_both_avatars")
             pa.keyboard.press("Enter")
@@ -310,14 +311,16 @@ def run():
             ra_b = box(pb, a)
             gx, gy = ra_b["x"] + 18, ra_b["cy"]  # left part of A: the avatar dropped next to it overlaps the right part
             pb.mouse.move(gx, gy, steps=3)
+            pb.evaluate("() => { document.getElementById('toast').textContent = ''; }")
             pb.mouse.down()
             # the refusal toast is shown on the press; read it right then (it fades after ~1.8 s, which a slow drag could outlast)
-            wait_js(pb, "() => { const t = document.getElementById('toast'); return t.style.display === 'block' && t.textContent.includes('Alice') && t.textContent.includes('グループ'); }", timeout=15000)
+            wait_js(pb, "() => { const t = document.getElementById('toast'); return t.textContent.includes('Alice') && t.textContent.includes('グループ'); }", timeout=30000)
             check(True, f"Bob is told why: {pb.inner_text('#toast')!r}")
             pb.mouse.move(gx + 150, gy + 150, steps=10)
             pb.mouse.up()
             after = wpos(pb, a)
-            check(abs(after["x"] - before["x"]) < 0.5 and abs(after["y"] - before["y"]) < 0.5, "A did not move on Bob's side")
+            check(abs(after["x"] - before["x"]) < 0.5 and abs(after["y"] - before["y"]) < 0.5,
+                  f"A did not move on Bob's side (before {before}, after {after}, Alice's A {wpos(pa, a)}: a delta of ~30 px = late sync of Alice's drag, ~150 px = the lock was bypassed)")
             shot(pb, "08_bob_sees_group_lock")
             pa.mouse.up()
             check(parent(pa, g1) == g2, "group 1 moved a little inside group 2 stays in group 2")

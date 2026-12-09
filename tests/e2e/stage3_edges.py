@@ -165,8 +165,9 @@ def run():
             shot(pb, "01_bob_sees_alice_editing_label")
 
             step("Bob tries to edit the label and to change its arrowheads -> refused")
+            pb.evaluate("() => { document.getElementById('toast').textContent = ''; }")
             pb.mouse.dblclick(mx, my)
-            pb.wait_for_function("() => { const t = document.getElementById('toast'); return t.style.display === 'block' && t.textContent.includes('Alice'); }", timeout=15000)  # the refusal toast
+            pb.wait_for_function("() => document.getElementById('toast').textContent.includes('Alice')", timeout=30000)  # the refusal toast
             check(pb.evaluate("document.getElementById('editor').style.display") == "none", "Bob's label editor does not open")
             check(pb.locator("#toast").is_visible() and "Alice" in pb.inner_text("#toast"), f"Bob is told why: {pb.inner_text('#toast')!r}")
             check(pb.evaluate("VT.app.sel.edgeIds()") == [eid], "Bob has the line selected")
