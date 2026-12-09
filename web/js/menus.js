@@ -456,7 +456,7 @@ VT.installMenus = function (app) {
       items.push(gate(why || noKids, { key: 'frame-auto', label: '枠を自動サイズに戻す', action: function () { app.setFrameFixed(gid, false); } }));
       items.push(gate(why || noKids, { key: 'frame-fit', label: '内容に合わせる', action: function () { app.fitFrame(gid); } }));
     } else {
-      items.push(gate(why, { key: 'frame-fix', label: '枠のサイズを固定', action: function () { app.setFrameFixed(gid, true); } }));
+      items.push(gate(why || app.frameFixReason(gid), { key: 'frame-fix', label: '枠のサイズを固定', action: function () { app.setFrameFixed(gid, true); } }));
     }
     var F = VT.Frames, fa = function (k) { return g[k] == null ? '' : g[k]; };
     items.push(gate(why, { key: 'tpos', label: '題の位置', submenu: optItems('tpos', F.TPOS, fa('tpos'), function (v) { app.setFrameAttr([gid], { tpos: v }); }, why) }));

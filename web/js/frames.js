@@ -25,6 +25,11 @@ VT.Frames = {
 
 VT.installFrames = function (app) {
   var G = VT.Groups, svg = app.svg, armed = false, drag = null;
+  var LIVE_WHY = 'レイアウトが自動のグループの中では、自動サイズの枠を固定できません（外側を自由配置に戻してください）';
+  app.frameFixReason = function (gid) { // why a frame cannot be fixed now (null = it can)
+    var N = app.model.doc.nodes;
+    return G.ancestors(N, gid).some(function (a) { return G.isLive(N[a]); }) ? LIVE_WHY : null;
+  };
   function nodes() { return app.model.doc.nodes; }
 
   app.createFrame = function (x, y, w, h) {
@@ -51,6 +56,7 @@ VT.installFrames = function (app) {
   app.setFrameFixed = function (gid, on) {
     var g = nodes()[gid];
     if (!g || g.type !== 'group') return false;
+    if (on && G.ancestors(nodes(), gid).some(function (a) { return G.isLive(nodes()[a]); })) { app.toast(LIVE_WHY); return false; }
     var patch = on ? { fixed: true, x: g.x, y: g.y, w: Math.round(g.w), h: Math.round(g.h) } : { fixed: null };
     var ok = app.setNodeAttr([gid], patch);
     if (ok) app.toast(on ? '枠のサイズを固定しました（四隅のハンドルで大きさを変えられます）' : '枠を自動サイズに戻しました');
@@ -62,7 +68,9 @@ VT.installFrames = function (app) {
     if (!g || !ks.length) { app.toast('中身がありません'); return false; }
     var x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
     ks.forEach(function (k) { var n = N[k]; x1 = Math.min(x1, n.x); y1 = Math.min(y1, n.y); x2 = Math.max(x2, n.x + n.w); y2 = Math.max(y2, n.y + n.h); });
-    return app.setNodeAttr([gid], { fixed: true, x: Math.round(x1 - G.PAD), y: Math.round(y1 - G.PAD - G.TITLE_H), w: Math.round(x2 - x1 + G.PAD * 2), h: Math.round(y2 - y1 + G.PAD * 2 + G.TITLE_H) });
+    // x / y are written in STORED terms (a layout above may draw the frame away from them): stored = drawn - (drawn - stored)
+    var dx = g.sx == null ? 0 : g.x - g.sx, dy = g.sy == null ? 0 : g.y - g.sy;
+    return app.setNodeAttr([gid], { fixed: true, x: Math.round(x1 - G.PAD - dx), y: Math.round(y1 - G.PAD - G.TITLE_H - dy), w: Math.round(x2 - x1 + G.PAD * 2), h: Math.round(y2 - y1 + G.PAD * 2 + G.TITLE_H) });
   };
 
   app.setFrameAttr = function (ids, patch) { return app.setNodeAttr(ids, patch); };
