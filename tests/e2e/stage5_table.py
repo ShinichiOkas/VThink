@@ -346,7 +346,7 @@ def run():
             grip = part_rect(pa, tid)
             rclick(pa, grip["x"] + 200, grip["cy"])
             labels = menu_labels(pa)
-            check(labels == ["名前を変更", "見出し行", "行を追加", "列を追加", "化身を作る", "グループにする", "線を引く…", "表を削除"], f"table menu {labels}")
+            check(labels == ["名前を変更", "見出し行", "行を追加", "列を追加", "化身を作る", "グループにする", "線を引く…", "コピー", "切り取り", "貼り付け", "表を削除"], f"table menu {labels}")
             shot(pa, "09_table_menu")
             choose(pa, "rename")
             wait_editor(pa)
