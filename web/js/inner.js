@@ -78,7 +78,7 @@ VT.Inner = (function () {
   // ---------- where the ranges are ----------
   var rectCache = {};
   function fieldsOf(n) { return VT.Kinds.fieldsOf(n); }
-  function can(n) { return !!(n && VT.Kinds.get(n).innerRects); }
+  function can(n) { return !!(n && n.type !== 'cell' && n.type !== 'row' && n.type !== 'col' && VT.Kinds.get(n).innerRects); }
 
   // { id: [rects] } of node n (node-local coordinates), cached by everything the layout depends on
   function rects(model, n) {

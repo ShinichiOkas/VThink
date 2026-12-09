@@ -26,6 +26,9 @@ VT.InnerUI = (function () {
     '.inner-pop button{height:26px;border:1px solid #2b7de9;background:#eaf2fe;color:#174ea6;border-radius:4px;cursor:pointer;padding:0 10px;font:inherit}' +
     '.inner-pop button:hover{background:#d7e7fd}');
 
+  // kinds that draw their own text face (icon label, chevron band) or have none (junction): no inner nodes there
+  ['icon', 'chevron', 'junction'].forEach(function (k) { if (VT.Kinds.specs[k]) VT.Kinds.extend(k, { innerRects: null }); });
+
   // ---------- drawing: a node decorator (kinds.js H0) ----------
   function ownedByOther(ui, id) { var lk = ui.locks && ui.locks[id]; return !!(lk && lk.clientID !== ui.me); }
 
@@ -88,13 +91,19 @@ VT.InnerUI = (function () {
 
   // ---------- making: the button under the editor ----------
   var pop = null, boundTa = null;
+  // which button to offer: 'sel' (some text is selected), 'line' (a class list, caret on a non-empty line), or null
   function popFor(editor) {
-    var on = false, ta = editor.ta;
+    var ta = editor.ta;
     if (editor.nodeId && !editor.edgeId && ta.style.display !== 'none') {
       var n = editor.app.model.node(editor.nodeId);
-      if (n && I.can(n) && ta.selectionStart !== ta.selectionEnd && ta.value.slice(ta.selectionStart, ta.selectionEnd).trim()) on = true;
+      if (!n || !I.can(n)) return null;
+      if (ta.selectionStart !== ta.selectionEnd) return ta.value.slice(ta.selectionStart, ta.selectionEnd).trim() ? 'sel' : null;
+      if (VT.Kinds.get(n).name === 'class' && editor.field !== 'text') {
+        var v = ta.value, p = ta.selectionStart, ls = v.lastIndexOf('\n', p - 1) + 1, le = v.indexOf('\n', ls);
+        if (v.slice(ls, le < 0 ? v.length : le).trim()) return 'line';
+      }
     }
-    return on;
+    return null;
   }
   function build() {
     pop = document.createElement('div');
@@ -103,9 +112,14 @@ VT.InnerUI = (function () {
     b.type = 'button'; b.id = 'inner-make'; b.textContent = '内部ノードにする';
     b.title = '選んだ文字を内部ノードにする（文字の並びはそのまま。そこへ線をつなげる）';
     pop.appendChild(b);
+    var bl = document.createElement('button'); // a class's list: one line = one item = the natural unit
+    bl.type = 'button'; bl.id = 'inner-make-line'; bl.textContent = 'この行を内部ノードにする';
+    bl.title = '今の行（プロパティ／操作の 1 項目）全体を内部ノードにする';
+    pop.appendChild(bl);
     pop.addEventListener('mousedown', function (e) { e.preventDefault(); e.stopPropagation(); }); // keep the editor's focus and selection
     pop.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
     b.addEventListener('click', function (e) { e.preventDefault(); make(VT.app.editor); });
+    bl.addEventListener('click', function (e) { e.preventDefault(); make(VT.app.editor, true); });
     document.body.appendChild(pop);
   }
   function sync(editor) {
@@ -115,7 +129,10 @@ VT.InnerUI = (function () {
       ['select', 'keyup', 'mouseup', 'focus'].forEach(function (ev) { boundTa.addEventListener(ev, function () { sync(VT.app.editor); }); });
       document.addEventListener('selectionchange', function () { if (VT.app && VT.app.editor.nodeId) sync(VT.app.editor); });
     }
-    if (!popFor(editor)) { pop.style.display = 'none'; return; }
+    var mode = popFor(editor);
+    if (!mode) { pop.style.display = 'none'; return; }
+    pop.firstChild.style.display = mode === 'sel' ? '' : 'none';
+    pop.lastChild.style.display = mode === 'line' ? '' : 'none';
     var r = editor.ta.getBoundingClientRect();
     pop.style.display = 'block';
     pop.style.left = Math.max(4, r.left) + 'px';
@@ -123,9 +140,10 @@ VT.InnerUI = (function () {
   }
 
   // wrap the editor's selection in a marker pair (one input event = the normal typing path: synced, one undo step)
-  function make(editor) {
+  function make(editor, whole) {
     var ta = editor.ta, v = ta.value, s = ta.selectionStart, e = ta.selectionEnd, n = editor.app.model.node(editor.nodeId);
     if (!n || !I.can(n)) return;
+    if (whole && s === e) { s = v.lastIndexOf('\n', s - 1) + 1; e = v.indexOf('\n', s); if (e < 0) e = v.length; } // the caret's line
     while (s < e && /\s/.test(v.charAt(s))) s++;
     while (e > s && /\s/.test(v.charAt(e - 1))) e--;
     if (VT.Kinds.get(n).name === 'doc') { // a Markdown block prefix (# - 1. >) stays outside the range

@@ -357,6 +357,21 @@ def run():
             h2 = hls(pa, cls, cid_)[0]
             ok, info = end_on_text_row(pa, ce[0]["id"], "to", cls, h2["ly"] - 1 + (h2["lh"] + 2) / 2)
             check(ok, f"class resized: the end is still on the row: {info}")
+            step("class: a whole operation line becomes an inner node with the line button (no selection needed)")
+            cbx = box(pa, cls)
+            pa.mouse.dblclick(cbx["cx"], cbx["y"] + 30 + 48 + 14)   # the operations compartment
+            wait_editor(pa)
+            check(pa.evaluate("VT.app.editor.field") == "ops", "the operations compartment is being edited")
+            pa.keyboard.type("run()")
+            check(pa.locator("#inner-make-line").is_visible() and not pa.locator("#inner-make").is_visible(), "the line button is offered (caret on a line, no selection)")
+            pa.click("#inner-make-line")
+            raw = pa.evaluate("document.getElementById('editor').value")
+            check(re.fullmatch(r"\{@([a-z0-9]{3,12})\}run\(\)\{/@\1\}", raw) is not None, f"the whole line is wrapped: {raw!r}")
+            pa.keyboard.press("Control+Enter")
+            pa.wait_for_function("VT.app.editor.nodeId === null")
+            check(len(hls(pa, cls)) == 2, "the class has two ranges now (a property and a whole operation line)")
+            oph = [h for h in hls(pa, cls) if h["ly"] > 70]
+            check(len(oph) == 1 and oph[0]["lw"] > 25, f"the operation line highlight: {oph}")
             shot(pa, "class")
 
             # ================================================================== DOC (Markdown)

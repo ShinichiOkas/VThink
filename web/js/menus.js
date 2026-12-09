@@ -19,7 +19,7 @@ VT.installMenus = function (app) {
   menu.beforeAction = function () { app.history.mark(); }; // one menu command = one Ctrl+Z step
   function nodes() { return app.model.doc.nodes; }
   function short(id) {
-    var t = (app.model.textOf(id) || '').replace(/\s+/g, ' ').trim();
+    var t = VT.Inner.strip(app.model.textOf(id) || '').replace(/\s+/g, ' ').trim();
     return t.length > 14 ? t.slice(0, 13) + '…' : t;
   }
   function sel(ids) {
