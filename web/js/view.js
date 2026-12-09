@@ -156,14 +156,16 @@ VT.View.prototype.renderNodes = function (model, ui, cam) {
     box.setAttribute('width', n.w); box.setAttribute('height', n.h);
     band.setAttribute('width', n.w); band.setAttribute('height', n.h);
     var look = Kd.lookOf(n); // the node's own style attributes over its kind's defaults
-    box.setAttribute('rx', look.rx); box.setAttribute('ry', look.rx);
-    band.setAttribute('rx', look.rx); band.setAttribute('ry', look.rx);
+    var rxv = kind.rx ? kind.rx(n, look) : look.rx; // a kind may compute its corner radius (pill: half the height)
+    box.setAttribute('rx', rxv); box.setAttribute('ry', rxv);
+    band.setAttribute('rx', rxv); band.setAttribute('ry', rxv);
     label.style.display = kind.ownLabel ? 'none' : ''; // doc / class draw their own text (kind.render)
-    var text = model.textOf(id), st = VT.Text.styleOf(model.doc.contents[n.contentId]), sig = VT.Text.styleSig(st);
+    var cont = model.doc.contents[n.contentId];
+    var text = model.textOf(id), st = VT.Text.styleOf(cont), sig = VT.Text.styleSig(st) + (VT.Badges ? VT.Badges.sig(cont) : '');
     if (!kind.ownLabel && (g._text !== text || g._w !== n.w || g._h !== n.h || g._sig !== sig)) {
       VT.Text.applyTo(label, st);
       label.style.fill = st.color;
-      this.layoutLabel(label, text, n, st);
+      this.layoutLabel(label, text, n, st, cont);
       g._text = text; g._w = n.w; g._h = n.h; g._sig = sig;
     }
     VT.View.applyBoxStyle(g, look);
@@ -192,6 +194,7 @@ VT.View.prototype.renderNodes = function (model, ui, cam) {
     if (kind.render) kind.render(this, g, n, model, ui, cam); // the kind's face: picture, folded corner, Markdown, class compartments
     if (g.lastChild !== mark) g.appendChild(mark); // the avatar mark stays on top of the picture
     if (kind.resizable) VT.Resize.render(this, g, n, ui, cam); // corner handles of a selected resizable node (kinds.js); just below the mark
+    VT.Kinds.decorate(this, g, n, model, ui, cam); // extra drawings of any node: the attached badge (kinds.js H0, badges.js)
   }
   for (var oid in this.nodeEls) {
     if (!seen[oid]) { this.layerNodes.removeChild(this.nodeEls[oid]); delete this.nodeEls[oid]; }
@@ -272,16 +275,9 @@ VT.View.prototype.renderGroups = function (model, ui, cam) {
   }
 };
 
-VT.View.prototype.layoutLabel = function (label, text, n, st) {
-  while (label.firstChild) label.removeChild(label.firstChild);
-  var lines = (text || '').split('\n');
-  var T = VT.Text, LH = st ? st.lineH : T.LINE_H;
-  var total = lines.length * LH;
-  var top = (n.h - total) / 2;
-  for (var i = 0; i < lines.length; i++) {
-    var ts = this.el('tspan', { x: n.w / 2, y: top + LH * i + LH * 0.75 }, label);
-    ts.textContent = lines[i] || '​';
-  }
+// The body text of a node is laid out by its kind's text renderer (kinds.js VT.TextRenderers: plain / rich ...).
+VT.View.prototype.layoutLabel = function (label, text, n, st, content) {
+  VT.TextRenderers.of(VT.Kinds.get(n)).layout(this, label, text, n, st, content);
 };
 
 VT.View.prototype.renderEdges = function (model, ui) {

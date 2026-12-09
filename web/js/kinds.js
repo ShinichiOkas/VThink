@@ -125,7 +125,7 @@ VT.Kinds = {
   newNode: function (name, wx, wy, parentId) {
     var k = this.get(name), id = VT.newId('n'), cid = VT.newId('c');
     var content = Object.assign({ id: cid }, this.merged(name, 'content'));
-    var sz = k.size ? k.size(content) : VT.Text.measure(content.text, VT.Text.styleOf(content));
+    var sz = k.size ? k.size(content) : this.measureText(k, content.text, VT.Text.styleOf(content), content);
     var node = { id: id, type: k.name, parentId: parentId || 'root', contentId: cid, x: wx - sz.w / 2, y: wy - sz.h / 2, w: sz.w, h: sz.h };
     return { content: content, node: node };
   },
@@ -140,7 +140,7 @@ VT.Kinds = {
       var w = Math.max(n.w, m.w), h = Math.max(n.h, m.h);
       return w === n.w && h === n.h ? null : { w: w, h: h };
     }
-    m = k.measure ? k.measure(content.text, st, n) : VT.Text.measure(content.text, st);
+    m = k.measure ? k.measure(content.text, st, n, content) : this.measureText(k, content.text, st, content);
     cx = n.x + n.w / 2; cy = n.y + n.h / 2;
     return { w: m.w, h: m.h, x: cx - m.w / 2, y: cy - m.h / 2 };
   },
@@ -164,6 +164,20 @@ VT.Kinds = {
       } });
     });
     return out;
+  },
+
+  // H0 (milestone K2): size of `text` as the kind's TEXT RENDERER measures it (plain lines, or rich runs).
+  // content = the node's content (a renderer may read keys like the badge from it).
+  measureText: function (kind, text, st, content) {
+    return VT.TextRenderers.of(kind).measure(text, st, content);
+  },
+
+  // H0: node decorators = small extra drawings every non-composite node may get after its face (the attached
+  // badge, ...). addDecorator(fn(view, g, n, model, ui, cam)); view.js calls decorate() once per node per render.
+  decorators: [],
+  addDecorator: function (fn) { this.decorators.push(fn); },
+  decorate: function (view, g, n, model, ui, cam) {
+    for (var i = 0; i < this.decorators.length; i++) this.decorators[i](view, g, n, model, ui, cam);
   },
 
   // A small off-screen DOM helper for kinds that must measure rendered HTML
@@ -260,6 +274,35 @@ VT.Resize = {
   }
 };
 
+// ---------- text renderers (H0): how a kind's body text is measured and laid out in the node's <text> ----------
+// A kind names one in its `textRenderer` (a registered name, or an object with the same two functions):
+//   measure(text, style, content) -> {w, h, lines}     size the node needs for the text (content: the node's content, may be null)
+//   layout(view, labelEl, text, n, style, content)     fill the node's <text class="label"> (tspans) for node n
+// 'plain' = the original: one tspan per line, centered. richtext.js registers 'rich' (bold / size / colour runs).
+VT.TextRenderers = {
+  specs: {},
+  define: function (name, r) { this.specs[name] = r; return r; },
+  of: function (kind) {
+    var r = kind && kind.textRenderer;
+    if (typeof r === 'string') r = this.specs[r];
+    return r || this.specs.plain;
+  }
+};
+VT.TextRenderers.define('plain', {
+  measure: function (text, st) { return VT.Text.measure(text, st); },
+  layout: function (view, label, text, n, st) {
+    while (label.firstChild) label.removeChild(label.firstChild);
+    var lines = (text || '').split('\n');
+    var T = VT.Text, LH = st ? st.lineH : T.LINE_H;
+    var total = lines.length * LH;
+    var top = (n.h - total) / 2;
+    for (var i = 0; i < lines.length; i++) {
+      var ts = view.el('tspan', { x: n.w / 2, y: top + LH * i + LH * 0.75 }, label);
+      ts.textContent = lines[i] || '​';
+    }
+  }
+});
+
 // ---------- the base kind: today's box ----------
 VT.Kinds.define('text', {
   label: 'ボックス', createLabel: 'ボックスを作る', creatable: true,
@@ -268,8 +311,11 @@ VT.Kinds.define('text', {
   contentFields: {},
   fields: ['text'],
   avatar: true, textStyle: true, composite: false, resizable: false, ownLabel: false, frameOnly: false,
-  measure: function (text, st) { return VT.Text.measure(text, st); },
-  size: function (content) { return VT.Text.measure(content.text, VT.Text.styleOf(content)); },
+  // the body text is drawn / measured by the kind's TEXT RENDERER (VT.TextRenderers: 'plain' here, 'rich' in richtext.js)
+  textRenderer: 'plain',
+  badgeable: true,   // may carry an attached badge (badges.js)
+  measure: function (text, st, n, content) { return VT.Kinds.measureText(this, text, st, content); },
+  size: function (content) { return this.measure(content.text, VT.Text.styleOf(content), null, content); },
   enterCommits: function () { return true; },
   fieldAt: function () { return 'text'; },
   editor: null,
@@ -333,5 +379,23 @@ VT.EdgeKinds.define('line', {
   label: '線',
   defaults: { dir: 'forward', style: 'solid', width: 2, color: '' },
   render: null,
-  menu: null
+  menu: null,
+  route: null
 });
+
+// H0: an edge kind may re-route its line: route(model, e, pts) -> a new array of points {x, y} (the first / last
+// are the two ends), or nothing = unchanged. Called base -> derived through the chain; the ends, the midpoint
+// (label position) and everything built on VT.Geo.edgePoints follow. The base line has none (E1 builds on this).
+VT.EdgeKinds.routed = function (model, e, p) {
+  if (!p || !this.get(e).route) return p; // hot path: the base line has no route
+  var chain = this.chain(e), pts = p.pts, changed = false;
+  for (var i = 0; i < chain.length; i++) {
+    var k = chain[i];
+    if (!Object.prototype.hasOwnProperty.call(k, 'route') || !k.route) continue;
+    var out = k.route(model, e, pts.slice());
+    if (out && out.length >= 2) { pts = out; changed = true; }
+  }
+  if (!changed) return p;
+  var m = VT.Geo.pathMidpoint(pts);
+  return Object.assign({}, p, { x1: pts[0].x, y1: pts[0].y, x2: pts[pts.length - 1].x, y2: pts[pts.length - 1].y, pts: pts, mx: m.x, my: m.y });
+};

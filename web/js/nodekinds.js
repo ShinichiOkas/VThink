@@ -23,11 +23,11 @@ var VT = window.VT || (window.VT = {});
   K.define('memo', {
     label: 'メモ', createLabel: 'メモを作る', creatable: true,
     look: { bg: '#fff1a8', bcolor: '#cfae1a', bwidth: 1, rx: 2 },
-    measure: function (text, st) {
-      var m = VT.Text.measure(text, st);
+    measure: function (text, st, n, content) {
+      var m = K.measureText(this, text, st, content);
       return { w: Math.max(m.w, MEMO_MIN_W), h: Math.max(m.h, MEMO_MIN_H) };
     },
-    size: function (content) { return this.measure(content.text, VT.Text.styleOf(content)); },
+    size: function (content) { return this.measure(content.text, VT.Text.styleOf(content), null, content); },
     // the folded corner (bottom right); the shadow is CSS (.k-memo .box)
     render: function (view, g, n) {
       K.face(view, g, n.w + 'x' + n.h, function (f) {
