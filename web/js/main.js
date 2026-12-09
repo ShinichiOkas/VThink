@@ -82,6 +82,15 @@ var VT = window.VT || (window.VT = {});
     return made.node.id;
   };
 
+  // Sheet setting (shared by everyone on the sheet, kept in the Y.Doc map 'settings'; not an undo step): the shape a NEW line
+  // starts with. 'straight' (default) | 'ortho'. Existing lines keep their own shape (menu 線の形 changes those).
+  var ysettings = app.ydoc.getMap('settings');
+  app.newEdgeRoute = function () { return ysettings.get('newEdgeRoute') === 'ortho' ? 'ortho' : 'straight'; };
+  app.setNewEdgeRoute = function (v) {
+    ysettings.set('newEdgeRoute', v === 'ortho' ? 'ortho' : 'straight'); // transaction origin null: not tracked by Ctrl+Z
+    app.toast(v === 'ortho' ? '新しい線は直交（折れ線）で引きます' : '新しい線は直線で引きます');
+  };
+
   // toAnchor: 'n'|'e'|'s'|'w' when the line was dropped on one of the target's handles
   // edgeKind: an edge kind other than the base 'line' (kinds.js VT.EdgeKinds); the base is stored as no `type`
   app.connect = function (fromId, toId, toAnchor, edgeKind) {
@@ -89,7 +98,7 @@ var VT = window.VT || (window.VT = {});
     var id = VT.newId('e');
     var edge = { id: id, from: { nodeId: fromId, anchor: 'auto' }, to: { nodeId: toId, anchor: toAnchor || 'auto' }, label: '' };
     if (edgeKind && edgeKind !== VT.EdgeKinds.BASE) edge.type = edgeKind; // a derived kind supplies its own default direction
-    else edge.dir = 'forward';
+    else { edge.dir = 'forward'; if (app.newEdgeRoute() === 'ortho') edge.route = 'ortho'; } // the sheet's "new lines start orthogonal" setting (shared)
     app.model.apply({ type: 'addEdge', edge: edge });
     return id;
   };

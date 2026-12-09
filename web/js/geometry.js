@@ -65,8 +65,7 @@ VT.Geo = {
     var a = model.node(e.from.nodeId), b = model.node(e.to.nodeId);
     if (!a || !b) return null;
     var Geo = VT.Geo;
-    // an orthogonal line (route: 'ortho', E1) is laid out by route.js (auto route around the boxes, or the hand-bent waypoints)
-    if (VT.Route && VT.EdgeKinds.attr(e, 'route') === 'ortho') { var rp = VT.Route.edgePoints(model, e); if (rp) return rp; }
+    // an orthogonal line (route: 'ortho', E1) is laid out by route.js through the edge-kind route hook (see VT.EdgeKinds.routed below)
     // a line between a group and a box inside it (groups are nodes too): the group's end sits on
     // the outline side nearest to the box, so the line goes straight out and is not drawn through the box
     var outerIsA = Geo.isInside(model, e.to.nodeId, e.from.nodeId), outerIsB = Geo.isInside(model, e.from.nodeId, e.to.nodeId);

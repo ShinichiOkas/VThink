@@ -384,18 +384,19 @@ VT.EdgeKinds.define('line', {
 });
 
 // H0: an edge kind may re-route its line: route(model, e, pts) -> a new array of points {x, y} (the first / last
-// are the two ends), or nothing = unchanged. Called base -> derived through the chain; the ends, the midpoint
+// are the two ends) or a path object { pts, ... }, or nothing = unchanged. Called base -> derived through the chain; the ends, the midpoint
 // (label position) and everything built on VT.Geo.edgePoints follow. The base line has none (E1 builds on this).
 VT.EdgeKinds.routed = function (model, e, p) {
   if (!p || !this.get(e).route) return p; // hot path: the base line has no route
-  var chain = this.chain(e), pts = p.pts, changed = false;
+  var chain = this.chain(e), pts = p.pts, changed = false, extra = null;
   for (var i = 0; i < chain.length; i++) {
     var k = chain[i];
     if (!Object.prototype.hasOwnProperty.call(k, 'route') || !k.route) continue;
     var out = k.route(model, e, pts.slice());
+    if (out && !Array.isArray(out) && out.pts) { extra = Object.assign(extra || {}, out); out = out.pts; } // a hook may also hand back a whole path object (pts + extras such as ortho / chain)
     if (out && out.length >= 2) { pts = out; changed = true; }
   }
   if (!changed) return p;
   var m = VT.Geo.pathMidpoint(pts);
-  return Object.assign({}, p, { x1: pts[0].x, y1: pts[0].y, x2: pts[pts.length - 1].x, y2: pts[pts.length - 1].y, pts: pts, mx: m.x, my: m.y });
+  return Object.assign({}, p, extra || {}, { x1: pts[0].x, y1: pts[0].y, x2: pts[pts.length - 1].x, y2: pts[pts.length - 1].y, pts: pts, mx: m.x, my: m.y });
 };

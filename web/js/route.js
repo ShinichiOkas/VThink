@@ -12,7 +12,8 @@
 //   * an end that is not fixed ('auto') takes the side of its box that faces the other box (the side never depends on the
 //     waypoints, so dragging a segment never flips an end to another side); a fixed anchor (n/e/s/w, optionally with
 //     a position t along that side) keeps its side.
-// The straight route (the default) is untouched: geometry.js only calls VT.Route.edgePoints for route:'ortho'.
+// The straight route (the default) is untouched: the 'line' edge kind's route hook (kinds.js VT.EdgeKinds.routed, set at the
+// bottom of this file) calls VT.Route.edgePoints only for route:'ortho'.
 var VT = window.VT || (window.VT = {});
 
 VT.Route = {
@@ -281,3 +282,12 @@ VT.Route = {
     return this.simplify(path);
   }
 };
+
+// The one routing mechanism: the base edge kind's route hook (kinds.js). It runs first in the chain, so a derived edge kind's
+// own route hook (H0) sees the orthogonal path and may refine it. An edge with route 'ortho' (own attribute, or a kind default)
+// is laid out here; every other edge keeps the straight path.
+VT.EdgeKinds.specs.line.route = function (model, e) {
+  if (VT.EdgeKinds.attr(e, 'route') !== 'ortho') return null;
+  return VT.Route.edgePoints(model, e);
+};
+VT.EdgeKinds.resolved = {};

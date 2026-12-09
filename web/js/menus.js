@@ -379,7 +379,9 @@ VT.installMenus = function (app) {
       { separator: true },
       { key: 'view', label: '表示', submenu: [
         { key: 'zoomreset', label: 'ズームをリセット', action: function () { app.zoomReset(); } },
-        { key: 'fit', label: '全体を表示', action: function () { app.fitAll(); } }
+        { key: 'fit', label: '全体を表示', action: function () { app.fitAll(); } },
+        { separator: true },
+        { key: 'neworth', label: '新しい線は最初から直交にする', checked: app.newEdgeRoute() === 'ortho', action: function () { app.setNewEdgeRoute(app.newEdgeRoute() === 'ortho' ? 'straight' : 'ortho'); } }
       ] }
     ]);
   }
