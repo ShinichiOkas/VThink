@@ -427,6 +427,15 @@ def run():
             check(tnode(pa, tid)["w"] > size0[0] and not overlaps(world(pa, [tid, bx, by])), "a bigger table re-lays out without overlaps")
             pa.keyboard.press("Control+z")
             check(tnode(pa, tid)["w"] == size0[0], "Ctrl+Z removes the column again")
+            # whole-table resize (stage 7, s7_table_resize.py) inside a mind map: the layout takes the new size
+            tr = part_rect(pa, tid)
+            pa.mouse.click(tr["x"] + 150, tr["y"] + 12)
+            hse = sel_rect(pa, '.tb-rzh[data-handle="se"]')
+            check(hse is not None, "the table in the mind map shows its size handles")
+            drag(pa, hse["cx"], hse["cy"], hse["cx"] + 60, hse["cy"] + 40)
+            check(tnode(pa, tid)["w"] > size0[0] + 40 and not overlaps(world(pa, [tid, bx, by])), "resized inside the mind map: bigger, no overlaps")
+            pa.keyboard.press("Control+z")
+            check(tnode(pa, tid)["w"] == size0[0] and tnode(pa, tid)["h"] == size0[1], "Ctrl+Z restores the size")
 
             step("pasting tab-separated text (Excel / clipboard) makes a table; it wins over an accompanying picture")
             before_t = set(tables(pa))

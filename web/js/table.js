@@ -111,6 +111,62 @@ VT.Table = {
     n._g = { rows: rows, cols: cols, cx: cx, cw: cw, ry: ry, rh: rh, ci: ci, ri: ri };
   },
 
+  // ---------- whole-table resize (stage 7): planning (pure; the drag is tableresize.js) ----------
+  // Dragging a corner (nw|ne|se|sw) or an edge handle (e|s) of the table gives a new outer size; every column
+  // width and every row height is multiplied by the SAME factor of that axis (the grip / header bands keep their
+  // size). No column goes below its minimum (MIN_W, or the width its longest text line needs when it fits now) and
+  // no row below its minimum (MIN_H, or the height its lines need); the factor is clamped so the proportions hold.
+  // start = {x,y,w,h, cw:[drawn widths], rh:[drawn heights], colMin:[], rowMin:[]}; p = world point of the handle.
+  // keep (Shift) keeps the outer aspect ratio (corners only). Returns {x,y,w,h,cw,rh} (cw/rh are rounded).
+  resizeLimits: function (n, contents) {
+    var T = VT.Table, g = n._g, cells = n.cells || {}, colMin = [], rowMin = [], i, j;
+    for (i = 0; i < g.cols.length; i++) colMin[i] = T.MIN_W;
+    for (j = 0; j < g.rows.length; j++) {
+      var lines = 1;
+      for (i = 0; i < g.cols.length; i++) {
+        var cid = cells[g.rows[j] + '|' + g.cols[i]], c = cid && contents[cid];
+        if (!c || !c.text) continue;
+        var ls = c.text.split('\n'), mw = 0;
+        lines = Math.max(lines, ls.length);
+        for (var k = 0; k < ls.length; k++) mw = Math.max(mw, T.textW(ls[k]));
+        var fit = Math.ceil(mw + T.PAD_X * 2);
+        if (g.cw[i] >= fit) colMin[i] = Math.max(colMin[i], fit); // a column squeezed below its text already may shrink to MIN_W
+      }
+      rowMin[j] = Math.max(T.MIN_H, lines * T.LINE_H + T.PAD_Y * 2);
+    }
+    return { colMin: colMin, rowMin: rowMin };
+  },
+
+  resizePlan: function (start, handle, p, keep, maxSide) {
+    var sum = function (a) { var s = 0; for (var i = 0; i < a.length; i++) s += a[i]; return s; };
+    var sumC = sum(start.cw), sumR = sum(start.rh), fixedW = start.w - sumC, fixedH = start.h - sumR;
+    var gx = handle.indexOf('e') >= 0 || handle.indexOf('w') >= 0, gy = handle.indexOf('s') >= 0 || handle.indexOf('n') >= 0;
+    var west = handle.indexOf('w') >= 0, north = handle.indexOf('n') >= 0;
+    var rng = function (min, cur, sm, fixed) { // factor range of one axis
+      var lo = 0;
+      for (var i = 0; i < cur.length; i++) lo = Math.max(lo, min[i] / cur[i]);
+      return { lo: lo, hi: Math.max(lo, (maxSide - fixed) / sm) };
+    };
+    var rx = rng(start.colMin, start.cw, sumC, fixedW), ry = rng(start.rowMin, start.rh, sumR, fixedH);
+    var nw = start.w, nh = start.h;
+    if (gx) nw = west ? start.x + start.w - p.x : p.x - start.x;
+    if (gy) nh = north ? start.y + start.h - p.y : p.y - start.y;
+    var fx = gx ? (nw - fixedW) / sumC : 1, fy = gy ? (nh - fixedH) / sumR : 1;
+    if (keep && gx && gy) {
+      var k = Math.max(nw / start.w, nh / start.h);
+      var kmin = Math.max((fixedW + rx.lo * sumC) / start.w, (fixedH + ry.lo * sumR) / start.h);
+      var kmax = Math.min((fixedW + rx.hi * sumC) / start.w, (fixedH + ry.hi * sumR) / start.h);
+      k = Math.min(Math.max(kmax, kmin), Math.max(kmin, k));
+      fx = (start.w * k - fixedW) / sumC; fy = (start.h * k - fixedH) / sumR;
+    }
+    if (gx) fx = Math.min(rx.hi, Math.max(rx.lo, fx));
+    if (gy) fy = Math.min(ry.hi, Math.max(ry.lo, fy));
+    var cw = start.cw.map(function (v, i) { return gx ? Math.max(start.colMin[i], Math.round(v * fx)) : v; });
+    var rh = start.rh.map(function (v, j) { return gy ? Math.max(start.rowMin[j], Math.round(v * fy)) : v; });
+    var w = fixedW + sum(cw), h = fixedH + sum(rh);
+    return { x: west ? start.x + start.w - w : start.x, y: north ? start.y + start.h - h : start.y, w: w, h: h, cw: cw, rh: rh };
+  },
+
   deriveAll: function (nodes, contents) {
     for (var id in nodes) if (nodes[id].type === 'table') VT.Table.derive(nodes[id], contents);
   },

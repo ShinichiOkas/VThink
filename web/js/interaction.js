@@ -73,6 +73,7 @@ VT.Interaction.prototype.hit = function (target) {
     if (tk === 'grip') return { kind: 'node', nodeId: pid, viaTable: true }; // the table itself: grip, corner, outline
     if (tk === 'cell' || tk === 'row' || tk === 'col') return { kind: 'tpart', part: tk, nodeId: pid, tableId: VT.Table.baseId(pid) };
     if (tk === 'cins' || tk === 'rins') return { kind: 'tins', axis: tk === 'cins' ? 'col' : 'row', idx: +tb.getAttribute('data-idx'), tableId: tid };
+    if (tk === 'trz') return { kind: 'trz', tableId: pid, handle: tb.getAttribute('data-handle') }; // size handle of a selected table (tableresize.js)
     if (tk === 'cres' || tk === 'rres') return { kind: 'tres', axis: tk === 'cres' ? 'col' : 'row', idx: +tb.getAttribute('data-idx'), rid: tb.getAttribute('data-rid'), tableId: tid };
   }
   var band = t.closest('.edge-band');
@@ -168,6 +169,7 @@ VT.Interaction.prototype.onDown = function (e) {
     this.drag = { axis: h.axis, tableId: h.tableId, rid: h.rid, startWorld: wp, start: h.axis === 'col' ? gg2.cw[ix] : gg2.rh[ix], moved: false };
     return;
   }
+  if (h.kind === 'trz') { this.startTableResize(e, h, wp); return; } // drag a size handle of a selected table: the whole table scales (tableresize.js)
   if (h.kind === 'tpart') { // a cell, row header or column header: a click selects it (Shift: add / remove)
     if (shiftOf(e)) app.sel.toggle('node', h.nodeId); else app.sel.only('node', h.nodeId);
     app.requestRender();
@@ -333,6 +335,8 @@ VT.Interaction.prototype.onMove = function (e) {
     d.dist = Math.round(d.horiz ? wp.y - d.startWorld.y : wp.x - d.startWorld.x); // the segment only moves sideways
     app.ui.bend = { edgeId: d.edgeId, waypoints: VT.Route.dragSegment(d.chain, d.seg, d.dist) };
     app.requestRender();
+  } else if (this.mode === 'tresize') {
+    this.moveTableResize(e, sp, wp);
   } else if (this.mode === 'tres') {
     var T = VT.Table, v = d.axis === 'col' ? wp.x - d.startWorld.x : wp.y - d.startWorld.y;
     if (!d.moved && Math.abs(v) < 1) return;
@@ -418,6 +422,8 @@ VT.Interaction.prototype.onUp = function (e) {
     app.ui.resizeTip = null;
     if (d && d.autoFix && d.moved) app.toast('枠を手動サイズにしました（「枠を自動サイズに戻す」で戻せます）');
     if (d && d.fixFlag && d.moved) app.toast('メモを手動サイズにしました（右クリック「自動サイズに戻す」で戻せます）');
+  } else if (mode === 'tresize') {
+    this.endTableResize();
   } else if (mode === 'marquee') {
     app.ui.marquee = null;
   } else if (mode === 'link') {
@@ -528,6 +534,7 @@ VT.Interaction.prototype.cancel = function () {
   if (mode === 'reconnect' && d) { this.app.ui.reconnect = null; this.app.presence.release(d.edgeId); }
   if (mode === 'bend' && d) { this.app.ui.bend = null; this.app.presence.release(d.edgeId); } // nothing was written yet
   if (mode === 'move' && d) { this.app.presence.release(); this.app.abortMove(); }
+  if (mode === 'tresize' && d) this.cancelTableResize(d);
   if (mode === 'resize' && d) { // lost the lock to someone else (or the picture is gone): put the size back
     this.app.presence.release();
     this.app.ui.resizeTip = null;
@@ -546,6 +553,7 @@ VT.Interaction.prototype.cancel = function () {
 VT.Interaction.prototype.dropFromGroup = function (nodeId) {
   var d = this.drag;
   if ((this.mode === 'reconnect' || this.mode === 'bend') && d && d.edgeId === nodeId) { this.cancel(); return true; } // lost the line to someone else
+  if (this.mode === 'tresize' && d && d.tableId === nodeId) { this.cancel(); return true; } // a table being resized was grabbed by someone else first
   if (this.mode === 'resize' && d && d.nodeId === nodeId) { this.cancel(); return true; } // a picture being resized was grabbed by someone else first
   if (this.mode !== 'move' || !d || !d.group) return false;
   var before = d.group.length;
