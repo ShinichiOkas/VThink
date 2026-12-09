@@ -397,16 +397,19 @@ VT.installGroups = function (app) {
   };
 
   // Clicking the avatar mark: select the next avatar and bring it to the middle of the view.
+  app.jumpToNode = function (id) {
+    var n = nodes()[id], c = app.camera, r = app.svg.getBoundingClientRect();
+    if (!n) return;
+    c.x = r.width / 2 - (n.x + n.w / 2) * c.k;
+    c.y = r.height / 2 - (n.y + n.h / 2) * c.k;
+    sel([id]);
+    app.saveCamera();
+    app.requestRender();
+  };
   app.jumpToNextAvatar = function (id) {
     var list = app.avatarsOf(id);
     if (list.length < 2) return;
-    var next = list[(list.indexOf(id) + 1) % list.length];
-    var n = nodes()[next], c = app.camera, r = app.svg.getBoundingClientRect();
-    c.x = r.width / 2 - (n.x + n.w / 2) * c.k;
-    c.y = r.height / 2 - (n.y + n.h / 2) * c.k;
-    sel([next]);
-    app.saveCamera();
-    app.requestRender();
+    app.jumpToNode(list[(list.indexOf(id) + 1) % list.length]);
   };
 
   // ---------- dragging (called by VT.Interaction) ----------

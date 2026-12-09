@@ -1,9 +1,10 @@
-// Layout toolbar of a group (stage 4): [自由] [マインドマップ] [ツリー→] [ツリー↓] [グリッド] [整列して自由に].
+// Layout toolbar of a group (stage 4): [自由] [マインドマップ] [ツリー→] [ツリー↓] [グリッド].
 // It floats over the title of the group that is selected (or whose box is selected); the
 // layout switch is a shared action: it writes the group's `layout` attribute
 // ({active, radial:{centerNodeId}, tree:{rootNodeId, direction}, grid:{cols}}) and every client
 // derives the same positions from it (VT.Layout, groups.js). Everything else about the sheet
-// (the boxes' own x/y) stays untouched, so switching back to 自由 restores them.
+// (the boxes' own x/y) stays untouched until 自由 is chosen: then the drawn arrangement is kept
+// (written into the boxes' own x/y) and the user goes on moving boxes freely from there.
 var VT = window.VT || (window.VT = {});
 
 VT.installLayouts = function (app) {
@@ -31,47 +32,37 @@ VT.installLayouts = function (app) {
   }
   function copy(o) { return JSON.parse(JSON.stringify(o)); }
 
-  // kind: 'free' | 'radial' | 'tree' | 'grid'; dir: 'right' | 'down' (tree)
-  app.setGroupLayout = function (gid, kind, dir) {
+  // kind: 'free' | 'radial' | 'tree' | 'grid'; dir: 'right' | 'down' (tree);
+  // centerId (optional): the center / root box (else the selected child, else the most connected).
+  // Switching a live layout (radial/tree/grid) to 自由 keeps the arrangement: the positions that
+  // are drawn now become the boxes' own x/y (decision 2026-12-09, spec 2.2), in the same
+  // transaction, so one Ctrl+Z brings the live layout back.
+  app.setGroupLayout = function (gid, kind, dir, centerId) {
     var N = nodes(), g = N[gid];
     if (!g || g.type !== 'group') return false;
     if (app.deniedByLock(gid)) return false;
     app.editor.commit();
     app.history.mark(); // one switch = one Ctrl+Z step
+    if (app.model.anim) { app.model.anim = null; app.model.relayout(); N = nodes(); g = N[gid]; } // finish a running slide first
     var cur = g.layout ? copy(g.layout) : { active: 'free' }, next = copy(cur), its = items(gid), ps = pairs();
-    var ctx = context(), pick = ctx && ctx.gid === gid ? ctx.kids.filter(function (k) { return N[k] && N[k].parent === gid; })[0] : null;
+    var pick = centerId || app.selectedNodeIds().filter(function (k) { return N[k] && N[k].parent === gid; }).sort()[0] || null;
     var cr = cur.radial && cur.radial.centerNodeId, tr = cur.tree && cur.tree.rootNodeId;
     next.active = kind;
     if (kind === 'radial') next.radial = { centerNodeId: VT.Layout.pickRoot([pick, cr, tr], its, ps) };
     else if (kind === 'tree') next.tree = { rootNodeId: VT.Layout.pickRoot([pick, tr, cr], its, ps), direction: dir === 'down' ? 'down' : 'right' };
     else if (kind === 'grid') next.grid = cur.grid || { cols: 0 };
-    var patch = { layout: next };
+    var patch = { layout: next }, ops = [];
     // leaving the free layout: the group's own position becomes the anchor of the derived layout
     if (!G.isLive(g) && kind !== 'free') { patch.x = g.x; patch.y = g.y; }
-    app.model.apply({ type: 'updateNode', id: gid, patch: patch });
-    app.toast('レイアウト: ' + VT.Layout.nameOf(next));
-    app.requestRender();
-    return true;
-  };
-
-  // 整列して自由に: write the derived positions into the boxes' own x/y once, then free.
-  app.bakeGroupLayout = function (gid) {
-    var N = nodes(), g = N[gid];
-    if (!g || g.type !== 'group') return false;
-    if (!G.isLive(g)) { app.toast('すでに自由配置です'); return false; }
-    if (app.deniedByLock(gid)) return false;
-    app.editor.commit();
-    app.history.mark();
-    var ops = [], cur = copy(g.layout);
-    G.descendants(N, gid).forEach(function (id) {
-      ops.push({ type: 'updateNode', id: id, patch: { x: N[id].x, y: N[id].y } });
-    });
-    cur.active = 'free';
-    ops.push({ type: 'updateNode', id: gid, patch: { layout: cur, x: g.x, y: g.y } });
+    if (G.isLive(g) && kind === 'free') {
+      // 自由 keeps the previous arrangement: bake what is drawn into the boxes' own positions
+      G.descendants(N, gid).forEach(function (id) { ops.push({ type: 'updateNode', id: id, patch: { x: N[id].x, y: N[id].y } }); });
+      patch.x = g.x; patch.y = g.y;
+    }
+    ops.push({ type: 'updateNode', id: gid, patch: patch });
     app.model.excluded = null;
-    app.model.anim = null; // positions are final now (no slide)
     app.model.apply({ type: 'batch', ops: ops });
-    app.toast('整列して自由配置にしました');
+    app.toast('レイアウト: ' + VT.Layout.nameOf(next) + (G.isLive(g) && kind === 'free' ? '（今の並びのまま自由に動かせます）' : ''));
     app.requestRender();
     return true;
   };
@@ -84,8 +75,7 @@ VT.installLayouts = function (app) {
     var c = context();
     if (!b || !c) return;
     var k = b.getAttribute('data-layout');
-    if (k === 'bake') app.bakeGroupLayout(c.gid);
-    else app.setGroupLayout(c.gid, k, b.getAttribute('data-dir'));
+    app.setGroupLayout(c.gid, k, b.getAttribute('data-dir'));
   });
 
   app.layoutBar = {
@@ -97,7 +87,6 @@ VT.installLayouts = function (app) {
       for (var i = 0; i < buttons.length; i++) {
         var k = buttons[i].getAttribute('data-layout'), on = k === active;
         if (k === 'tree') on = active === 'tree' && buttons[i].getAttribute('data-dir') === dir;
-        if (k === 'bake') buttons[i].disabled = active === 'free';
         buttons[i].classList.toggle('active', on);
       }
       bar.setAttribute('data-group-id', c.gid);

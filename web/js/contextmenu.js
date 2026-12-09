@@ -99,6 +99,12 @@ VT.ContextMenu.prototype.build = function (items, depth) {
     mark.className = 'ctx-check';
     mark.textContent = it.checked ? '✓' : '';
     row.appendChild(mark);
+    if (it.swatch !== undefined) {
+      var sw = document.createElement('span');
+      sw.className = 'ctx-swatch';
+      sw.style.background = it.swatch || '#fff';
+      row.appendChild(sw);
+    }
     var label = document.createElement('span');
     label.className = 'ctx-label';
     label.textContent = it.label;

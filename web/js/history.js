@@ -18,5 +18,7 @@ VT.History = function (model) {
 
 VT.History.prototype.mark = function () { this.um.stopCapturing(); };
 
+VT.History.prototype.canUndo = function () { return this.um.undoStack.length > 0; };
+VT.History.prototype.canRedo = function () { return this.um.redoStack.length > 0; };
 VT.History.prototype.undo = function () { return this.um.undo() !== null; };
 VT.History.prototype.redo = function () { return this.um.redo() !== null; };

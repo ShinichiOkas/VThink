@@ -110,6 +110,7 @@ var VT = window.VT || (window.VT = {});
   VT.installLayouts(app); // layout toolbar of a group: stage 4
   app.editor = new VT.Editor(app, document.getElementById('editor'));
   app.interaction = new VT.Interaction(app);
+  VT.installMenus(app); // right-click menus (web/js/menus.js, contextmenu.js)
 
   // lost a simultaneous grab to someone with a lower clientID: stop what we were doing
   app.onLockLost = function (nodeId, winner) {

@@ -22,9 +22,14 @@ VT.Interaction = function (app) {
   // right button = pan the view; never open the browser's context menu on the canvas
   // (also when a right-drag that started on the canvas is released over the toolbar/help)
   this.rightFromCanvas = false;
+  // A right click WITHOUT movement opens VThink's own menu (app.menus, web/js/menus.js); a right
+  // drag pans. The browser's menu never shows (except in text fields, where copy/paste is useful).
   svg.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   window.addEventListener('contextmenu', function (e) {
-    if (self.rightFromCanvas) { e.preventDefault(); self.rightFromCanvas = false; }
+    var t = e.target;
+    if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT')) return;
+    e.preventDefault();
+    self.rightFromCanvas = false;
   }, true);
   window.addEventListener('keydown', function (e) { self.onKeyDown(e); });
   window.addEventListener('keyup', function (e) { self.onKeyUp(e); });
@@ -61,7 +66,7 @@ VT.Interaction.prototype.hit = function (target) {
 VT.Interaction.prototype.nodeAtClient = function (clientX, clientY, excludeId) {
   var els = document.elementsFromPoint(clientX, clientY);
   for (var i = 0; i < els.length; i++) {
-    var g = els[i].closest && els[i].closest('.node');
+    var g = els[i].closest && els[i].closest('.node, .group'); // groups are nodes: lines can end on their outline
     if (g) {
       var id = g.getAttribute('data-node-id');
       if (id !== excludeId) return id;
@@ -74,6 +79,11 @@ VT.Interaction.prototype.onDown = function (e) {
   var app = this.app;
   if (app.editor.isEditing()) app.editor.commit();
   if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
+  if (this.mode === 'link' && this.drag && this.drag.sticky) { // "線を引く…" from the menu: this click is the drop
+    e.preventDefault();
+    this.finishLink(e, this.drag, true);
+    return;
+  }
   if (this.mode) return; // a second button during a gesture does not start another
   e.preventDefault();
   app.history.mark(); // one pointer gesture = one undo step
@@ -84,6 +94,10 @@ VT.Interaction.prototype.onDown = function (e) {
   this.rightFromCanvas = e.button === 2;
   if (this.spaceDown || e.button === 1 || e.button === 2) {
     this.startPan(sp);
+    if (e.button === 2) { // remember what was under the pointer: a click without movement opens the menu there
+      this.drag.right = true;
+      this.drag.hit = this.hit(e.target);
+    }
     return;
   }
   var h = this.hit(e.target);
@@ -157,7 +171,7 @@ VT.Interaction.prototype.startMove = function (id, sp, wp, shift) {
 VT.Interaction.prototype.startPan = function (sp) {
   var c = this.app.camera;
   this.mode = 'pan';
-  this.drag = { startScreen: sp, cx: c.x, cy: c.y };
+  this.drag = { startScreen: sp, cx: c.x, cy: c.y, moved: false };
   this.svg.classList.add('panning');
 };
 
@@ -166,6 +180,7 @@ VT.Interaction.prototype.onMove = function (e) {
   app.presence.setCursor(wp); // others see my cursor (world coords, so their own pan/zoom applies)
   if (!this.mode) return;
   if (this.mode === 'pan') {
+    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) >= this.MOVE_MIN_PX) d.moved = true;
     app.camera.x = d.cx + (sp.x - d.startScreen.x);
     app.camera.y = d.cy + (sp.y - d.startScreen.y);
     app.requestRender();
@@ -227,6 +242,7 @@ VT.Interaction.prototype.onUp = function (e) {
 
   if (mode === 'pan') {
     app.saveCamera();
+    if (d.right && !d.moved && app.menus) app.menus.openFor(e, d.hit); // right click without movement
   } else if (mode === 'move') {
     app.ui.guides = [];
     app.presence.release();
@@ -246,22 +262,43 @@ VT.Interaction.prototype.onUp = function (e) {
   } else if (mode === 'marquee') {
     app.ui.marquee = null;
   } else if (mode === 'link') {
-    var lt = this.linkTarget(e, this.toWorld(this.screenPt(e)), d.sourceId), target = lt.id;
-    app.ui.tempLine = null;
-    app.ui.dropTargetId = null;
-    app.ui.dropAnchor = null;
-    if (target) {
-      app.connect(d.sourceId, target, lt.anchor); // dropped on a handle -> fixed anchor, else 'auto'
-    } else if (d.moved) {
-      var wp = this.toWorld(this.screenPt(e));
-      // a box pulled out of a box of a radial/tree/grid group joins that group (the layout places it)
-      var sn = app.model.node(d.sourceId), sp0 = sn && app.model.node(sn.parent);
-      var nid = app.createNodeAt(wp.x, wp.y, VT.Groups.isLive(sp0) ? sn.parent : undefined);
-      app.connect(d.sourceId, nid);
-      app.editor.begin(nid, true);
-    }
+    this.finishLink(e, d, false);
   }
   app.requestRender();
+};
+
+// End of a line drag (mouse released, or the click that drops a menu-started line).
+VT.Interaction.prototype.finishLink = function (e, d, sticky) {
+  var app = this.app;
+  if (sticky) { this.mode = null; this.drag = null; app.history.mark(); }
+  var wp = this.toWorld(this.screenPt(e));
+  var lt = this.linkTarget(e, wp, d.sourceId), target = lt.id;
+  app.ui.tempLine = null;
+  app.ui.dropTargetId = null;
+  app.ui.dropAnchor = null;
+  if (target) {
+    app.connect(d.sourceId, target, lt.anchor); // dropped on a handle -> fixed anchor, else 'auto'
+  } else if (d.moved) {
+    // a box pulled out of a box of a radial/tree/grid group joins that group (the layout places it)
+    var sn = app.model.node(d.sourceId), sp0 = sn && app.model.node(sn.parent);
+    var nid = app.createNodeAt(wp.x, wp.y, VT.Groups.isLive(sp0) ? sn.parent : undefined);
+    app.connect(d.sourceId, nid);
+    app.editor.begin(nid, true);
+  }
+  app.requestRender();
+};
+
+// "線を引く…" (menu): a line follows the pointer from box/group `id`; the next click drops it
+// (on a box or a group outline = connect, on empty space = a new box). Esc cancels.
+VT.Interaction.prototype.startLinkFrom = function (id, clientX, clientY) {
+  var app = this.app;
+  if (this.mode) return;
+  if (app.deniedByLock(id)) return;
+  this.mode = 'link';
+  this.drag = { sourceId: id, startScreen: this.screenPt({ clientX: clientX, clientY: clientY }), moved: true, sticky: true };
+  app.sel.only('node', id);
+  app.toast('つなぐ先をクリックしてください（空白なら新しい箱。Esc でやめる）');
+  this.onMove({ clientX: clientX, clientY: clientY });
 };
 
 // Stop the current gesture without finishing it (lost a lock race). The pointer stays
@@ -380,7 +417,9 @@ VT.Interaction.prototype.onKeyDown = function (e) {
   var y = e.code === 'KeyY' || e.key === 'y' || e.key === 'Y';
   if (mod && z && !e.shiftKey) { e.preventDefault(); app.undo(); return; }
   if (mod && ((z && e.shiftKey) || y)) { e.preventDefault(); app.redo(); return; }
+  if (e.key === 'Escape' && this.mode === 'link' && this.drag && this.drag.sticky) { e.preventDefault(); this.cancel(); return; }
   app.history.mark(); // one key press = one undo step
+  if (mod && e.code === 'KeyA') { e.preventDefault(); app.selectAll(); return; }
   // groups and avatars (stage 3); e.code so Shift does not change the key
   if (mod && e.code === 'KeyG') { e.preventDefault(); if (e.shiftKey) app.ungroupSelection(); else app.groupSelection(); return; }
   if (mod && e.code === 'KeyD') { e.preventDefault(); if (e.shiftKey) app.unlinkSelection(); else app.avatarSelection(); return; }
@@ -393,7 +432,7 @@ VT.Interaction.prototype.onKeyDown = function (e) {
     // selected, and a reflex Backspace must not wipe the whole box.
     if (!app.sel.nodeIds().length && !app.sel.edgeIds().length) return;
     e.preventDefault();
-    app.deleteSelection(); // groups go with their insides; boxes someone holds stay (groups.js)
+    app.deleteWithToast(); // groups go with their insides; boxes someone holds stay (groups.js); Ctrl+Z brings them back
   } else if ((e.key === 'Enter' || e.key === 'F2') && app.sel.nodeIds().length === 1) {
     e.preventDefault();
     app.editor.begin(app.sel.nodeIds()[0], false);

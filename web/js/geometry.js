@@ -57,15 +57,50 @@ VT.Geo = {
   edgePoints: function (model, e) {
     var a = model.node(e.from.nodeId), b = model.node(e.to.nodeId);
     if (!a || !b) return null;
-    var p1 = VT.Geo.endPoint(a, e.from.anchor, VT.Geo.refPoint(b, e.to.anchor));
-    var p2 = VT.Geo.endPoint(b, e.to.anchor, VT.Geo.refPoint(a, e.from.anchor));
-    var s1 = VT.Geo.stubPoint(a, e.from.anchor), s2 = VT.Geo.stubPoint(b, e.to.anchor);
+    var Geo = VT.Geo;
+    // a line between a group and a box inside it (groups are nodes too): the group's end sits on
+    // the outline side nearest to the box, so the line goes straight out and is not drawn through the box
+    var outerIsA = Geo.isInside(model, e.to.nodeId, e.from.nodeId), outerIsB = Geo.isInside(model, e.from.nodeId, e.to.nodeId);
+    if (outerIsA || outerIsB) {
+      var outer = outerIsA ? a : b, inner = outerIsA ? b : a;
+      var oa = outerIsA ? e.from.anchor : e.to.anchor, ia = outerIsA ? e.to.anchor : e.from.anchor;
+      var so = Geo.stubPoint(outer, oa), si = Geo.stubPoint(inner, ia);
+      var po = (oa && oa !== 'auto') ? Geo.anchorPoint(outer, oa) : Geo.nearestSidePoint(outer, Geo.center(inner));
+      var pi = Geo.endPoint(inner, ia, so || po);
+      var seq = [po]; if (so) seq.push(so); if (si) seq.push(si); seq.push(pi);
+      var cpts = outerIsA ? seq : seq.reverse();
+      var cm = Geo.pathMidpoint(cpts);
+      return { x1: cpts[0].x, y1: cpts[0].y, x2: cpts[cpts.length - 1].x, y2: cpts[cpts.length - 1].y, pts: cpts, mx: cm.x, my: cm.y };
+    }
+    var p1 = Geo.endPoint(a, e.from.anchor, Geo.refPoint(b, e.to.anchor));
+    var p2 = Geo.endPoint(b, e.to.anchor, Geo.refPoint(a, e.from.anchor));
+    var s1 = Geo.stubPoint(a, e.from.anchor), s2 = Geo.stubPoint(b, e.to.anchor);
     var pts = [p1];
     if (s1) pts.push(s1);
     if (s2) pts.push(s2);
     pts.push(p2);
-    var m = VT.Geo.pathMidpoint(pts);
+    var m = Geo.pathMidpoint(pts);
     return { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, pts: pts, mx: m.x, my: m.y };
+  },
+
+  // Is node `id` inside group `groupId` (at any depth)? Uses the derived `parent` of the mirror.
+  isInside: function (model, id, groupId) {
+    var N = model.doc.nodes, n = N[id], guard = 0;
+    while (n && n.parent && n.parent !== 'root' && guard++ < 64) {
+      if (n.parent === groupId) return true;
+      n = N[n.parent];
+    }
+    return false;
+  },
+
+  // Point on the rectangle's nearest side, straight out from point p inside it.
+  nearestSidePoint: function (r, p) {
+    var dl = p.x - r.x, dr = r.x + r.w - p.x, dt = p.y - r.y, db = r.y + r.h - p.y, m = Math.min(dl, dr, dt, db);
+    var cx = Math.max(r.x, Math.min(r.x + r.w, p.x)), cy = Math.max(r.y, Math.min(r.y + r.h, p.y));
+    if (m === dl) return { x: r.x, y: cy };
+    if (m === dr) return { x: r.x + r.w, y: cy };
+    if (m === dt) return { x: cx, y: r.y };
+    return { x: cx, y: r.y + r.h };
   },
 
   // Point halfway along a polyline's length.

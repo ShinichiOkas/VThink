@@ -74,6 +74,27 @@ VT.Attach = {
     return name.slice(0, 1) + '…';
   },
 
+  // Context menu "画像・ファイルを追加…": pick files and put them around the screen point `pt`.
+  pick: function (pt) {
+    var input = document.getElementById('attach-input');
+    if (!input) return;
+    VT.Attach.pickPoint = pt || null;
+    input.value = '';
+    input.click();
+  },
+
+  // Save an attachment under its own name (images too; double-click opens an image instead).
+  download: function (nodeId) {
+    var app = VT.app, n = app.model.node(nodeId), c = n && app.model.doc.contents[n.contentId];
+    if (!c || !c.hash) return;
+    var a = document.createElement('a');
+    a.href = VT.Attach.blobUrl(c, true);
+    a.download = c.name || 'file';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  },
+
   // Double-click / Enter on an attachment: image opens in a new tab, file downloads.
   open: function (nodeId) {
     var app = VT.app, n = app.model.node(nodeId);
@@ -225,9 +246,10 @@ VT.Attach = {
     // toolbar button: pick files, placed at the center of the view
     var btn = document.getElementById('btn-attach'), input = document.getElementById('attach-input');
     if (btn && input) {
-      btn.addEventListener('click', function () { input.value = ''; input.click(); });
+      btn.addEventListener('click', function () { A.pickPoint = null; input.value = ''; input.click(); });
       input.addEventListener('change', function () {
-        if (input.files && input.files.length) A.addFiles(Array.prototype.slice.call(input.files), null);
+        var pt = A.pickPoint; A.pickPoint = null; // set by the context menu: the right-click position
+        if (input.files && input.files.length) A.addFiles(Array.prototype.slice.call(input.files), pt);
       });
     }
   }

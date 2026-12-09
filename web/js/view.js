@@ -201,6 +201,8 @@ VT.View.prototype.renderGroups = function (model, ui, cam) {
       this.el('rect', { 'class': 'group-hit group-grab', rx: 10, ry: 10, 'data-node-id': gid }, g); // 3
       this.el('title', null, g);                                                     // 4
       this.el('text', { 'class': 'group-layout-tag' }, g);                           // 5 active layout name
+      var ga = ['n', 'e', 's', 'w'];                                                 // 6..9 connection handles (groups are nodes: lines attach to them)
+      for (var gi = 0; gi < 4; gi++) this.el('circle', { 'class': 'handle', r: 5, 'data-anchor': ga[gi], 'data-node-id': gid }, g);
       this.groupEls[gid] = g;
     }
     // keep depth order, but never re-insert an element that is already in place (that would
@@ -215,6 +217,7 @@ VT.View.prototype.renderGroups = function (model, ui, cam) {
     if (ui.selection.nodes[gid]) cls += ' selected';
     if (ui.editingId === gid) cls += ' editing';
     if (ui.dropGroupId === gid) cls += ' drop-target';
+    if (ui.dropTargetId === gid) cls += ' link-target'; // a line is being dropped on this group
     g.setAttribute('class', cls);
     var tip = lk ? lk.name + ' さんが' + (lk.kind === 'edit' ? '編集中' : '移動中') + '（操作できません）' : '';
     if (g.childNodes[4].textContent !== tip) g.childNodes[4].textContent = tip;
@@ -223,6 +226,16 @@ VT.View.prototype.renderGroups = function (model, ui, cam) {
     o.setAttribute('stroke-width', (ui.selection.nodes[gid] ? 2.2 : 1.4) / Math.max(cam.k, 0.5));
     hit.setAttribute('x', n.x); hit.setAttribute('y', n.y); hit.setAttribute('width', n.w); hit.setAttribute('height', n.h);
     hit.setAttribute('stroke-width', 10 / cam.k);
+    // optional tint (menu: 色)
+    if (n.color) { o.style.fill = n.color; o.style.fillOpacity = ui.dropGroupId === gid ? 0.2 : 0.12; o.style.stroke = n.color; }
+    else { o.style.fill = ''; o.style.fillOpacity = ''; o.style.stroke = ''; }
+    var gp = [[n.x + n.w / 2, n.y], [n.x + n.w, n.y + n.h / 2], [n.x + n.w / 2, n.y + n.h], [n.x, n.y + n.h / 2]];
+    for (var hj = 0; hj < 4; hj++) {
+      var gh = g.childNodes[6 + hj], onA = ui.dropTargetId === gid && ui.dropAnchor === gh.getAttribute('data-anchor');
+      gh.setAttribute('cx', gp[hj][0]); gh.setAttribute('cy', gp[hj][1]);
+      gh.setAttribute('r', (onA ? 8 : 5) / cam.k); gh.setAttribute('stroke-width', 1.5 / cam.k);
+      gh.setAttribute('class', onA ? 'handle drop-anchor' : 'handle');
+    }
     var title = model.textOf(gid) || '';
     if (tt.textContent !== title) tt.textContent = title;
     var tag = g.childNodes[5], tagText = '〔' + (n.layoutName || '自由') + '〕';
