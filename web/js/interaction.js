@@ -57,7 +57,7 @@ VT.Interaction.prototype.hit = function (target) {
   if (ee) return { kind: 'edge-end', edgeId: ee.getAttribute('data-edge-id'), end: ee.getAttribute('data-end') };
   var am = t.closest('.avatar-mark');
   if (am) return { kind: 'avatar-mark', nodeId: am.getAttribute('data-node-id') };
-  var rzh = t.closest('.rz-handle'); // corner handle of a selected picture (attachments.js)
+  var rzh = t.closest('.rz-handle'); // corner handle of a selected resizable node (kinds.js VT.Resize)
   if (rzh) return { kind: 'resize', nodeId: rzh.getAttribute('data-node-id'), corner: rzh.getAttribute('data-corner') };
   var gg = t.closest('.group-grab'); // a group's outline or title strip
   if (gg) return { kind: 'group', nodeId: gg.getAttribute('data-node-id') };
@@ -216,12 +216,12 @@ VT.Interaction.prototype.startMove = function (id, sp, wp, shift) {
   };
 };
 
-// Grab a corner handle of a picture: resize about the opposite corner. Refused (toast) while
-// someone else holds the picture; otherwise it is soft-locked ('resize') until released.
+// Grab a corner handle of a resizable node (kind.resizable: picture, doc, class): resize about the opposite
+// corner. Refused (toast) while someone else holds the node; otherwise it is soft-locked ('resize') until released.
 VT.Interaction.prototype.startResize = function (e, h, wp) {
   var app = this.app, n = app.model.node(h.nodeId);
   var drop = function (self) { try { self.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ } };
-  if (!n || n.type !== 'image' || app.deniedByLock(h.nodeId)) { drop(this); return; }
+  if (!n || !VT.Kinds.get(n).resizable || app.deniedByLock(h.nodeId)) { drop(this); return; }
   if (!app.presence.acquire([h.nodeId], 'resize').length) { drop(this); return; }
   var cx = h.corner.charAt(1) === 'e' ? n.x + n.w : n.x, cy = h.corner.charAt(0) === 's' ? n.y + n.h : n.y;
   this.mode = 'resize';
@@ -274,10 +274,11 @@ VT.Interaction.prototype.onMove = function (e) {
     if (!rn) { this.cancel(); return; }
     if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
     d.moved = true;
-    var r = VT.Attach.resizeRect(d.start, d.corner, { x: wp.x + d.off.x, y: wp.y + d.off.y }, shiftOf(e));
+    var rk = VT.Kinds.get(rn), keep = !!rk.keepAspect && !shiftOf(e);
+    var r = VT.Resize.rect(d.start, d.corner, { x: wp.x + d.off.x, y: wp.y + d.off.y }, VT.Resize.limits(rn, app.model.doc.contents[rn.contentId]), keep);
     app.model.apply({ type: 'updateNode', id: d.nodeId, patch: { x: r.x, y: r.y, w: r.w, h: r.h } });
     var tx = d.corner.charAt(1) === 'e' ? r.x + r.w : r.x, ty = d.corner.charAt(0) === 's' ? r.y + r.h : r.y;
-    app.ui.resizeTip = { x: tx, y: ty, text: r.w + ' × ' + r.h + (shiftOf(e) ? '  縦横比: 自由' : '  縦横比を保つ（Shift で自由）') };
+    app.ui.resizeTip = { x: tx, y: ty, text: r.w + ' × ' + r.h + (rk.keepAspect ? (shiftOf(e) ? '  縦横比: 自由' : '  縦横比を保つ（Shift で自由）') : '') };
     app.requestRender();
   } else if (this.mode === 'tres') {
     var T = VT.Table, v = d.axis === 'col' ? wp.x - d.startWorld.x : wp.y - d.startWorld.y;
@@ -509,7 +510,9 @@ VT.Interaction.prototype.onDblClick = function (e) {
   var h = this.hit(document.elementFromPoint(e.clientX, e.clientY));
   if (h.kind === 'edge-end') h = { kind: 'edge', edgeId: h.edgeId };
   if (h.kind === 'node' || h.kind === 'band' || h.kind === 'handle' || h.kind === 'group') {
-    app.editor.begin(h.nodeId, false); // refuses (with a toast) if someone else holds the box; a group: its title
+    // refuses (with a toast) if someone else holds the box; a group: its title; a class node: the compartment under the pointer
+    var dn = app.model.node(h.nodeId), dwp = this.toWorld(this.screenPt(e));
+    app.editor.begin(h.nodeId, false, dn && !VT.Kinds.get(dn).composite ? VT.Kinds.get(dn).fieldAt(dn, app.model.doc.contents[dn.contentId] || {}, { x: dwp.x - dn.x, y: dwp.y - dn.y }) : undefined);
   } else if (h.kind === 'tpart') {
     if (h.part === 'cell') app.editor.begin(h.nodeId, false); // a cell's text; refuses if someone else is editing it
   } else if (h.kind === 'edge') {

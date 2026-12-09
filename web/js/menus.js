@@ -187,7 +187,7 @@ VT.installMenus = function (app) {
   };
   app.setTextAttr = function (ids, patch) {
     var N = nodes(), C = app.model.doc.contents, cids = {};
-    ids = ids.filter(function (i) { return N[i] && N[i].type === 'text'; });
+    ids = ids.filter(function (i) { return N[i] && VT.Kinds.can(N[i], 'textStyle'); }); // every kind that inherits the text styling (box, memo, doc, class)
     if (!ids.length) return false;
     var why = lockReason(ids, false);
     if (why) { app.toast(why); return false; }
@@ -198,12 +198,11 @@ VT.installMenus = function (app) {
       if (!resize) return;
       var merged = Object.assign({}, C[cid]);
       for (var k in patch) { if (patch[k] === null) delete merged[k]; else merged[k] = patch[k]; }
-      var m = VT.Text.measure(C[cid].text || '', VT.Text.styleOf(merged));
-      for (var nid in N) { // every avatar of the content follows its size, around its own center
+      for (var nid in N) { // every avatar of the content follows its size (kind.sizeFor: a box re-measures, doc / class grow to fit)
         var o = N[nid];
-        if (o.contentId !== cid || o.type !== 'text') continue;
-        var cx = o.x + o.w / 2, cy = o.y + o.h / 2;
-        ops.push({ type: 'updateNode', id: nid, patch: { w: m.w, h: m.h, x: cx - m.w / 2, y: cy - m.h / 2 } });
+        if (o.contentId !== cid || !VT.Kinds.can(o, 'textStyle')) continue;
+        var sp = VT.Kinds.sizeFor(o, merged);
+        if (sp) ops.push({ type: 'updateNode', id: nid, patch: sp });
       }
     });
     app.model.apply({ type: 'batch', ops: ops });
@@ -331,7 +330,7 @@ VT.installMenus = function (app) {
   // フォント / 文字色 (text boxes only) + 背景色 / 枠線 (every node) for these nodes
   function nodeStyleItems(ids, onlyFrame) {
     var N = nodes(), C = app.model.doc.contents, why = lockReason(ids, false);
-    var texts = ids.filter(function (i) { return N[i] && N[i].type === 'text'; });
+    var texts = ids.filter(function (i) { return N[i] && VT.Kinds.can(N[i], 'textStyle'); });
     var cont = function (k, d) { return shared(texts, function (i) { var v = C[N[i].contentId][k]; return v == null ? d : v; }); };
     var whyT = why || (texts.length ? null : 'テキストの箱がありません');
     var out = [];
@@ -363,7 +362,8 @@ VT.installMenus = function (app) {
   // ---------- the menus ----------
   function canvasMenu(wp, cp) {
     return [
-      { key: 'create', label: 'ここにボックスを作る', action: function () { var id = app.createNodeAt(wp.x, wp.y); app.editor.begin(id, true); } },
+      { key: 'create', label: 'ここにボックスを作る', action: function () { var id = app.createNodeAt(wp.x, wp.y); app.editor.begin(id, true); } }
+    ].concat(VT.Kinds.createItems(app, wp), [ // メモを作る / 文章を作る / クラスを作る ... : one item per creatable kind of the registry
       { key: 'table', label: '表を作る', submenu: app.tableCreateItems(wp) },
       { key: 'paste', label: '貼り付け', shortcut: 'Ctrl+V', action: function () { pasteHere(cp); } },
       { key: 'attach', label: '画像・ファイルを追加…', action: function () { VT.Attach.pick(cp); } },
@@ -377,7 +377,7 @@ VT.installMenus = function (app) {
         { key: 'zoomreset', label: 'ズームをリセット', action: function () { app.zoomReset(); } },
         { key: 'fit', label: '全体を表示', action: function () { app.fitAll(); } }
       ] }
-    ];
+    ]);
   }
 
   function pasteHere(cp) {
@@ -403,26 +403,26 @@ VT.installMenus = function (app) {
     }, function () { clearTimeout(timer); hint(); });
   }
 
+  // The menu of a box of ANY kind: the base box's items, with the kind's hooks (kinds.js): editItems (what "編集"
+  // does), extraItems (after "線を引く…"), frameOnly (style menu without text), and a free `menu(ctx, items, id)`
+  // hook per kind of the chain (base -> derived). A new kind gets move / avatar / style / group / line / delete for free.
   function boxMenu(id, cp) {
-    var n = nodes()[id], isAtt = n.type === 'image' || n.type === 'file', items = [];
-    if (n.type === 'table') return app.tableMenu(id, cp);
-    if (isAtt) items.push({ key: 'edit', label: n.type === 'image' ? '開く（新しいタブ）' : '取り出す（ダウンロード）', action: function () { VT.Attach.open(id); } });
+    var n = nodes()[id], k = VT.Kinds.get(n), items = [];
+    var ctx = { app: app, gate: gate, lockReason: lockReason, short: short, cp: cp };
+    if (k.editItems) items = items.concat(k.editItems(ctx, id));
     else items.push(gate(lockReason([id]), { key: 'edit', label: '編集', shortcut: 'Enter / F2', action: function () { app.editor.begin(id, false); } }));
-    items = items.concat(avatarItems(id));
+    if (k.avatar) items = items.concat(avatarItems(id));
     var cp0 = centerOfParent(id);
     if (cp0) items.push(cp0);
     items.push({ separator: true });
-    items = items.concat(nodeStyleItems([id], isAtt));
+    items = items.concat(nodeStyleItems([id], !!k.frameOnly));
     items.push({ separator: true });
     items.push(groupItem([id]));
     items.push(lineItem(id, cp));
-    if (isAtt) {
-      items.push({ separator: true });
-      if (n.type === 'image') items.push({ key: 'download', label: 'ダウンロード', action: function () { VT.Attach.download(id); } });
-      else items.push({ key: 'download', label: '開く／ダウンロード', action: function () { VT.Attach.download(id); } });
-    }
+    if (k.extraItems) items = items.concat(k.extraItems(ctx, id));
     items.push({ separator: true });
     items.push(deleteItem([id]));
+    VT.Kinds.chain(n.type).forEach(function (kk) { if (Object.prototype.hasOwnProperty.call(kk, 'menu') && kk.menu) kk.menu(ctx, items, id); });
     return items;
   }
 
@@ -461,7 +461,7 @@ VT.installMenus = function (app) {
     var N = nodes(), a = alignItems(), items = [];
     items.push({ header: ids.length + ' 個を選択中' });
     items.push(groupItem(ids));
-    var plain = ids.filter(function (id) { return N[id].type !== 'group'; });
+    var plain = ids.filter(function (id) { return VT.Kinds.can(N[id], 'avatar'); });
     items.push(gate(plain.length ? null : '化身にできる箱（グループ以外）がありません', { key: 'avatar', label: '化身を作る', shortcut: 'Ctrl+D', action: function () { app.avatarSelection(); } }));
     items.push({ separator: true });
     items = items.concat(nodeStyleItems(ids));
@@ -481,7 +481,7 @@ VT.installMenus = function (app) {
     var cur = function (attr, dflt) { // the shared current value of the targets, or null when they differ
       var v = null, first = true;
       targets.forEach(function (t) {
-        var e = app.model.edge(t), x = e && e[attr] != null ? e[attr] : dflt;
+        var e = app.model.edge(t), x = VT.EdgeKinds.attr(e, attr); if (x == null) x = dflt; // the edge's value, else its kind's default
         if (first) { v = x; first = false; } else if (v !== x) v = null;
       });
       return v;
@@ -494,7 +494,7 @@ VT.installMenus = function (app) {
       return gate(held, { key: key, label: label, checked: now === val, action: function () { var p = {}; p[attr] = val; app.setEdgeAttr(targets, p); } });
     };
     var n = targets.length > 1 ? ' （' + targets.length + ' 本）' : '';
-    return [
+    var items = [
       gate(held, { key: 'label', label: 'ラベルを編集', shortcut: 'Enter / F2', action: function () { app.editor.beginEdge(eid); } }),
       gate(held, { key: 'style', label: '線種' + n, submenu: [mk('style-solid', '実線', 'style', 'solid', st), mk('style-dashed', '破線', 'style', 'dashed', st), mk('style-dotted', '点線', 'style', 'dotted', st)] }),
       gate(held, { key: 'width', label: '太さ' + n, submenu: [mk('width-1', '細（1）', 'width', 1, Number(wd)), mk('width-2', '標準（2）', 'width', 2, Number(wd)), mk('width-4', '太（4）', 'width', 4, Number(wd)), mk('width-6', '極太（6）', 'width', 6, Number(wd))] }),
@@ -503,7 +503,14 @@ VT.installMenus = function (app) {
       { separator: true },
       gate(held, { key: 'delete', label: '削除', shortcut: 'Delete', danger: true, action: function () { app.deleteWithToast(); } })
     ];
+    // edge kinds (kinds.js VT.EdgeKinds): the kind's menu hook may add / change items (base -> derived)
+    var ectx = { app: app, gate: gate, held: held };
+    VT.EdgeKinds.chain(app.model.edge(eid)).forEach(function (kk) { if (Object.prototype.hasOwnProperty.call(kk, 'menu') && kk.menu) kk.menu(ectx, items, targets); });
+    return items;
   }
+
+  VT.Kinds.extend('group', { nodeMenu: groupMenu });
+  VT.Kinds.extend('table', { nodeMenu: function (id, cp) { return app.tableMenu(id, cp); } });
 
   // ---------- entry point (called by interaction.js on a right click without movement) ----------
   function openFor(e, h) {
@@ -520,7 +527,7 @@ VT.installMenus = function (app) {
       if (!app.sel.has('node', id)) app.sel.only('node', id); // standard: an unselected object is selected first
       var ids = app.selectedNodeIds();
       if (ids.length > 1) items = multiMenu(ids);
-      else items = nodes()[id].type === 'group' ? groupMenu(id, cp) : boxMenu(id, cp);
+      else { var nk = VT.Kinds.get(nodes()[id]); items = nk.nodeMenu ? nk.nodeMenu(id, cp) : boxMenu(id, cp); } // a kind may own its whole menu (group, table)
     } else {
       app.sel.clear();
       items = canvasMenu(wp, cp);

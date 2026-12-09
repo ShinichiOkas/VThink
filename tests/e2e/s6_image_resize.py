@@ -7,7 +7,7 @@ bring the old / new size back for both. Shift = free aspect (and the hint says s
 minimum stops at 24 px. Bob resizes too (top-left handle: the opposite corner stays put). A file
 node gets no handles. Dragging a handle never moves the picture or draws a line.
 
-Run: .venv\\Scripts\\python tests/e2e/s6_image_resize.py   (own port 5272 + temp data dir)
+Run: .venv\\Scripts\\python tests/e2e/s6_image_resize.py   (free port + temp data dir)
 Screenshots go to tests/e2e/out/s6_*.png.
 """
 import shutil
@@ -21,7 +21,7 @@ from host import Host, join
 from stage1_smoke import OUT, check, step, wait_editor
 from stage3_attachments import PNG1, TXT, att_nodes, drop_files, wait_att
 
-PORT = 5272
+# (no fixed port: Host picks a free one, so parallel runs do not collide)
 SHEET = "resize"
 errors = []
 
@@ -69,7 +69,7 @@ def wait_size(page, nid, w, h, tol=1.0, timeout=6000):
 
 def run():
     tmp = tempfile.mkdtemp(prefix="vthink-s6r-")
-    host = Host(tmp, port=PORT).start()
+    host = Host(tmp).start()
     url = host.sheet_url(SHEET)
     browser = None
     with sync_playwright() as pw:

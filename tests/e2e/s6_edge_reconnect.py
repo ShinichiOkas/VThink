@@ -8,7 +8,7 @@ dropping onto the other end's own box (a loop) changes nothing. While Alice hold
 "reconnecting" lock tag and cannot edit its label. Right-drag still pans, left-drag on empty space still selects.
 
 Run: .venv\\Scripts\\python tests/e2e/s6_edge_reconnect.py
-Screenshots go to tests/e2e/out/s6r_*.png. Uses its own port (5271) and a temp data dir.
+Screenshots go to tests/e2e/out/s6r_*.png. Uses a free port and a temp data dir.
 """
 import shutil
 import sys
@@ -22,7 +22,7 @@ from stage1_smoke import OUT, check, edges, handle_center, node_by_text, step, w
 
 errors = []
 SHEET = "reconnect"
-PORT = 5271
+# (no fixed port: Host picks a free one, so parallel runs do not collide)
 
 
 def shot(page, name):
@@ -83,7 +83,7 @@ def temp_line_shown(page):
 
 def run():
     tmp = tempfile.mkdtemp(prefix="vthink-s6r-")
-    host = Host(tmp, port=PORT).start()
+    host = Host(tmp).start()
     url = host.sheet_url(SHEET)
     browser = None
     with sync_playwright() as pw:
