@@ -107,6 +107,7 @@ var VT = window.VT || (window.VT = {});
   VT.installTables(app); // tables: create / structure / menus (stage 5)
   app.editor = new VT.Editor(app, document.getElementById('editor'));
   app.interaction = new VT.Interaction(app);
+  VT.installFrames(app); // manual-size groups "枠" (G1, web/js/frames.js): create / draw / size mode
   VT.installMenus(app); // right-click menus (web/js/menus.js, contextmenu.js)
 
   // lost a simultaneous grab to someone with a lower clientID: stop what we were doing

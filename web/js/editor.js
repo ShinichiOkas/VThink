@@ -139,7 +139,8 @@ VT.Editor.prototype.position = function () {
   }
   if (n.type === 'group') { // the title strip of a group
     var tw = Math.max(160, Math.min(n.w, 320));
-    s.left = (n.x * cam.k + cam.x) + 'px';
+    var gx = n.tpos === 'center' ? n.x + Math.max(0, n.w - tw) / 2 : n.x; // title position of a frame: left (default) or middle
+    s.left = (gx * cam.k + cam.x) + 'px';
     s.top = (n.y * cam.k + cam.y) + 'px';
     s.width = (tw * cam.k) + 'px';
     s.height = (VT.Groups.TITLE_H * cam.k) + 'px';

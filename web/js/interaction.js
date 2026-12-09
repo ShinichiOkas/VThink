@@ -221,11 +221,15 @@ VT.Interaction.prototype.startMove = function (id, sp, wp, shift) {
 VT.Interaction.prototype.startResize = function (e, h, wp) {
   var app = this.app, n = app.model.node(h.nodeId);
   var drop = function (self) { try { self.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ } };
-  if (!n || !VT.Kinds.get(n).resizable || app.deniedByLock(h.nodeId)) { drop(this); return; }
+  // resizable kinds (picture, doc, class) and manual-size frames (a group with `fixed`, frames.js)
+  if (!n || !(VT.Kinds.get(n).resizable || (n.type === 'group' && n.fixed)) || app.deniedByLock(h.nodeId)) { drop(this); return; }
   if (!app.presence.acquire([h.nodeId], 'resize').length) { drop(this); return; }
   var cx = h.corner.charAt(1) === 'e' ? n.x + n.w : n.x, cy = h.corner.charAt(0) === 's' ? n.y + n.h : n.y;
   this.mode = 'resize';
-  this.drag = { nodeId: h.nodeId, corner: h.corner, start: { x: n.x, y: n.y, w: n.w, h: n.h }, off: { x: cx - wp.x, y: cy - wp.y }, startScreen: this.screenPt(e), moved: false };
+  // sdelta: how far layouts above this node draw it from its stored x/y (0 unless it sits in a mind map / tree / grid group);
+  // x/y are written back in STORED terms so a resize does not slide the node against its children
+  var sdelta = { x: n.sx == null ? 0 : n.x - n.sx, y: n.sy == null ? 0 : n.y - n.sy };
+  this.drag = { nodeId: h.nodeId, corner: h.corner, start: { x: n.x, y: n.y, w: n.w, h: n.h }, sdelta: sdelta, off: { x: cx - wp.x, y: cy - wp.y }, startScreen: this.screenPt(e), moved: false };
   app.sel.only('node', h.nodeId);
   app.requestRender();
 };
@@ -276,7 +280,7 @@ VT.Interaction.prototype.onMove = function (e) {
     d.moved = true;
     var rk = VT.Kinds.get(rn), keep = !!rk.keepAspect && !shiftOf(e);
     var r = VT.Resize.rect(d.start, d.corner, { x: wp.x + d.off.x, y: wp.y + d.off.y }, VT.Resize.limits(rn, app.model.doc.contents[rn.contentId]), keep);
-    app.model.apply({ type: 'updateNode', id: d.nodeId, patch: { x: r.x, y: r.y, w: r.w, h: r.h } });
+    app.model.apply({ type: 'updateNode', id: d.nodeId, patch: { x: r.x - d.sdelta.x, y: r.y - d.sdelta.y, w: r.w, h: r.h } });
     var tx = d.corner.charAt(1) === 'e' ? r.x + r.w : r.x, ty = d.corner.charAt(0) === 's' ? r.y + r.h : r.y;
     app.ui.resizeTip = { x: tx, y: ty, text: r.w + ' × ' + r.h + (rk.keepAspect ? (shiftOf(e) ? '  縦横比: 自由' : '  縦横比を保つ（Shift で自由）') : '') };
     app.requestRender();
@@ -435,7 +439,7 @@ VT.Interaction.prototype.cancel = function () {
   if (mode === 'resize' && d) { // lost the lock to someone else (or the picture is gone): put the size back
     this.app.presence.release();
     this.app.ui.resizeTip = null;
-    if (d.moved && this.app.model.node(d.nodeId)) this.app.model.apply({ type: 'updateNode', id: d.nodeId, patch: d.start });
+    if (d.moved && this.app.model.node(d.nodeId)) this.app.model.apply({ type: 'updateNode', id: d.nodeId, patch: { x: d.start.x - d.sdelta.x, y: d.start.y - d.sdelta.y, w: d.start.w, h: d.start.h } });
   }
   this.app.requestRender();
 };
