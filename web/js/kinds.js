@@ -135,7 +135,7 @@ VT.Kinds = {
   // the others re-measure around their centre (the original box behaviour).
   sizeFor: function (n, content) {
     var k = this.get(n), st = VT.Text.styleOf(content), m, cx, cy;
-    if (k.fit) {
+    if (k.fit && (!k.fitWhen || k.fitWhen(n))) { // fitWhen: only some nodes of the kind are manual-size (memo: n.fixed)
       m = k.fit(n, content, st);
       var w = Math.max(n.w, m.w), h = Math.max(n.h, m.h);
       return w === n.w && h === n.h ? null : { w: w, h: h };
@@ -217,7 +217,10 @@ VT.Resize = {
 
   limits: function (n, content) {
     var k = VT.Kinds.get(n), max = k.maxSize ? k.maxSize(n, content) : null;
-    return { min: VT.Kinds.minSizeOf(n, content), max: max || { w: this.MAX_SIDE, h: this.MAX_SIDE } };
+    var lim = { min: VT.Kinds.minSizeOf(n, content), max: max || { w: this.MAX_SIDE, h: this.MAX_SIDE } };
+    // minHeightAt(n, content, w): the least height at a given width (memo: the wrapped text must fit)
+    if (k.minHeightAt) lim.minHAt = function (w) { return k.minHeightAt(n, content, w); };
+    return lim;
   },
 
   render: function (view, g, n, ui, cam) {
@@ -252,7 +255,9 @@ VT.Resize = {
     var fx = sx > 0 ? start.x : start.x + start.w, fy = sy > 0 ? start.y : start.y + start.h;
     var w = sx * (p.x - fx), h = sy * (p.y - fy);
     if (!keepAspect) {
-      w = Math.min(max.w, Math.max(min.w, w)); h = Math.min(max.h, Math.max(min.h, h));
+      w = Math.min(max.w, Math.max(min.w, w));
+      var minH = lim.minHAt ? Math.min(max.h, Math.max(min.h, lim.minHAt(Math.round(w)))) : min.h;
+      h = Math.min(max.h, Math.max(minH, h));
     } else {
       var k = Math.max(w / start.w, h / start.h);
       var kmin = Math.max(min.w / start.w, min.h / start.h), kmax = Math.min(max.w / start.w, max.h / start.h);

@@ -28,6 +28,34 @@ var VT = window.VT || (window.VT = {});
       return { w: Math.max(m.w, MEMO_MIN_W), h: Math.max(m.h, MEMO_MIN_H) };
     },
     size: function (content) { return this.measure(content.text, VT.Text.styleOf(content), null, content); },
+    // Manual size: dragging a corner handle (VT.Resize, kinds.js) sets n.fixed. A manual-size memo keeps its w / h, WRAPS its text at
+    // its width (richtext.js, wrapWidth) and may not get lower than the wrapped text needs (minHeightAt); editing the text
+    // only grows it (fitWhen -> fit). An auto-size memo (no n.fixed) is exactly what it was: its width follows the text.
+    resizable: true, fixedOnResize: true,
+    minSize: function () { return { w: 72, h: 36 }; },
+    fitWhen: function (n) { return !!n.fixed; },
+    wrapWidth: function (n) { return n.fixed ? Math.max(20, n.w - VT.Text.PAD_X * 2) : null; },
+    minHeightAt: function (n, content, w) {
+      var m = VT.TextRenderers.specs.rich.measureWrapped(content ? content.text || '' : '', VT.Text.styleOf(content), content, Math.max(20, w - VT.Text.PAD_X * 2));
+      return Math.ceil(m.h);
+    },
+    fit: function (n, content, st) {
+      var m = VT.TextRenderers.specs.rich.measureWrapped(content.text || '', st, content, Math.max(20, n.w - VT.Text.PAD_X * 2));
+      return { w: 0, h: Math.ceil(m.h) };
+    },
+    menu: function (ctx, items, id) {
+      var app = ctx.app, n = app.model.node(id);
+      if (!n || !n.fixed) return;
+      var why = ctx.lockReason([id]), at = -1;
+      items.forEach(function (it, i) { if (it.key === 'border') at = i; });
+      items.splice(at >= 0 ? at + 1 : items.length, 0, ctx.gate(why, { key: 'memo-auto', label: '自動サイズに戻す', action: function () {
+        var cur = app.model.node(id);
+        if (!cur) return;
+        var sp = K.sizeFor(Object.assign({}, cur, { fixed: null }), app.model.doc.contents[cur.contentId] || {}) || {}; // re-measured around its centre
+        app.model.apply({ type: 'updateNode', id: id, patch: Object.assign({ fixed: null }, sp) });
+        app.requestRender();
+      } }));
+    },
     // the folded corner (bottom right); the shadow is CSS (.k-memo .box)
     render: function (view, g, n) {
       K.face(view, g, n.w + 'x' + n.h, function (f) {
