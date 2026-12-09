@@ -71,6 +71,9 @@ def evil_html(port):
 <style>@import url({u}/css-import); body{{background:url({u}/css-bg)}}</style>
 <script>window.__xss='script'; try {{ window.top.__xss='top' }} catch (e) {{}}; fetch('{u}/script-fetch')</script></head>
 <body onload="window.__xss='body-onload'">
+<img id="area-img" usemap="#m" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" width="200" height="40"><map name="m"><area shape="rect" coords="0,0,200,40" href="{u}/area-click"></map>
+<svg width="200" height="40"><a id="svg-a" href="{u}/svg-a-click"><rect width="200" height="40" fill="red"/></a></svg>
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="40"><a id="svg-x" xlink:href="{u}/svg-xlink-click"><rect width="200" height="40" fill="blue"/></a></svg>
 <h1 style="color:#c0392b;background:url({u}/inline-style-bg)">EVIL PAGE (visible text)</h1>
 <img src="{u}/img" onerror="window.__xss='img-onerror'" onload="window.__xss='img-onload'">
 <img src="x" onerror="window.__xss='img-onerror2'">
@@ -110,6 +113,25 @@ def wait_view(page, name, timeout=15000):
 def pan(page, dx, dy):
     """move the view (the nodes stay where they are in the sheet) so the next file lands on empty canvas"""
     page.evaluate("([dx, dy]) => { VT.app.camera.x += dx; VT.app.camera.y += dy; VT.app.requestRender(); }", [dx, dy])
+
+
+def center_on(page, nid, k):
+    """zoom to k with the node in the middle of the window"""
+    page.evaluate(
+        """([id, k]) => { const n = VT.app.model.node(id), r = VT.app.svg.getBoundingClientRect(); VT.app.camera.k = k;
+            VT.app.camera.x = 750 - r.left - k * (n.x + n.w / 2); VT.app.camera.y = 480 - r.top - k * (n.y + n.h / 2); VT.app.requestRender(); }""", [nid, k])
+
+
+def click_in_frame(page, frame_el, frame, css):
+    """a REAL mouse click on an element inside a (sandboxed) iframe"""
+    r = frame.evaluate("(s) => { const e = document.querySelector(s); if (!e) return null; e.scrollIntoView({block: 'center'}); const b = e.getBoundingClientRect(); return {x: b.x + b.width / 2, y: b.y + b.height / 2}; }", css)
+    if r is None:
+        return False
+    time.sleep(0.2)
+    r = frame.evaluate("(s) => { const b = document.querySelector(s).getBoundingClientRect(); return {x: b.x + b.width / 2, y: b.y + b.height / 2}; }", css)
+    bb = frame_el.bounding_box()
+    page.mouse.click(bb["x"] + r["x"], bb["y"] + r["y"])
+    return True
 
 
 def cam(page):
@@ -166,6 +188,8 @@ def run():
             ov = pa.evaluate("getComputedStyle(document.querySelector('.dv-md')).overflowY")
             check(ov == "auto", f"overflow-y is auto (a scrollbar) {ov}")
             check(v["bw"] - v["cw"] >= 6, f"a vertical scrollbar takes room: body {v['bw']:.0f} wide, client {v['cw']}")
+            pre = pa.evaluate("(() => { const p = document.querySelector('.dv-md pre'); return [p.scrollWidth, p.clientWidth, getComputedStyle(p).overflowX]; })()")
+            check(pre[0] > pre[1] and pre[2] == "auto", f"the long code line scrolls sideways inside its block (scrollWidth {pre[0]} > {pre[1]}, overflow-x {pre[2]})")
             shot(pa, "01_md_top")
 
             step("MD: the wheel over the page scrolls the page and does not zoom the canvas; Ctrl+wheel zooms the canvas")
@@ -312,6 +336,64 @@ def run():
             check("表示のみ" in (view_named(pa, "styled.html")["size"] or ""), f"the caption says it is display-only: {view_named(pa, 'styled.html')['size']!r}")
             shot(pa, "06_md_and_html")
 
+            step("a zoomed canvas (k=0.5 and k=1.6): both viewers scroll by the wheel inside, are drawn right, and the caption strip still drags by the pointer distance")
+            for nm, k in (("設計メモ.md", 0.5), ("styled.html", 0.5), ("設計メモ.md", 1.6), ("styled.html", 1.6)):
+                v = view_named(pa, nm)
+                center_on(pa, v["id"], k)
+                time.sleep(0.4)
+                v = view_named(pa, nm)
+                shot(pa, f"09_zoom_{'md' if nm.endswith('md') else 'html'}_{k}")
+                check(abs(v["bw"] - (v["w"] - 20 * k)) < 2 and abs(v["bh"] - (v["h"] - (9 + 36 + 2) * k)) < 2, f"{nm} @k={k}: page drawn {v['bw']:.0f}x{v['bh']:.0f} inside the node {v['w']:.0f}x{v['h']:.0f}")
+                pa.mouse.move(v["bx"] + v["bw"] / 2, v["by"] + v["bh"] / 2)
+                if nm.endswith("md"):
+                    before = pa.evaluate("document.querySelector('.dv-md').scrollTop")
+                    pa.mouse.wheel(0, 150)
+                    time.sleep(0.3)
+                    after = pa.evaluate("document.querySelector('.dv-md').scrollTop")
+                else:
+                    f2 = frame_of(pa, nm).content_frame()
+                    f2.evaluate("document.documentElement.scrollTop = 0")
+                    time.sleep(0.2)
+                    before = f2.evaluate("document.documentElement.scrollTop")
+                    pa.mouse.wheel(0, 150)
+                    time.sleep(0.3)
+                    after = f2.evaluate("document.documentElement.scrollTop")
+                check(after > before + 20, f"{nm} @k={k}: the wheel scrolled the page inside ({before:.0f} -> {after:.0f})")
+                check(abs(cam(pa)["k"] - k) < 1e-6, f"{nm} @k={k}: the canvas did not zoom")
+                n0 = node_rect(pa, v["id"])
+                cx, cy = n0["x"] + n0["w"] * 0.3, n0["y"] + n0["h"] - 8 * k  # off the middle: the bottom-centre dot starts a line
+                pa.mouse.move(cx, cy)
+                pa.mouse.down()
+                pa.mouse.move(cx + 50, cy + 30, steps=5)
+                pa.mouse.up()
+                n1 = node_rect(pa, v["id"])
+                check(abs(n1["x"] - n0["x"] - 50) < 3 and abs(n1["y"] - n0["y"] - 30) < 3, f"{nm} @k={k}: the caption strip drags the node by the pointer distance ({n1['x'] - n0['x']:.0f},{n1['y'] - n0['y']:.0f})")
+                pa.evaluate("VT.app.camera.k = 1; VT.app.requestRender()")
+            pa.evaluate("VT.app.camera.k = 1; VT.app.camera.x = 0; VT.app.camera.y = 0; VT.app.requestRender()")
+
+            step("HTML that FITS the node: the wheel over it does not zoom either (a sandboxed frame never hands the wheel to the canvas); Ctrl+wheel does")
+            pan(pa, -2400, 0)
+            drop_files(pa, 900, 480, [("short.html", "text/html", "<!DOCTYPE html><html><body><h2>short page</h2><p>fits</p></body></html>".encode())])
+            v = wait_view(pa, "short.html")
+            time.sleep(0.8)
+            c0 = cam(pa)
+            pa.mouse.move(v["bx"] + v["bw"] / 2, v["by"] + v["bh"] / 2)
+            pa.mouse.wheel(0, 300)
+            time.sleep(0.3)
+            check(abs(cam(pa)["k"] - c0["k"]) < 1e-6, "wheel over a short HTML page: the canvas does not zoom (rule: over an HTML page the wheel never zooms)")
+            pa.keyboard.down("Control")
+            pa.mouse.wheel(0, -300)
+            time.sleep(0.3)
+            pa.keyboard.up("Control")
+            check(cam(pa)["k"] > c0["k"] * 1.2, "Ctrl+wheel over it zooms the canvas")
+            pa.keyboard.down("Control")
+            pa.mouse.wheel(0, 300)
+            time.sleep(0.2)
+            pa.keyboard.up("Control")
+            sh_pe = pa.evaluate("""() => { const s = document.querySelector('.dv-shield'); window.dispatchEvent(new DragEvent('dragenter', {bubbles: true})); const a = getComputedStyle(s).pointerEvents;
+                window.dispatchEvent(new DragEvent('drop', {bubbles: true})); return [a, getComputedStyle(s).pointerEvents]; }""")
+            check(sh_pe == ["auto", "none"], f"while a drag is over the window the shield covers the HTML pages (so a dropped file reaches the canvas, not the frame), and goes away after the drop {sh_pe}")
+
             # ---------------------------------------------------------------- hostile HTML
             step("HOSTILE HTML: nothing runs, no request leaves, the parent page is untouched")
             Probe.hits.clear()
@@ -337,23 +419,37 @@ def run():
             check(sb == [""], f"sandbox is empty: {sb}")
             link = fr.evaluate("document.getElementById('evil-link') && document.getElementById('evil-link').getAttribute('href')")
             check(link is None, f"the external <a> lost its href ({link!r}); a click goes nowhere")
-            fr.evaluate("document.getElementById('evil-link') && document.getElementById('evil-link').click()")
-            time.sleep(0.5)
-            check(Probe.hits == [], f"the probe server saw NO request ({Probe.hits})")
+            fel = frame_of(pa, "evil.html")
+            for css in ("#area-img", "#svg-a", "#svg-x", "#evil-link", "#js-link", "button"):
+                check(click_in_frame(pa, fel, fr, css), f"real mouse click on {css} inside the hostile page")
+                time.sleep(0.4)
+            time.sleep(0.8)
+            check(Probe.hits == [], f"the probe server saw NO request after real clicks on <area>, svg <a>, xlink:href, <a>, javascript: and a form button ({Probe.hits})")
+            check(fr.evaluate("window.__xss === undefined"), "still nothing ran in the frame")
             check(pa.evaluate("window.__xss === undefined && typeof window.top.VT === 'object'"), "the app is intact")
-            # the same hostile page with the sanitizer OFF: the sandbox + CSP alone must hold (defense in depth)
-            step("HOSTILE HTML, sanitizer bypassed: sandbox + CSP alone run nothing and load nothing")
+            shot(pa, "07_hostile_html")
+            # the same hostile page with the sanitizer OFF, EVERY vector kept (meta refresh, base, ...): the sandbox + the frame's CSP meta + the app page's
+            # frame-src policy (index.html) alone must hold, also against real clicks on links (a sandbox="" frame may navigate ITSELF; frame-src stops that)
+            step("HOSTILE HTML, sanitizer bypassed: sandbox + CSP (frame's and the app page's frame-src) alone run nothing, load nothing, follow no link")
             Probe.hits.clear()
             raw = evil_html(pport).decode()
             pa.evaluate(
-                """async (raw) => {
+                """(raw) => {
                     const mk = document.createElement('iframe'); mk.id = 'rawtest'; mk.setAttribute('sandbox', '');
-                    mk.setAttribute('srcdoc', '<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="' + VT.DocView.CSP + '"></head><body>' + raw.replace(/^<!DOCTYPE html><html><head>/, '').replace(/<meta http-equiv="refresh"[^>]*>/, '').replace(/<base [^>]*>/, '') + '</body></html>');
-                    mk.style.cssText = 'position:fixed;left:0;top:0;width:300px;height:200px;z-index:-1;opacity:0.01';
-                    document.body.appendChild(mk); await new Promise(r => setTimeout(r, 2500)); mk.remove(); }""", raw)
+                    mk.setAttribute('srcdoc', raw.replace('<head>', '<head><meta http-equiv="Content-Security-Policy" content="' + VT.DocView.CSP + '">'));
+                    mk.style.cssText = 'position:fixed;left:100px;top:100px;width:500px;height:400px;z-index:9999;background:#fff';
+                    document.body.appendChild(mk); }""", raw)
+            time.sleep(2.5)
+            rel = pa.query_selector("#rawtest")
+            rfr = rel.content_frame()
+            check(rfr is not None and "EVIL PAGE" in rfr.evaluate("document.body.innerText"), "(control) the unsanitized page really rendered in the bare sandbox")
+            for css in ("#area-img", "#svg-a", "#svg-x", "#evil-link", "#js-link", "button"):
+                click_in_frame(pa, rel, rfr, css)
+                time.sleep(0.5)
+            time.sleep(1.0)
             check(pa.evaluate("window.__xss === undefined"), "sandboxed + CSP only: parent untouched")
-            check(Probe.hits == [], f"sandboxed + CSP only: the probe saw no request ({Probe.hits})")
-            shot(pa, "07_hostile_html")
+            check(Probe.hits == [], f"sandboxed + CSP only: the probe saw no request, also after real clicks on every link kind ({Probe.hits})")
+            pa.evaluate("document.getElementById('rawtest').remove()")
 
             step("HOSTILE MD: <script>, raw <img onerror>, javascript: link are inert (checked above on the page itself); the md node text is plain")
             check(pa.evaluate("window.__xss === undefined"), "window.__xss still unset")
@@ -389,7 +485,7 @@ def run():
             check(Probe.hits == [] and pb.evaluate("window.__xss === undefined"), f"the guest's browser runs / loads nothing from the hostile page ({Probe.hits})")
             shot(pb, "08_guest")
 
-            errs = [e for e in errors if "Failed to load resource" not in e and "Content Security Policy" not in e and "Blocked script" not in e]
+            errs = [e for e in errors if "Failed to load resource" not in e and "Content Security Policy" not in e and "Blocked script" not in e and "sandboxed" not in e]  # (the bare-sandbox control page makes the browser log: blocked form, refused refresh)
             check(not errs, f"no page errors: {errs}")
         finally:
             if browser:

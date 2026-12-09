@@ -3,16 +3,20 @@
 //   .md .markdown   rendered by VT.Markdown, the very renderer of the doc kind (nodekinds.js): same look (class md-doc), no raw HTML,
 //                   links inert (a click on a link does nothing, as on a doc node).
 //   .html .htm      shown by a sandboxed <iframe srcdoc> (sandbox="" = no scripts, no same-origin, no forms, no popups, no top navigation)
-//                   whose document starts with a CSP <meta> (default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:)
-//                   and whose source was first rebuilt by a strict allow-list sanitizer (script / iframe / object / embed / base / meta / link
-//                   dropped, on* attributes dropped, links only to #fragments, images only data: URLs, css url() only data:). Three
-//                   layers; any one of them alone keeps the page from running code or reaching the network.
+//                   whose document starts with a CSP <meta> (default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:),
+//                   inside an app page whose own CSP <meta> says frame-src about: data: blob: (index.html), and whose source was first rebuilt by
+//                   a strict allow-list sanitizer (script / iframe / object / embed / base / meta / link dropped, on* attributes dropped, links
+//                   only to #fragments, images only data: URLs, css url() only data:). What each layer stops: the sandbox = scripts, forms,
+//                   popups, top navigation; the frame's CSP = every load (images, css, fonts, fetch ...); the page's frame-src = the frame
+//                   navigating ITSELF (a sandbox="" frame may follow <a> / <area> / svg <a> links: only frame-src or the sanitizer stops that);
+//                   the sanitizer = strips all of it before. The e2e test (s7_docview.py) clicks every link kind with the sanitizer bypassed.
 //   Over 2 MB only the first 2 MB are shown (the caption says so); the bytes of the file are untouched.
 //
-// Scrolling: the node holds a scroll area (overflow:auto, thin visible scrollbars). The mouse wheel over a page that overflows scrolls
-// THE PAGE and never zooms the canvas (also at its ends, overscroll-behavior: contain); Ctrl+wheel always zooms the canvas; a page that
-// fits zooms as before. Dragging inside the page selects text / drags its scrollbars; the node is moved by its edge or its caption strip.
-// The attachment's file is still taken out by double-clicking the caption / the edge, or by the right-click menu.
+// Scrolling: the node holds a scroll area (overflow:auto, thin visible scrollbars). THE WHEEL RULE: over a Markdown page that overflows, the wheel
+// scrolls THE PAGE and never zooms the canvas (also at its ends, overscroll-behavior: contain); over a Markdown page that fits it zooms as before;
+// over an HTML page the wheel NEVER zooms (a sandboxed frame keeps the wheel to itself); Ctrl+wheel always zooms the canvas (over an HTML page a
+// shield takes the wheel while Ctrl is down). Dragging inside the page selects text / drags its scrollbars; the node is moved by its edge ring or
+// its caption strip. The attachment's file is still taken out by double-clicking the caption / the ring, or by the right-click menu.
 var VT = window.VT || (window.VT = {});
 
 VT.DocView = (function () {
@@ -225,6 +229,11 @@ VT.DocView = (function () {
     window.addEventListener('keydown', ctrl, true);
     window.addEventListener('keyup', ctrl, true);
     window.addEventListener('pointermove', ctrl, true);
+    // a file dragged in from the desktop must reach the canvas' drop handler, not the sandboxed frame under the pointer: the shield covers the pages during a drag
+    window.addEventListener('dragenter', function () { body.classList.add('dv-drag'); }, true);
+    window.addEventListener('drop', function () { body.classList.remove('dv-drag'); }, true);
+    window.addEventListener('dragend', function () { body.classList.remove('dv-drag'); }, true);
+    window.addEventListener('dragleave', function (e) { if (!e.relatedTarget) body.classList.remove('dv-drag'); }, true);
     window.addEventListener('blur', function () {
       body.classList.remove('dv-ctrl');
       var a = document.activeElement;

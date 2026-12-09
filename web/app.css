@@ -196,14 +196,14 @@ html, body {
 .dv-wrap { position: relative; width: 100%; height: 100%; overflow: hidden; background: #fff; }
 .dv-body { user-select: text; -webkit-user-select: text; cursor: auto; overscroll-behavior: contain; }
 .md-doc.dv-md { overflow: auto; scrollbar-width: thin; scrollbar-color: #8f9bad #eef1f5; }
-.dv-md pre { overflow: auto; }
-.dv-md table { border-collapse: collapse; margin: 0.4em 0; display: block; max-width: 100%; overflow: auto; }
-.dv-md th, .dv-md td { border: 1px solid #c9d0da; padding: 3px 8px; text-align: left; vertical-align: top; }
-.dv-md th { background: #eef1f5; font-weight: 700; }
+.md-doc.dv-md pre { overflow: auto; }
+.md-doc.dv-md table { border-collapse: collapse; margin: 0.4em 0; display: block; max-width: 100%; overflow: auto; }
+.md-doc.dv-md th, .md-doc.dv-md td { border: 1px solid #c9d0da; padding: 3px 8px; text-align: left; vertical-align: top; }
+.md-doc.dv-md th { background: #eef1f5; font-weight: 700; }
 .dv-md img { max-width: 100%; }
 .dv-frame { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
 .dv-shield { position: absolute; inset: 0; pointer-events: none; }
-body.dv-ctrl .dv-shield { pointer-events: auto; }
+body.dv-ctrl .dv-shield, body.dv-drag .dv-shield { pointer-events: auto; }
 /* ---------- stage 3: groups (囲み) and avatars (化身) ---------- */
 .group-outline { fill: rgba(43, 125, 233, 0.035); stroke: #7a8aa0; stroke-dasharray: none; pointer-events: none; }
 .group.selected .group-outline { stroke: #2b7de9; }
