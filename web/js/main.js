@@ -108,6 +108,7 @@ var VT = window.VT || (window.VT = {});
   app.editor = new VT.Editor(app, document.getElementById('editor'));
   app.interaction = new VT.Interaction(app);
   VT.installMenus(app); // right-click menus (web/js/menus.js, contextmenu.js)
+  VT.installStyleOps(app); // 書式コピー・スタイル・色見本帳・スタイルバー・複製 (web/js/styleops.js)
 
   // lost a simultaneous grab to someone with a lower clientID: stop what we were doing
   app.onLockLost = function (nodeId, winner) {

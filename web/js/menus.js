@@ -305,6 +305,7 @@ VT.installMenus = function (app) {
   }
   // colour submenu: current = shared value ('' = 標準, undefined = mixed); apply(valueOrNull)
   function colorItems(prefix, current, apply, why, extra) {
+    if (app.styleops) return app.styleops.colorItems(prefix, current, apply, why, extra); // colour book: recent / sheet / standard cells (styleops.js)
     var out = [];
     VT.PALETTE.forEach(function (c, i) {
       out.push(gate(why, { key: prefix + '-' + i, label: c[1], swatch: c[0], checked: current === c[0], action: function () { apply(c[0] || null); } }));
@@ -533,6 +534,7 @@ VT.installMenus = function (app) {
       items = canvasMenu(wp, cp);
     }
     app.requestRender();
+    if (app.styleops && !(h && h.kind === 'tpart')) items = app.styleops.decorate(items); // 書式コピー / スタイル / 複製 (styleops.js)
     menu.show(cp.x, cp.y, items);
   }
 
