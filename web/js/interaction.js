@@ -258,7 +258,8 @@ VT.Interaction.prototype.startResize = function (e, h, wp) {
   // An auto-size frame has no stored rectangle yet (its drawn one comes from its children): the drawn one becomes the stored one.
   var autoFix = isFrame && !n.fixed;
   var sdelta = autoFix ? { x: 0, y: 0 } : { x: n.sx == null ? 0 : n.x - n.sx, y: n.sy == null ? 0 : n.y - n.sy };
-  this.drag = { nodeId: h.nodeId, corner: h.corner, start: { x: n.x, y: n.y, w: n.w, h: n.h }, sdelta: sdelta, autoFix: autoFix, off: { x: cx - wp.x, y: cy - wp.y }, startScreen: this.screenPt(e), moved: false };
+  var fixFlag = !!VT.Kinds.get(n).fixedOnResize && !n.fixed; // memo: a drag makes it a manual-size node (fixed)
+  this.drag = { nodeId: h.nodeId, corner: h.corner, start: { x: n.x, y: n.y, w: n.w, h: n.h }, sdelta: sdelta, autoFix: autoFix, fixFlag: fixFlag, off: { x: cx - wp.x, y: cy - wp.y }, startScreen: this.screenPt(e), moved: false };
   app.sel.only('node', h.nodeId);
   app.requestRender();
 };
@@ -311,6 +312,7 @@ VT.Interaction.prototype.onMove = function (e) {
     var r = VT.Resize.rect(d.start, d.corner, { x: wp.x + d.off.x, y: wp.y + d.off.y }, VT.Resize.limits(rn, app.model.doc.contents[rn.contentId]), keep);
     var rpatch = { x: r.x - d.sdelta.x, y: r.y - d.sdelta.y, w: r.w, h: r.h };
     if (d.autoFix) rpatch.fixed = true; // an auto-size frame becomes a manual-size one at the first move
+    if (d.fixFlag) rpatch.fixed = true; // so does an auto-size memo
     app.model.apply({ type: 'updateNode', id: d.nodeId, patch: rpatch });
     var tx = d.corner.charAt(1) === 'e' ? r.x + r.w : r.x, ty = d.corner.charAt(0) === 's' ? r.y + r.h : r.y;
     app.ui.resizeTip = { x: tx, y: ty, text: r.w + ' × ' + r.h + (rk.keepAspect ? (shiftOf(e) ? '  縦横比: 自由' : '  縦横比を保つ（Shift で自由）') : '') };
@@ -415,6 +417,7 @@ VT.Interaction.prototype.onUp = function (e) {
     app.presence.release();
     app.ui.resizeTip = null;
     if (d && d.autoFix && d.moved) app.toast('枠を手動サイズにしました（「枠を自動サイズに戻す」で戻せます）');
+    if (d && d.fixFlag && d.moved) app.toast('メモを手動サイズにしました（右クリック「自動サイズに戻す」で戻せます）');
   } else if (mode === 'marquee') {
     app.ui.marquee = null;
   } else if (mode === 'link') {
@@ -531,6 +534,7 @@ VT.Interaction.prototype.cancel = function () {
     if (d.moved && this.app.model.node(d.nodeId)) {
       var back = { x: d.start.x - d.sdelta.x, y: d.start.y - d.sdelta.y, w: d.start.w, h: d.start.h };
       if (d.autoFix) back.fixed = null; // an auto-size frame goes back to auto-size
+      if (d.fixFlag) back.fixed = null;
       this.app.model.apply({ type: 'updateNode', id: d.nodeId, patch: back });
     }
   }
