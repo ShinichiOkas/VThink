@@ -216,5 +216,19 @@ VT.Badges = (function () {
     items.splice(at >= 0 ? at + 1 : items.length, 0, menuItem(ctx, id));
   } });
 
-  return { of: of, set: set, openDialog: openDialog, leadW: leadW, sig: sig, width: width, PRESETS: PRESETS, POS: POS, contrast: contrast };
+  // the same item for SEVERAL selected boxes (multi-selection menu): one preset / the dialog / clear, in ONE undo step
+  function multiItem(ctx, ids) {
+    var app = ctx.app, N = app.model.doc.nodes, g = ctx.gate, why = ctx.lockReason(ids);
+    var ok = ids.filter(function (i) { return N[i] && VT.Kinds.get(N[i]).badgeable; });
+    if (!ok.length) return null;
+    var sub = PRESETS.map(function (p, i) {
+      return g(why, { key: 'badge-preset-' + i, label: p[0], swatch: p[1], action: function () { set(app, ok, { text: p[0], color: p[1], pos: 'tr' }); } });
+    });
+    sub.push({ separator: true });
+    sub.push(g(why, { key: 'badge-edit', label: 'バッジを編集…（文字・色・位置）', action: function () { openDialog(app, ok); } }));
+    sub.push(g(why, { key: 'badge-clear', label: 'バッジを外す', danger: true, action: function () { set(app, ok, null); } }));
+    return g(why, { key: 'badge', label: 'バッジを付ける（' + ok.length + ' 個）', submenu: sub });
+  }
+
+  return { of: of, set: set, multiItem: multiItem, openDialog: openDialog, leadW: leadW, sig: sig, width: width, PRESETS: PRESETS, POS: POS, contrast: contrast };
 })();

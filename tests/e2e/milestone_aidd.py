@@ -221,6 +221,8 @@ def new_ids(page, before, kind="nodes"):
 class Build:
     def __init__(self, page, ops):
         self.page, self.ops, self.warn, self.miss = page, ops, [], []
+        self.badges_inline = False  # True: the state badges are put on the multi-selection of one look while it is styled (bar / preset modes)
+        self.mixed = True  # cards get a bold first line + a small grey second line (K2 rich text)
 
     def commit_pending(self):
         """A box or label being typed is committed by the next click anywhere: one counted click on empty canvas."""
@@ -233,9 +235,17 @@ class Build:
             if t.kind == "frame":
                 continue
             before = node_ids(page)
-            o.dblclick(ORIGIN[0] + t.x + LEAF_W / 2, ORIGIN[1] + t.y + LEAF_H / 2)
+            px, py = ORIGIN[0] + t.x + LEAF_W / 2, ORIGIN[1] + t.y + LEAF_H / 2
+            if page.evaluate("([x, y]) => { const e = document.elementFromPoint(x, y); return !!(e && e.closest && e.closest('.fmt-bar')); }", [px, py]):
+                self.commit_pending()  # the format bar of the box being typed covers the next spot: finish that box first (one counted click)
+            o.dblclick(px, py)
             wait_editor(page)
-            o.type(t.name)  # committed by the next dblclick / click
+            if t.kind == "card" and self.mixed:  # K2: first line bold, second line small grey, typed with the markup of the format bar (one node, mixed text)
+                o.type(f"**{t.name}**")
+                o.key("Shift+Enter")
+                o.type("{small gray}memo{/}")
+            else:
+                o.type(t.name)  # committed by the next dblclick / click
             nid = [i for i in new_ids(page, before)]
             if len(nid) != 1:
                 self.warn.append(f"{t.name}: expected 1 new node, got {len(nid)}")
@@ -339,6 +349,9 @@ class Build:
         o, page = self.ops, self.page
         for i, nid in enumerate(boxes):
             b = box(page, nid)
+            if b is None:  # the box is not on the screen: say which one (an app finding), do not crash the whole scenario
+                self.miss.append(f"box {nid} not on screen when selecting (exists in model: {page.evaluate('id => !!VT.app.model.doc.nodes[id]', nid)})")
+                continue
             o.click(b["cx"], b["cy"], shift=i > 0)
 
     def style_cards(self, cards):
@@ -436,6 +449,9 @@ class Build:
         for gi, (bg, bc, bw, fs, bold, dashed) in enumerate(CARD_STYLES):
             for t in [c for i, c in enumerate(cards) if i % len(CARD_STYLES) == gi]:
                 a, c = n(t.id), c_(t.id)
+                if not a or not c:
+                    bad.append(f"card {t.name}: no node (creation failed)")
+                    continue
                 got = (a["bg"], a["bc"], a["bw"], a["bs"] == "dashed", c["fs"], c["bold"] is True)
                 want = (bg, bc, bw, dashed, fs, bool(bold))
                 if got != want:
@@ -531,6 +547,7 @@ class Build:
                 o.rclick(b["cx"], b["cy"]); o.menu("font", "deco-bold")
             if dashed and pid not in self.PRESET_DASHED:
                 self.bar_click("sb-dashed")
+            self.badge_selected(b, gi)
         self.click_empty()
 
     def style_labels_new(self, labels):
@@ -539,6 +556,7 @@ class Build:
         self.select([c.id for c in labels])
         self.bar_click("sb-bg"); self.cell_click("sbbg-transparent")
         self.bar_click("sb-width"); self.cell_click("sbw-0")
+        self.badge_selected(box(self.page, labels[0].id), 2)
         self.click_empty()
 
     def style_frames_new(self, frames):
@@ -600,6 +618,180 @@ class Build:
             self.bar_color("sb-line", "sbline", col); colors.add(col)
         self.click_empty()
         return len(colors)
+
+    # ------------------------------------------------ M1 additions: orthogonal lines, off-middle ends, waypoints, parts, icons, badges, frames
+    def free_spot(self):
+        for (x, y) in self.empty_spots:
+            if empty_at(self.page, x, y):
+                return x, y
+        return self.empty_spots[0]
+
+    def set_new_lines_orthogonal(self):
+        """Sheet setting (right-click the sheet -> 表示 -> 新しい線は最初から直交にする): every line drawn afterwards starts orthogonal."""
+        x, y = self.free_spot()
+        self.ops.rclick(x, y)
+        self.ops.menu("view", "neworth")
+        if self.page.evaluate("() => VT.app.newEdgeRoute && VT.app.newEdgeRoute()") != "ortho":
+            self.miss.append("the 'new lines start orthogonal' setting did not switch on")
+
+    def _end_handle(self, eid, end):
+        return self.page.evaluate(
+            """([id, end]) => { const e = document.querySelector(`.edge-end[data-edge-id="${id}"][data-end="${end}"]`); if (!e) return null;
+                const r = e.getBoundingClientRect(); return {x: r.x + r.width / 2, y: r.y + r.height / 2}; }""", [eid, end])
+
+    def _longest_segment_handle(self, eid):
+        return self.page.evaluate(
+            """id => { const e = VT.app.model.doc.edges[id], p = e && VT.Geo.edgePoints(VT.app.model, e); if (!p || !p.ortho) return null;
+                let best = null;
+                for (const sg of VT.Route.segments(p.chain)) {
+                  if (sg.len * VT.app.camera.k < 24) continue;
+                  const el = document.querySelector(`.edge-seg[data-edge-id="${id}"][data-seg="${sg.i}"]`); if (!el) continue;
+                  if (!best || sg.len > best.len) { const r = el.getBoundingClientRect(); best = {len: sg.len, horiz: sg.horiz, x: r.x + r.width / 2, y: r.y + r.height / 2}; }
+                }
+                return best; }""", eid)
+
+    def tweak_routes(self, made, n):
+        """For n card->card lines: select the line (1), drag its 'to' end handle to a point on the side of the target box that is NOT
+        the middle (1), drag its longest segment handle sideways = a hand-bent route with waypoints (1)."""
+        o, page = self.ops, self.page
+        off = wp = tried = 0
+        for e in made:  # a line into a frame's title can be bent too; only card ends are dropped off the middle
+            if wp >= n and off >= n:
+                break
+            p = click_point_of_edge(page, e["id"])
+            if not p:
+                continue
+            tried += 1
+            o.click(p["x"], p["y"])
+            if off < n and not e["dst_is_frame"]:
+                s_, d_ = box(page, e["src"]), box(page, e["dst"])
+                h = self._end_handle(e["id"], "to")
+                if s_ and d_ and h:
+                    dx, dy = s_["cx"] - d_["cx"], s_["cy"] - d_["cy"]
+                    if abs(dx) / d_["w"] > abs(dy) / d_["h"]:
+                        tx, ty = (d_["x"] + d_["w"] - 3, d_["y"] + d_["h"] * 0.15) if dx > 0 else (d_["x"] + 3, d_["y"] + d_["h"] * 0.15)
+                    else:
+                        tx, ty = (d_["x"] + d_["w"] * 0.15, d_["y"] + d_["h"] - 3) if dy > 0 else (d_["x"] + d_["w"] * 0.15, d_["y"] + 3)
+                    o.drag(h["x"], h["y"], tx, ty, steps=8)
+                    got = page.evaluate("id => { const t = VT.app.model.doc.edges[id].to; return [t.anchor, t.t == null ? null : t.t]; }", e["id"])
+                    if got[0] in ("n", "e", "s", "w") and got[1] is not None and abs(got[1] - 0.5) > 0.05:
+                        off += 1
+                    else:
+                        self.warn.append(f"line end drop did not land off the middle: {got} (handle {h}, dropped at {(round(tx), round(ty))}, target box {d_}, route {page.evaluate('id => VT.app.model.doc.edges[id].route', e['id'])}, to {page.evaluate('id => VT.app.model.doc.edges[id].to.nodeId', e['id'])} vs {e['dst']})")
+            if wp < n:
+                sg = self._longest_segment_handle(e["id"])
+                if sg:
+                    o.drag(sg["x"], sg["y"], sg["x"] + (0 if sg["horiz"] else 28), sg["y"] + (28 if sg["horiz"] else 0), steps=8)
+                    if page.evaluate("id => Array.isArray(VT.app.model.doc.edges[id].waypoints)", e["id"]):
+                        wp += 1
+                    else:
+                        self.warn.append("segment drag stored no waypoints")
+        self.click_empty()
+        if wp < n or off < n:
+            self.warn.append(f"hand-routed lines: waypoints {wp}/{n}, off-middle ends {off}/{n} (tried {tried})")
+        return off, wp
+
+    def make_icons(self, n, x0, y0):
+        """Toolbar アイコン… -> drag n icons out of the palette onto the sheet (3 rows), then close the palette."""
+        o, page = self.ops, self.page
+        bb = page.evaluate("() => { const r = document.getElementById('btn-icons').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }")
+        o.click(bb[0], bb[1])
+        page.wait_for_function("document.querySelectorAll('#icon-panel .ip-item').length > 20")
+        avail = page.evaluate("Array.from(document.querySelectorAll('#icon-panel .ip-item')).map(i => i.dataset.icon)")
+        stepk = max(1, len(avail) // n)
+        made = 0
+        for i in range(n):
+            x, y = x0 + (i % 7) * 105, y0 + (i // 7) * 100
+            src = page.locator(f'#icon-panel .ip-item[data-icon="{avail[(i * stepk) % len(avail)]}"]')
+            src.scroll_into_view_if_needed()
+            o._c("drag")
+            src.drag_to(page.locator("#canvas"), target_position={"x": x, "y": y})
+            try:
+                page.wait_for_function("k => Object.values(VT.app.model.doc.nodes).filter(x => x.type === 'icon').length >= k", arg=i + 1, timeout=4000)
+                made += 1
+            except Exception:  # noqa: BLE001
+                self.warn.append(f"icon {i + 1}: nothing was placed")
+        cl = page.evaluate("() => { const r = document.querySelector('#icon-panel .ip-close').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }")
+        o.click(cl[0], cl[1])
+        return made
+
+    def node_point(self, nid):
+        """A point on the node that really hits the node (a line crossing the box would hit the line instead)."""
+        b = box(self.page, nid)
+        if not b:
+            return None
+        return self.page.evaluate(
+            """([id, b]) => { for (const [fx, fy] of [[0.5, 0.5], [0.2, 0.5], [0.8, 0.5], [0.5, 0.2], [0.5, 0.8], [0.15, 0.25], [0.85, 0.75]]) {
+                const x = b.x + b.w * fx, y = b.y + b.h * fy, el = document.elementFromPoint(x, y), nd = el && el.closest && el.closest('.node');
+                if (nd && nd.getAttribute('data-node-id') === id) return {x, y}; } return null; }""", [nid, b])
+
+    def badge_selected(self, b, k):
+        """The selected boxes (a group of one look = one state) get the same state badge in one go: right-click one of them -> バッジを付ける（N 個）-> state."""
+        if self.badges_inline and b:
+            with self.ops.section("badges (pills)"):
+                self.ops.rclick(b["cx"], b["cy"])
+                self.ops.menu("badge", f"badge-preset-{k % 5}")
+
+    def make_badges(self, targets, n):
+        """Right-click a box -> バッジを付ける -> a state preset (pill at the corner, moves with the box): 3 operations each."""
+        o, page = self.ops, self.page
+        done = 0
+        for t in targets:
+            if done >= n:
+                break
+            pt = self.node_point(t.id)
+            if not pt:
+                self.warn.append(f"{t.name}: no free point to right-click (covered by lines)")
+                continue
+            o.rclick(pt["x"], pt["y"])
+            o.menu("badge", f"badge-preset-{done % 5}")
+            done += 1
+        return done
+
+    def make_parts(self, x0, y0, n_bands=3):
+        """Canvas menu -> シェブロン帯を作る (+ its text), 分岐点を作る."""
+        o, page = self.ops, self.page
+        for i in range(n_bands):
+            o.rclick(x0 + i * 260, y0)
+            o.menu("create-chevron")
+            wait_editor(page)
+            o.type(f"Step-{i + 1}")
+        o.rclick(x0 + 3 * 260 + 80, y0)  # commits the last text; the menu of the empty sheet
+        o.menu("create-junction")
+        self.click_empty()
+
+    def make_manual_frames(self, rects):
+        """G1: 枠を描く… (canvas menu, then drag the rectangle): an EMPTY frame of the drawn size."""
+        o, page = self.ops, self.page
+        made = 0
+        for (x1, y1, x2, y2) in rects:
+            before = set(node_ids(page))
+            o.rclick(x1 - 10, y1 - 10)
+            o.menu("frame-draw")
+            o.drag(x1, y1, x2, y2, steps=8)
+            if len(new_ids(page, before)) == 1:
+                made += 1
+            else:
+                self.warn.append("枠を描く: no frame appeared")
+        self.click_empty()
+        return made
+
+    def style_frames_g1(self, frames):
+        """G1: opaque fill + title centred on the given frames (right-click the title -> 塗りの濃さ / 題の位置): 3 operations each."""
+        o, page = self.ops, self.page
+        n = 0
+        for t in frames:
+            for key, sub in (("fill", "fillop-100"), ("tpos", "tpos-center")):
+                tc = title_point(page, t.id)
+                if not tc:
+                    self.warn.append(f"{t.name}: no free point on its title strip for the G1 look")
+                    break
+                o.rclick(tc["x"], tc["y"])
+                o.menu(key, sub)
+            else:
+                n += 1
+        self.click_empty()
+        return n
 
     def click_empty(self):
         o = self.ops
@@ -679,7 +871,7 @@ def run_probes(page):
             kind = page.evaluate("id => VT.app.model.doc.nodes[id].type", new[-1] if new else ids[0])
             break
         time.sleep(0.1)
-    P["I1"] = (kind == "image", f"an .svg dropped becomes node type {kind}")
+    P["I1"] = (kind in ("image", "icon"), f"an .svg dropped becomes node type {kind}")
     # G1: a frame can be widened by its corner (manual size)
     ids2 = node_ids(page)
     page.mouse.click(a["cx"], a["cy"])
@@ -693,7 +885,7 @@ def run_probes(page):
         P["G1"] = (g1 is not None and g1["w"] > g0["w"] + 60, f"dragging a frame's corner: w {g0['w']:.0f} -> {g1['w']:.0f}" if g1 else "frame gone")
         tt = title_center(page, gid[0])
         gl = menu_labels(page, tt["x"], tt["y"])
-        P["G1"] = (P["G1"][0] or bool(re.search(r"題|余白|サイズ", " ".join(gl))), P["G1"][1] + "; group menu: " + ", ".join(gl[:8]))
+        P["G1"] = (P["G1"][0] or bool(re.search(r"枠のサイズを固定|題の位置|塗りの濃さ|内容に合わせる", " ".join(gl))), P["G1"][1] + "; group menu: " + ", ".join(gl[:12]))
     else:
         P["G1"] = (False, "could not make a frame")
     # C1 / Kb1: copy-paste and Tab-to-child
@@ -748,7 +940,8 @@ def run(args):
     tree = build_tree(args.scale)
     layout(tree)
     place(tree, 0, 0)
-    W, H = int(tree.w + ORIGIN[0] * 2), int(tree.h + ORIGIN[1] + 280)  # the help text covers the bottom ~230 px
+    W, H = int(tree.w + ORIGIN[0] * 2), int(tree.h + ORIGIN[1] + 280 + 420)  # the help text covers the bottom ~230 px; +420: the strip under the tree (icons, bands, branch, drawn frames)
+    STRIP_Y = int(ORIGIN[1] + tree.h + 40)
     view = {"width": max(1600, W), "height": max(1000, H)}
     print(f"  scale={args.scale}: layout {tree.w:.0f}x{tree.h:.0f}, viewport {view['width']}x{view['height']}", flush=True)
     report = {"scale": args.scale}
@@ -759,7 +952,7 @@ def run(args):
             browser = pw.chromium.launch()
             ca = browser.new_context(viewport=view)
             cb = browser.new_context(viewport=view)
-            cp = browser.new_context(viewport={"width": 1400, "height": 900})
+            cp = browser.new_context(viewport={"width": 1400, "height": 900}, permissions=["clipboard-read", "clipboard-write"])
             pa, pb, pp = ca.new_page(), cb.new_page(), cp.new_page()
             for p, n in ((pa, "Alice"), (pb, "Bob"), (pp, "Prober")):
                 watch_errors(p, n)
@@ -788,13 +981,17 @@ def run(args):
             step(f"frames ({len(frames)}): marquee + Ctrl+G + title, innermost first")
             with ops.section("frames (group+title)"):
                 B.make_frames(tree)
+            step("sheet setting: new lines start orthogonal (right-click the sheet -> 表示)")
+            with ops.section("lines setting"):
+                B.set_new_lines_orthogonal()
             step(f"lines ({n_edges}): drag from the box handle, 14/41 end on a frame's title")
             with ops.section("edges (draw)"):
                 made = B.make_edges(tree, n_edges)
             step(f"line labels ({n_elabels})")
             with ops.section("edge labels"):
                 n_lab = B.label_edges(made, n_elabels)
-            step("card styles (6 looks, applied to multi-selections)")
+            B.badges_inline = args.style in ("bar", "preset")
+            step("card styles (6 looks, applied to multi-selections; state badges on the same selection)")
             with ops.section("cards style"):
                 B.style_cards(cards) if args.style in ("legacy", "legacy-ms") else B.style_cards_new(cards, args.style)
             step("label styles (transparent, no border)")
@@ -807,6 +1004,27 @@ def run(args):
             with ops.section("edges style"):
                 n_ecol = B.style_edges(made) if args.style in ("legacy", "legacy-ms") else B.style_edges_new(made)
             B.click_empty()
+            n_tweak = 24 if args.scale == "full" else 3
+            step(f"hand-routed lines ({n_tweak}): end dropped off the middle of the side + a segment dragged sideways (waypoints)")
+            with ops.section("lines hand-routed"):
+                B.tweak_routes(made, n_tweak)
+            n_icons = TARGET["icons"] if args.scale == "full" else 3
+            step(f"icons ({n_icons}): palette -> drag onto the sheet")
+            with ops.section("icons"):
+                B.make_icons(n_icons, ORIGIN[0] + 40, STRIP_Y + 40)
+            n_pills = TARGET["pills"] if args.scale == "full" else 4
+            step(f"badges ({n_pills}): right-click a box -> バッジを付ける -> state")
+            with ops.section("badges (pills)"):
+                if not B.badges_inline:
+                    B.make_badges(cards + labels, n_pills)
+            step("chevron bands (3) and a branch point")
+            with ops.section("bands + branch"):
+                B.make_parts(ORIGIN[0] + 60, STRIP_Y + 340)
+            step("G1: two empty frames drawn by hand; opaque fill + centred title on a frame")
+            with ops.section("frames manual"):
+                B.make_manual_frames([(ORIGIN[0] + 860, STRIP_Y + 30, ORIGIN[0] + 1110, STRIP_Y + 200), (ORIGIN[0] + 1170, STRIP_Y + 30, ORIGIN[0] + 1420, STRIP_Y + 200)])
+                B.style_frames_g1([t for t in frames[1:2]])
+            B.click_empty()
             time.sleep(0.5)
 
             step("checks: counts, Bob, reload, page errors")
@@ -817,12 +1035,27 @@ def run(args):
             cB = counts(pb)
             reload(pa)
             cR = counts(pa)
+            F = pa.evaluate(
+                r"""() => { const N = VT.app.model.doc.nodes, C = VT.app.model.doc.contents, E = VT.app.model.doc.edges, ids = Object.keys(N), eids = Object.keys(E);
+                    const nodeOf = t => ids.filter(i => N[i].type === t).length;
+                    const aligned = pts => pts.every((p, i) => i === 0 || Math.abs(p.x - pts[i - 1].x) < 0.01 || Math.abs(p.y - pts[i - 1].y) < 0.01);
+                    return {icons: nodeOf('icon'), chevrons: nodeOf('chevron'), junctions: nodeOf('junction'),
+                      badges: ids.filter(i => { const c = C[N[i].contentId]; return c && c.badge; }).length,
+                      mixed: ids.filter(i => { const c = C[N[i].contentId]; return c && /\*\*[^\n]+\*\*\n\{small gray\}/.test(c.text || ''); }).length,
+                      ortho: eids.filter(e => E[e].route === 'ortho').length,
+                      aligned: eids.filter(e => E[e].route === 'ortho' && aligned(VT.Geo.edgePoints(VT.app.model, E[e]).pts)).length,
+                      waypoints: eids.filter(e => Array.isArray(E[e].waypoints)).length,
+                      offmid: eids.filter(e => ['from', 'to'].some(k => E[e][k].t != null && Math.abs(E[e][k].t - 0.5) > 0.05 && 'nesw'.includes(E[e][k].anchor))).length,
+                      manual_frames: ids.filter(i => N[i].type === 'group' && N[i].fixed === true).length,
+                      opaque: ids.filter(i => N[i].type === 'group' && N[i].fillop === 1).length,
+                      centred: ids.filter(i => N[i].type === 'group' && N[i].tpos === 'center').length}; }""")
+            print(f"  facts {F}", flush=True)
             pa.screenshot(path=str(OUT / "milestone_aidd_full.png"))
             print("  screenshot:", OUT / "milestone_aidd_full.png", flush=True)
             print(f"  counts Alice {cA}", flush=True)
             hard = []
-            if cA["frames"] != len(frames):
-                hard.append(f"frames {cA['frames']} != {len(frames)}")
+            if cA["frames"] != len(frames) + 2:  # + the 2 empty frames drawn by hand (G1)
+                hard.append(f"frames {cA['frames']} != {len(frames)} + 2 drawn")
             if cA["text"] != len(cards) + len(labels):
                 hard.append(f"boxes {cA['text']} != {len(cards) + len(labels)}")
             if args.scale == "full" and cA["max_depth"] < TARGET["max_depth"]:
@@ -835,6 +1068,8 @@ def run(args):
                 hard.append(f"Bob differs {cB} vs {cA}")
             if cR != cA:
                 hard.append(f"after reload differs {cR} vs {cA}")
+            if F["ortho"] != n_edges:
+                hard.append(f"orthogonal lines {F['ortho']} != {n_edges}")
             hard += B.miss  # a menu item / bar button the driver could not find must not silently lower the count
             hard += B.verify(cards, labels, frames)
             if errors:
@@ -848,23 +1083,24 @@ def run(args):
                 v, s = verdict(ok, built, target, slice_, probes)
                 rows.append({"element": name, "target": target, "built": built, "status": v, "waits_for": s, "note": note})
 
-            row("frames, nested 5 deep (auto-fit, tint)", TARGET["frames"], cA["frames"], "G1", cA["frames"] == len(frames) and (args.scale != "full" or cA["max_depth"] >= 5))
+            row("frames, nested 5 deep (auto-fit, tint)", TARGET["frames"], cA["frames"] - 2, "G1", cA["frames"] == len(frames) + 2 and (args.scale != "full" or cA["max_depth"] >= 5))
             rows[-1]["note"] = "built with Ctrl+G; sizes are auto (not manual)"
-            row("frame manual size / empty frame survives / opaque fill / title look", TARGET["frames"], 0, "G1", False, "G1 probe: " + probes["G1"][1][:70])
+            row("frame manual size / empty frame survives / opaque fill / title look", 2, F["manual_frames"], "G1", F["manual_frames"] >= 2 and F["opaque"] >= 1 and F["centred"] >= 1,
+                f"drawn empty frames {F['manual_frames']}, opaque fill {F['opaque']}, centred title {F['centred']}")
             row("cards (fill, border, width 1/4, size 12/14, bold, dashed)", TARGET["cards"], nA["cards"], "S1", cA["text"] >= nA["cards"], "widths 1.5/2/2.5 and sizes 9-13 need S1")
             row("text labels (transparent, no border)", TARGET["labels"], nA["labels"], "K1", cA["text"] >= nA["cards"] + nA["labels"])
-            row("icon nodes (SVG image + caption below)", TARGET["icons"], 0, "I1", False, "I1 probe: " + probes["I1"][1])
-            row("pill badges (corner / inline, move with parent)", TARGET["pills"], 0, "K2", False)
-            row("mixed text in one node (bold + small grey line)", 58, 0, "K2", False)
-            row("chevron bands", TARGET["bands"], 0, "K1", False)
-            row("branch point", TARGET["branch"], 0, "K1", False)
+            row("icon nodes (SVG image + caption below)", TARGET["icons"], F["icons"], "I1", F["icons"] >= n_icons)
+            row("pill badges (corner / inline, move with parent)", TARGET["pills"], F["badges"], "K2", F["badges"] >= n_pills)
+            row("mixed text in one node (bold + small grey line)", 58, F["mixed"], "K2", F["mixed"] >= nA["cards"], "the 27 cards; the reference has 58 such nodes (cards + icon captions)")
+            row("chevron bands", TARGET["bands"], F["chevrons"], "K1", F["chevrons"] >= 3)
+            row("branch point", TARGET["branch"], F["junctions"], "K1", F["junctions"] >= 1)
             row("lines (straight)", TARGET["edges"], cA["edges"], "E1", cA["edges"] == n_edges)
-            row("lines orthogonal", TARGET["edges"], 0, "E1", False)
-            row("line waypoints", TARGET["edge_waypoints"], 0, "E1", False)
-            row("line ends off the side midpoint", TARGET["edge_offmid"], 0, "E1", False)
+            row("lines orthogonal", TARGET["edges"], F["aligned"], "E1", F["aligned"] >= n_edges, "every line is a polyline of horizontal / vertical segments only (setting 'new lines start orthogonal': 3 operations for all)")
+            row("line waypoints", TARGET["edge_waypoints"], F["waypoints"], "E1", F["waypoints"] >= n_tweak)
+            row("line ends off the side midpoint", TARGET["edge_offmid"], F["offmid"], "E1", F["offmid"] >= n_tweak)
             row("line labels (midpoint, 14px)", TARGET["edge_labels"], cA["edge_labels"], "E1", cA["edge_labels"] >= n_elabels, "position 0-1 and size 11 need E1")
             row("line colours (hex), dashed, width 1/2/4/6", 11, n_ecol, "S1", n_ecol >= (10 if args.scale == "full" else 3), "widths 1.5/2 and arbitrary dash patterns need S1")
-            row("[ops saver] copy/paste of nodes (Ctrl+C / Ctrl+V)", None, 0, "C1", False)
+            row("[ops saver] copy/paste of nodes (Ctrl+C / Ctrl+V)", None, 1 if probes["C1"][0] else 0, "C1", probes["C1"][0])
             row("[ops saver] duplicate (Ctrl+Shift+Enter, right-click 複製)", None, 1 if probes["C1d"][0] else 0, "C1", probes["C1d"][0])
             row("[ops saver] style presets / format copy / colour book / style bar", None, 1 if probes["S1"][0] else 0, "S1", probes["S1"][0] and args.style != "legacy")
             row("[ops saver] Tab = child node", None, 0, "Kb1", False)
@@ -878,9 +1114,9 @@ def run(args):
 
             def cat(prefix):
                 return sum(v for k, v in by.items() if k.startswith(prefix))
-            plan_extra = PLAN_GOAL_TOTAL["pills"] + PLAN_GOAL_TOTAL["icons"] + PLAN_GOAL_TOTAL["bands_branch"]
+            plan_extra = 0  # every element type of the reference now has a driver (badges / icons / bands / branch / orthogonal / waypoints are measured, not estimated)
             appearance = sum(by.get(k, 0) for k in ("cards style", "labels style", "frames style", "edges style"))
-            report.update({"style_mode": args.style, "appearance_ops": appearance, "counts": cA, "rows": rows, "ops": opsum, "budget": args.budget, "probes": {k: v[0] for k, v in probes.items()},
+            report.update({"facts": F, "style_mode": args.style, "appearance_ops": appearance, "counts": cA, "rows": rows, "ops": opsum, "budget": args.budget, "probes": {k: v[0] for k, v in probes.items()},
                            "hard_failures": hard, "elapsed_s": round(time.time() - t0)})
             # ---------------- print
             print("\n=== MILESTONE M1 REPORT ===")
@@ -897,8 +1133,7 @@ def run(args):
             print(f"  label : plan {PLAN_NOW_PER['labels']:.1f}  measured {(by.get('labels style', 0))/max(1, n_l) + 2:.1f} per label (create + share of style)")
             print(f"  frame : plan {PLAN_NOW_PER['frames']:.1f}  measured {cat('frames')/max(1, n_f):.1f} per frame (marquee, Ctrl+G, title, colour, dash)")
             print(f"  line  : plan {PLAN_NOW_PER['edges']:.1f}  measured {(cat('edges') + by.get('edge labels', 0))/max(1, n_e):.1f} per line (draw + label + style share)")
-            print(f"\nbudget: measured {total} of {args.budget} for what exists today; "
-                  f"+{plan_extra} planned (badges+icons+bands/branch, plan goals, ESTIMATE) -> about {total + plan_extra}; straight lines only (no orthogonal / waypoints yet)")
+            print(f"\nbudget: measured {total} of {args.budget} ({'within' if total <= args.budget else 'OVER'} budget); every element type is measured (no estimate added)")
             print(f"\nprobes (slice landed?): " + ", ".join(f"{k}={'YES' if v[0] else 'no'}" for k, v in probes.items()))
             if args.ref_svg:
                 info = real_mode(args.ref_svg)
@@ -916,7 +1151,7 @@ def run(args):
                 for h in hard:
                     print("  -", h)
             n_ok_kinds = len(ok_rows)
-            first = (f"見た目の操作 {appearance} / 全体 {total} 操作 (style={args.style}・予算 {args.budget}・今ある範囲のみ・未実装分の見込み +{plan_extra}) / "
+            first = (f"見た目の操作 {appearance} / 全体 {total} 操作 (style={args.style}・予算 {args.budget}・全要素種別を実測) / "
                      f"緑 {n_ok_kinds} 種別・赤 {len(red_rows)}")
             print(f"appearance operations (cards + labels + frames + lines styling): {appearance} of {total} ({100 * appearance / max(1, total):.0f} %), style mode '{args.style}'")
             report["headline"] = first

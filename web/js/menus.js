@@ -484,6 +484,8 @@ VT.installMenus = function (app) {
     items.push(gate(plain.length ? null : '化身にできる箱（グループ以外）がありません', { key: 'avatar', label: '化身を作る', shortcut: 'Ctrl+D', action: function () { app.avatarSelection(); } }));
     items.push({ separator: true });
     items = items.concat(nodeStyleItems(ids));
+    var bm = VT.Badges && VT.Badges.multiItem({ app: app, gate: gate, lockReason: lockReason }, ids); // バッジを付ける for all selected boxes (badges.js)
+    if (bm) items.push(bm);
     items.push({ separator: true });
     items.push({ key: 'align', label: '揃える', submenu: a.align });
     items.push({ key: 'distribute', label: '等間隔', submenu: a.dist });
