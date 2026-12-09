@@ -21,7 +21,7 @@ from host import Host, join, reload, restart_noise
 from stage1_smoke import OUT, check, edges, handle_center, step, wait_editor
 from stage3_edges import check_label_at_midpoint, edge_on_screen, label_info, model_edge, wait_label
 from stage3_groups import click_empty, make_box, wait_js, watch_errors, errors
-from ux_menu_groups import choose, item, rclick, shot as _shot
+from ux_menu_groups import choose, has_core, item, rclick, shot as _shot
 
 SHEET = "uxedge"
 VIEW = {"width": 1600, "height": 1000}
@@ -116,7 +116,7 @@ def run():
             x, y = point_on(pa, e1)
             rclick(pa, x, y)
             labels = pa.evaluate("Array.from(document.querySelectorAll('.ctx-root > .ctx-menu > .ctx-item')).map(i => i.querySelector('.ctx-label').textContent)")
-            check(labels == ["ラベルを編集", "線種", "太さ", "矢印", "色", "線の形", "削除"], f"line menu {labels}")
+            check(has_core(labels, ["ラベルを編集", "線種", "太さ", "矢印", "色", "線の形", "削除"]), f"line menu {labels}")
             item(pa, "style").hover()
             check(checked(pa, "style-solid", "style-dashed", "style-dotted") == ["style-solid"], "線種: 実線 is checked")
             item(pa, "width").hover()

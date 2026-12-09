@@ -5,6 +5,7 @@
 //   item = { label, key?, shortcut?, disabled?, reason?, checked?, danger?, action?, submenu?: [item...] }
 //        | { separator: true }
 //        | { header: 'text' }                       (a small grey caption)
+//        | { swatchRow: [cell...] }                 (a row of colour cells; cell = { key, label, swatch, checked, action, ... })
 //
 // - Esc closes (the innermost submenu first is not needed: Esc closes everything)
 // - a pointer press outside closes it (the press itself still goes through to the page)
@@ -90,6 +91,34 @@ VT.ContextMenu.prototype.build = function (items, depth) {
       panel.appendChild(hd);
       return;
     }
+    if (it.swatchRow) { // a row of colour cells (the colour book): each cell = { key, label, swatch, checked, action, disabled, reason }
+      var sr0 = document.createElement('div');
+      sr0.className = 'ctx-swatchrow';
+      sr0.addEventListener('mouseenter', function () { self.closeSiblings(panel, sr0); });
+      it.swatchRow.forEach(function (c) {
+        var cell = document.createElement('div');
+        cell.className = 'ctx-item ctx-cell' + (c.checked ? ' checked' : '') + (c.disabled ? ' disabled' : ''); // also a .ctx-item: same data-key addressing as a row
+        cell.setAttribute('role', 'menuitem');
+        if (c.key) cell.setAttribute('data-key', c.key);
+        cell.title = c.disabled && c.reason ? c.reason : (c.label || '');
+        cell.style.background = c.swatch || '#fff';
+        if (c.swatch) cell.setAttribute('data-color', c.swatch);
+        var ck = document.createElement('span');
+        ck.className = 'ctx-check';
+        ck.textContent = c.checked ? '✓' : '';
+        cell.appendChild(ck);
+        cell.addEventListener('click', function (e) {
+          e.stopPropagation();
+          if (c.disabled) return;
+          self.close();
+          if (self.beforeAction) self.beforeAction(c);
+          if (c.action) c.action();
+        });
+        sr0.appendChild(cell);
+      });
+      panel.appendChild(sr0);
+      return;
+    }
     var row = document.createElement('div');
     row.className = 'ctx-item' + (it.disabled ? ' disabled' : '') + (it.danger ? ' danger' : '');
     row.setAttribute('role', 'menuitem');
@@ -121,16 +150,9 @@ VT.ContextMenu.prototype.build = function (items, depth) {
       var open = function () {
         self.closeSiblings(panel, row);
         if (it.disabled) return;
+        row.classList.add('open'); // raises the row above the parent's later rows (CSS z-index), so a submenu is never hit-covered by them
         sub.style.display = 'block';
-        var pr = row.getBoundingClientRect();
-        sub.style.left = '0px'; sub.style.top = '0px';
-        var sr = sub.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight;
-        var left = pr.right - 2, top = pr.top - 4;
-        if (left + sr.width > vw - 4) left = Math.max(4, pr.left - sr.width + 2);
-        if (top + sr.height > vh - 4) top = Math.max(4, vh - sr.height - 4);
-        sub.style.left = left + 'px';
-        sub.style.top = top + 'px';
-        row.classList.add('open');
+        self.placeSub(sub, panel, row);
       };
       row.addEventListener('mouseenter', open);
       row.addEventListener('click', function (e) { if (!sub.contains(e.target)) open(); });
@@ -147,6 +169,35 @@ VT.ContextMenu.prototype.build = function (items, depth) {
     panel.appendChild(row);
   });
   return panel;
+};
+
+// Place the submenu `sub` of `row` (a row of `panel`). It opens to the right of the PARENT PANEL (not the row, so it never
+// lies on the parent's own rows); when there is no room it opens to the left of the panel; when neither side fits (a narrow
+// window) it takes the roomier side and is clamped inside the window (it may then cover part of the parent, but the open
+// row has z-index so the submenu still wins the hit test). Vertically it starts at the row; near the window bottom it grows
+// upward (its bottom edge at the row's bottom) and is clamped to the window; a taller-than-window submenu scrolls.
+VT.ContextMenu.prototype.placeSub = function (sub, panel, row) {
+  var vw = window.innerWidth, vh = window.innerHeight, M = 4;
+  sub.style.maxHeight = (vh - 2 * M) + 'px';
+  sub.style.overflowY = 'auto';
+  sub.style.left = '0px'; sub.style.top = '0px';
+  var sr = sub.getBoundingClientRect(), pp = panel.getBoundingClientRect(), pr = row.getBoundingClientRect();
+  var right = pp.right - 2, left = pp.left - sr.width + 2, x, dir;
+  var okR = right + sr.width <= vw - M, okL = left >= M;
+  // keep the direction of the parent (a parent that opened to the left must not send its child back over the grandparent)
+  var prefer = panel.getAttribute('data-dir') === 'left' ? 'left' : 'right';
+  if (prefer === 'left' && okL) dir = 'left';
+  else if (okR) dir = 'right';
+  else if (okL) dir = 'left';
+  else dir = (vw - pp.right >= pp.left) ? 'right' : 'left';
+  if (dir === 'right') x = okR ? right : Math.max(M, vw - M - sr.width);
+  else x = okL ? left : M;
+  sub.setAttribute('data-dir', dir);
+  var y = pr.top - 4;
+  if (y + sr.height > vh - M) y = pr.bottom + 4 - sr.height; // grow upward from the row
+  y = Math.max(M, Math.min(y, vh - M - sr.height));
+  sub.style.left = x + 'px';
+  sub.style.top = y + 'px';
 };
 
 // Hovering another row of the same panel closes the submenus opened from this panel.

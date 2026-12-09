@@ -109,6 +109,7 @@ var VT = window.VT || (window.VT = {});
   app.interaction = new VT.Interaction(app);
   VT.installFrames(app); // manual-size groups "枠" (G1, web/js/frames.js): create / draw / size mode
   VT.installMenus(app); // right-click menus (web/js/menus.js, contextmenu.js)
+  VT.installStyleOps(app); // 書式コピー・スタイル・色見本帳・スタイルバー・複製 (web/js/styleops.js)
 
   // lost a simultaneous grab to someone with a lower clientID: stop what we were doing
   app.onLockLost = function (nodeId, winner) {

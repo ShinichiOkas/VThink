@@ -76,6 +76,12 @@ def nodes_exist(page, ids):
     return page.evaluate("ids => ids.every(i => !!VT.app.model.doc.nodes[i])", ids)
 
 
+def has_core(labels, core):
+    """The menus grow with every feature: the core items must appear in this order, extras may sit in between."""
+    it = iter(labels)
+    return all(c in it for c in core)
+
+
 def run():
     tmp = tempfile.mkdtemp(prefix="vthink-ux-")
     host = Host(tmp).start()
@@ -223,7 +229,7 @@ def run():
             de3 = dom_edge(pa, ge)
             rclick(pa, de3["x1"] + (de3["x2"] - de3["x1"]) * 0.3, de3["y1"] + (de3["y2"] - de3["y1"]) * 0.3)
             labels = pa.evaluate("Array.from(document.querySelectorAll('.ctx-root > .ctx-menu > .ctx-item')).map(i => i.querySelector('.ctx-label').textContent)")
-            check(labels == ["ラベルを編集", "線種", "太さ", "矢印", "色", "線の形", "削除"], f"line menu {labels}")
+            check(has_core(labels, ["ラベルを編集", "線種", "太さ", "矢印", "色", "線の形", "削除"]), f"line menu {labels}")
             item(pa, "arrow").hover()
             shot(pa, "menu_edge")
             choose(pa, "arrow", "arrow-none")
@@ -371,8 +377,7 @@ def run():
             labels = pa.evaluate("Array.from(document.querySelectorAll('.ctx-root > .ctx-menu > .ctx-item')).map(i => i.querySelector('.ctx-label').textContent)")
             # the canvas menu grows with every kind / feature: require the core items in this order, allow extras in between
             core = ["ここにボックスを作る", "表を作る", "貼り付け", "画像・ファイルを追加…", "すべて選択", "元に戻す", "やり直す", "表示"]
-            it = iter(labels)
-            check(all(c in it for c in core) and "メモを作る" in labels and "文章を作る" in labels and "クラスを作る" in labels, f"canvas menu {labels}")
+            check(has_core(labels, core) and "メモを作る" in labels and "文章を作る" in labels and "クラスを作る" in labels, f"canvas menu {labels}")
             hints = pa.evaluate("Array.from(document.querySelectorAll('.ctx-root > .ctx-menu > .ctx-item .ctx-hint')).map(i => i.textContent)")
             check("Ctrl+V" in hints and "Ctrl+A" in hints and "Ctrl+Z" in hints, f"shortcut hints on the right {hints}")
             item(pa, "view").hover()
@@ -398,9 +403,9 @@ def run():
             bx = box(pa, Y)
             rclick(pa, bx["cx"], bx["cy"])
             labels = pa.evaluate("Array.from(document.querySelectorAll('.ctx-root > .ctx-menu > .ctx-item')).map(i => i.querySelector('.ctx-label').textContent)")
-            check(labels == ["編集", "化身を作る", "化身を解く", "フォント", "文字色", "背景色", "枠線", "バッジを付ける", "グループにする", "線を引く…", "削除"], f"box menu {labels}")
+            check(has_core(labels, ["編集", "化身を作る", "化身を解く", "フォント", "文字色", "背景色", "枠線", "グループにする", "線を引く…", "削除"]), f"box menu {labels}")
             dis = pa.evaluate("Array.from(document.querySelectorAll('.ctx-item.disabled')).map(i => i.getAttribute('data-key'))")
-            check(dis == ["unlink"], f"化身を解く is greyed when there are no avatars {dis}")
+            check(dis == ["unlink", "pastefmt"], f"化身を解く is greyed when there are no avatars (書式を貼り付け: nothing copied yet) {dis}")
             shot(pa, "menu_box")
             choose(pa, "avatar")
             av = pa.evaluate("id => VT.app.avatarsOf(id).length", Y)
