@@ -262,7 +262,7 @@ VT.Interaction.prototype.onMove = function (e) {
     app.ui.dropAnchor = lt.anchor;
     var tn = target && app.model.node(target);
     var ref = tn ? VT.Geo.refPoint(tn, lt.anchor) : wp;
-    var p1 = VT.Geo.clipToBox(src, ref);
+    var p1 = VT.Geo.endPoint(src, 'auto', ref);
     var p2 = tn ? VT.Geo.endPoint(tn, lt.anchor, VT.Geo.center(src)) : wp;
     app.ui.tempLine = { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y };
     app.requestRender();

@@ -136,6 +136,23 @@ def click_plus(page, axis, idx):
     page.mouse.click(plus["cx"], plus["cy"])
 
 
+def prect(page, pid):
+    """Screen rect of any node / part by the model (a row's whole band, a cell, a table...)."""
+    return page.evaluate(
+        """id => { const n = VT.app.model.node(id), c = VT.app.camera; if (!n) return null;
+                   return {x: n.x * c.k + c.x, y: n.y * c.k + c.y, w: n.w * c.k, h: n.h * c.k}; }""", pid)
+
+
+def handle_pt(page, pid, anchor):
+    return page.evaluate(
+        """([id, a]) => { const e = document.querySelector(`.handle[data-node-id="${id}"][data-anchor="${a}"]`); if (!e) return null;
+                          const r = e.getBoundingClientRect(); return {x: r.x + r.width / 2, y: r.y + r.height / 2}; }""", [pid, anchor])
+
+
+def menu_labels(page):
+    return page.evaluate("Array.from(document.querySelectorAll('.ctx-root > .ctx-menu > .ctx-item')).map(i => i.querySelector('.ctx-label').textContent)")
+
+
 def create_table(page, x, y, key="table-3x3"):
     rclick(page, x, y)
     item(page, "table").hover()
@@ -246,6 +263,170 @@ def run():
             pa.keyboard.press("Control+y")
             check(widths(pa, tid) == w1, "and Ctrl+Y puts it back")
             shot(pa, "04_resized")
+
+            step("lines: a box -> a cell, and a table row header -> another box")
+            b1 = make_box(pa, 950, 260, "Box1")
+            b2 = make_box(pa, 950, 460, "Box2")
+            click_empty(pa)
+            cellA = cell_id(pa, tid, 1, 3)  # "9"
+            rowA = row_id(pa, tid, 1)
+            bb = box(pa, b1)
+            pa.mouse.move(bb["cx"], bb["cy"], steps=3)
+            h = handle_pt(pa, b1, "w")
+            cr = part_rect(pa, cellA)
+            drag(pa, h["x"], h["y"], cr["cx"], cr["cy"], steps=14)
+            es = edge_list(pa)
+            check(len(es) == 1 and es[0]["a"] == b1 and es[0]["b"] == cellA, f"a line Box1 -> cell {es}")
+            e1 = es[0]["id"]
+            # row header -> Box2 : hovering the header shows its 2 end handles (w, e); a click on the header selects
+            # the row and keeps them, so the far one (e) stays reachable; drag the east one onto Box2
+            rh = part_rect(pa, rowA)
+            pa.mouse.move(rh["cx"], rh["cy"], steps=4)
+            time.sleep(0.1)
+            check(handle_pt(pa, rowA, "w") is not None and handle_pt(pa, rowA, "e") is not None, "hovering a row header shows its handles")
+            check(handle_pt(pa, rowA, "n") is None, "a row offers only its two end handles (w, e)")
+            pa.mouse.click(rh["cx"], rh["cy"])
+            check(pa.evaluate("VT.app.selectedParts()") == [rowA], "clicking a row header selects the row")
+            hh = handle_pt(pa, rowA, "e")
+            b2b = box(pa, b2)
+            drag(pa, hh["x"], hh["y"], b2b["cx"], b2b["cy"], steps=14)
+            es = edge_list(pa)
+            check(len(es) == 2, f"2 lines now {es}")
+            e2d = [e for e in es if e["id"] != e1][0]
+            e2 = e2d["id"]
+            check(e2d["a"] == rowA and e2d["b"] == b2 and e2d["aa"] == "auto", "the second line goes from the row header's band to Box2")
+
+            def on_borders():
+                p1, p2 = edge_dom(pa, e1), edge_dom(pa, e2)
+                return (on_rect_border(prect(pa, cellA), p1[-1]) and on_rect_border(box(pa, b1), p1[0]) and
+                        on_rect_border(prect(pa, rowA), p2[0]) and on_rect_border(box(pa, b2), p2[-1]))
+            check(on_borders(), "line ends sit on the cell's outline and on the row's band outline")
+            shot(pa, "05_lines")
+
+            step("moving the table (drag the grip) -> the lines follow")
+            grip = part_rect(pa, tid)  # first [data-pid=tid] = the grip bar
+            before = prect(pa, cellA)
+            drag(pa, grip["x"] + 120, grip["cy"], grip["x"] + 120 + 80, grip["cy"] + 60)
+            after = prect(pa, cellA)
+            check(abs(after["x"] - before["x"] - 80) < 3 and abs(after["y"] - before["y"] - 60) < 3, f"the table moved by (80,60): {before} -> {after}")
+            check(on_borders(), "the lines still end on the same cell / row after the move")
+            wait_js(pb, "([t, x]) => Math.abs(VT.app.model.node(t).x - x) < 1", [tid, tnode(pa, tid)["x"]])
+            check(abs(tnode(pb, tid)["x"] - tnode(pa, tid)["x"]) < 1, "Bob sees the table at the new place")
+            shot(pa, "06_moved")
+
+            step("insert a row above the first row (+ on the row boundary): the lines stay on their cell / row")
+            click_plus(pa, "r", 0)
+            rows2, _ = grid(pa, tid)
+            check(len(rows2) == 4 and row_id(pa, tid, 2) == rowA, "4 rows; the old row 1 is now row 2 (same id)")
+            check(cell_id(pa, tid, 2, 3) == cellA, "the cell is the same cell, one row lower")
+            check(on_borders(), "both lines follow their cell / row to the new place")
+            es = {e["id"]: e for e in edge_list(pa)}
+            check(es[e1]["b"] == cellA and es[e2]["a"] == rowA, "the lines still point at the same ids")
+            shot(pa, "07_row_inserted")
+
+            step("delete that row (right-click its header -> 行を削除): its lines go; Ctrl+Z brings row and lines back")
+            rh = part_rect(pa, rowA)
+            rclick(pa, rh["cx"], rh["cy"])
+            labels = menu_labels(pa)
+            check(labels[:4] == ["上に挿入", "下に挿入", "行を削除", "高さを揃える"] and "線を引く…" in labels, f"row menu {labels}")
+            shot(pa, "08_row_menu")
+            texts_before = texts(pa, tid)
+            choose(pa, "delete")
+            check(len(grid(pa, tid)[0]) == 3, "3 rows left")
+            check(edge_list(pa) == [], "both lines are gone (the cell's and the row's)")
+            wait_js(pb, "() => Object.keys(VT.app.model.doc.edges).length === 0")
+            pa.keyboard.press("Control+z")
+            check(len(grid(pa, tid)[0]) == 4 and row_id(pa, tid, 2) == rowA, "Ctrl+Z restores the row at its place")
+            check(texts(pa, tid) == texts_before, "with its texts")
+            check({e["id"] for e in edge_list(pa)} == {e1, e2}, "and both lines")
+            check(on_borders(), "the restored lines end on the restored cell / row")
+            wait_js(pb, "() => Object.keys(VT.app.model.doc.edges).length === 2")
+
+            step("table menu: 名前を変更 / 見出し行; a column header click selects the column; cell color; cell menu")
+            grip = part_rect(pa, tid)
+            rclick(pa, grip["x"] + 200, grip["cy"])
+            labels = menu_labels(pa)
+            check(labels == ["名前を変更", "見出し行", "行を追加", "列を追加", "化身を作る", "グループにする", "線を引く…", "表を削除"], f"table menu {labels}")
+            shot(pa, "09_table_menu")
+            choose(pa, "rename")
+            wait_editor(pa)
+            pa.keyboard.type("Fruit")
+            pa.keyboard.press("Enter")
+            check(text(pa, tid) == "Fruit", "the table is named Fruit")
+            check(pa.evaluate("t => document.querySelector(`.tb[data-table-id=\"${t}\"] .tb-name`).textContent", tid) == "Fruit", "the name shows in the grip bar")
+            grip = part_rect(pa, tid)
+            rclick(pa, grip["x"] + 200, grip["cy"])
+            choose(pa, "header")
+            check(tnode(pa, tid)["header"] is True and len(pa.query_selector_all(".tb-cell.tb-head")) == 4, "見出し行 on: the first row is styled as a heading")
+            wait_js(pb, "t => VT.app.model.node(t).header === true", tid)
+            ch = part_rect(pa, col_id(pa, tid, 2))
+            pa.mouse.click(ch["cx"], ch["cy"])
+            check(pa.evaluate("VT.app.selectedParts()") == [col_id(pa, tid, 2)], "a click on a column header selects the column")
+            check(len(pa.query_selector_all(".tb-over .tb-sel")) == 1, "and highlights it")
+            c11 = cell_id(pa, tid, 2, 0)
+            cr = part_rect(pa, c11)
+            pa.mouse.click(cr["cx"], cr["cy"])
+            check(pa.evaluate("VT.app.selectedParts()") == [c11], "a click on a cell selects the cell")
+            rclick(pa, cr["cx"], cr["cy"])
+            labels = menu_labels(pa)
+            check(labels == ["編集", "セルの色", "内容をクリア", "線を引く…"], f"cell menu {labels}")
+            choose(pa, "color", "color-1")
+            check(pa.evaluate("id => VT.app.model.node(id).color", c11) == "#fff3b0", "the cell got the yellow color")
+            wait_js(pb, "id => VT.app.model.node(id).color === '#fff3b0'", c11)
+            rclick(pa, cr["cx"], cr["cy"])
+            choose(pa, "clear")
+            check(text(pa, c11) == "", "内容をクリア empties the cell")
+            pa.keyboard.press("Control+z")
+            check(text(pa, c11) == "apple", "Ctrl+Z puts the text back (one step)")
+            ch = part_rect(pa, col_id(pa, tid, 2))
+            rclick(pa, ch["cx"], ch["cy"])
+            labels = menu_labels(pa)
+            check(labels == ["左に挿入", "右に挿入", "列を削除", "幅を揃える", "線を引く…"], f"column menu {labels}")
+            choose(pa, "equalize")
+            w3 = widths(pa, tid)
+            check(len(set(w3)) == 1 and w3[0] == 180, f"幅を揃える: all columns {w3}")
+            pa.keyboard.press("Control+z")
+            check(widths(pa, tid) == [110, 180, 110, 110], "Ctrl+Z undoes it in one step")
+            shot(pa, "10_menus")
+
+            step("a table in a group with the マインドマップ layout behaves as a box")
+            bx = make_box(pa, 330, 700, "X")
+            by = make_box(pa, 700, 720, "Y")
+            for b in (bx, by):
+                bb = box(pa, b)
+                pa.mouse.move(bb["cx"], bb["cy"], steps=3)
+                h = handle_pt(pa, b, "n")
+                tr = part_rect(pa, tid)
+                drag(pa, h["x"], h["y"], tr["x"] + 150, tr["y"] + 4, steps=14)  # onto the table's grip bar = the table itself
+            es = [e for e in edge_list(pa) if e["b"] == tid]
+            check(len(es) == 2, f"X and Y are linked to the table itself {es}")
+            size0 = (tnode(pa, tid)["w"], tnode(pa, tid)["h"])
+            marquee(pa, 150, 150, 880, 800)
+            check(set(pa.evaluate("VT.app.selectedNodeIds()")) == {tid, bx, by}, "the marquee selects the table together with the two boxes")
+            c = box(pa, bx)
+            rclick(pa, c["cx"], c["cy"])
+            choose(pa, "group")
+            gs = groups(pa)
+            check(len(gs) == 1 and parent(pa, tid) == gs[0] and parent(pa, bx) == gs[0], "the table and the boxes are in one group")
+            g = gs[0]
+            t = pa.evaluate("id => { const r = document.querySelector(`.group[data-node-id=\"${id}\"] .group-title-bg`).getBoundingClientRect(); return {x: r.x + 20, y: r.y + r.height / 2}; }", g)
+            rclick(pa, t["x"], t["y"])
+            choose(pa, "layout", "layout-radial")
+            settle(pa, g, "radial")
+            R = world(pa, [tid, bx, by])
+            check(not overlaps(R), f"mind map: no overlaps with the table as a box {R}")
+            check(pa.evaluate("t => VT.app.model.doc.nodes[t].layoutRole", tid) == "center", "the table (most lines) is the center")
+            check((R[tid]["w"], R[tid]["h"]) == size0, f"the table keeps its size {size0}")
+            wait_js(pb, "g => VT.app.model.doc.nodes[g] && VT.app.model.doc.nodes[g].layoutActive === 'radial'", g)
+            settle(pb, g, "radial")
+            check(world(pb, [tid, bx, by]) == R, "Bob gets the very same positions")
+            p1 = edge_dom(pa, e1)
+            check(on_rect_border(prect(pa, cellA), p1[-1]), "the line from Box1 still ends on its cell (moved with the table)")
+            shot(pa, "11_group_mindmap")
+            click_plus(pa, "c", 3)  # a new column: the group layout takes the new size
+            check(tnode(pa, tid)["w"] > size0[0] and not overlaps(world(pa, [tid, bx, by])), "a bigger table re-lays out without overlaps")
+            pa.keyboard.press("Control+z")
+            check(tnode(pa, tid)["w"] == size0[0], "Ctrl+Z removes the column again")
 
             print("OK (partial)")
         finally:

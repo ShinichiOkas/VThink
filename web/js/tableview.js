@@ -13,7 +13,7 @@ var VT = window.VT || (window.VT = {});
 
 VT.View.prototype.renderTables = function (model, ui, cam) {
   var T = VT.Table, nodes = model.doc.nodes, seen = {};
-  if (!this.layerTables) { this.layerTables = this.svg.querySelector('#layer-tables'); this.tableEls = {}; }
+  if (!this.layerTables) { this.layerTables = this.svg.querySelector('#layer-tables'); this.layerTableOver = this.svg.querySelector('#layer-table-over'); this.tableEls = {}; }
   for (var id in nodes) {
     var n = nodes[id];
     if (n.type !== 'table' || !n._g) continue;
@@ -21,12 +21,14 @@ VT.View.prototype.renderTables = function (model, ui, cam) {
     var rec = this.tableEls[id];
     if (!rec) {
       var g = this.el('g', { 'class': 'tb', 'data-table-id': id }, this.layerTables);
-      rec = this.tableEls[id] = { g: g, body: this.el('g', { 'class': 'tb-body' }, g), over: this.el('g', { 'class': 'tb-over' }, g), bs: null, os: null };
+      // selection / handles live ABOVE the lines (#layer-table-over), the cells below them
+      rec = this.tableEls[id] = { g: g, body: this.el('g', { 'class': 'tb-body' }, g), over: this.el('g', { 'class': 'tb-over' }, this.layerTableOver), bs: null, os: null };
     }
     var lk = ui.locks && ui.locks[id];
     if (lk && lk.clientID === ui.me) lk = null;
     rec.g.setAttribute('class', 'tb' + (lk ? ' locked' : ''));
     rec.g.setAttribute('transform', 'translate(' + n.x + ',' + n.y + ')');
+    rec.over.setAttribute('transform', 'translate(' + n.x + ',' + n.y + ')');
     var bs = this.tableBodySig(model, n, ui);
     if (rec.bs !== bs) {
       while (rec.body.firstChild) rec.body.removeChild(rec.body.firstChild);
@@ -41,7 +43,7 @@ VT.View.prototype.renderTables = function (model, ui, cam) {
     }
   }
   for (var oid in this.tableEls) {
-    if (!seen[oid]) { this.layerTables.removeChild(this.tableEls[oid].g); delete this.tableEls[oid]; }
+    if (!seen[oid]) { this.layerTables.removeChild(this.tableEls[oid].g); this.layerTableOver.removeChild(this.tableEls[oid].over); delete this.tableEls[oid]; }
   }
 };
 

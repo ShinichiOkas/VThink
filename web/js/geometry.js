@@ -29,6 +29,10 @@ VT.Geo = {
   // Endpoint of an edge end attached to node n, with the other end's reference point.
   endPoint: function (n, anchor, otherRef) {
     if (anchor && anchor !== 'auto') return VT.Geo.anchorPoint(n, anchor);
+    // a table's row / column attaches at the middle of its outer end that faces the other end
+    // (a row's left / right edge, a column's top / bottom edge), not on a boundary inside the table
+    if (n.type === 'row') return VT.Geo.anchorPoint(n, otherRef.x >= n.x + n.w / 2 ? 'e' : 'w');
+    if (n.type === 'col') return VT.Geo.anchorPoint(n, otherRef.y >= n.y + n.h / 2 ? 's' : 'n');
     return VT.Geo.clipToBox(n, otherRef);
   },
 
