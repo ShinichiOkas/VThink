@@ -109,6 +109,13 @@ VT.Interaction.prototype.onDown = function (e) {
     return;
   }
   if (this.mode) return; // a second button during a gesture does not start another
+  if (e.button === 0 && !this.spaceDown && !e.shiftKey && !e.ctrlKey && !e.altKey && VT.DocView && VT.DocView.ownsPointer(e.target)) {
+    // the page of a Markdown / HTML attachment (docview.js): it owns the gesture (select text, drag its scrollbar, scroll); the node is only selected.
+    // It is moved by its edge / caption strip.
+    var dvg = e.target.closest('.node');
+    if (dvg) { app.sel.only('node', dvg.getAttribute('data-node-id')); app.requestRender(); }
+    return;
+  }
   e.preventDefault();
   app.history.mark(); // one pointer gesture = one undo step
   var sp = this.screenPt(e), wp = this.toWorld(sp);
@@ -249,7 +256,7 @@ VT.Interaction.prototype.startResize = function (e, h, wp) {
   // resizable kinds (picture, doc, class) and frames: a manual-size group (`fixed`) or an auto-size group, which turns manual
   // (fixed, at the drawn rectangle) with the first move of the drag (frames.js VT.Frames.resizable)
   var isFrame = !!n && n.type === 'group' && VT.Frames.resizable(app.model.doc.nodes, n);
-  if (!n || !(VT.Kinds.get(n).resizable || isFrame) || app.deniedByLock(h.nodeId)) { drop(this); return; }
+  if (!n || !(VT.Kinds.resizableOf(n, app.model.doc.contents[n.contentId]) || isFrame) || app.deniedByLock(h.nodeId)) { drop(this); return; }
   if (!app.presence.acquire([h.nodeId], 'resize').length) { drop(this); return; }
   var cx = h.corner.charAt(1) === 'e' ? n.x + n.w : n.x, cy = h.corner.charAt(0) === 's' ? n.y + n.h : n.y;
   this.mode = 'resize';
@@ -603,8 +610,9 @@ VT.Interaction.prototype.snap = function (n, x, y, exclude) {
 
 VT.Interaction.prototype.onDblClick = function (e) {
   var app = this.app;
+  if (VT.DocView && VT.DocView.ownsPointer(e.target)) return; // inside a Markdown / HTML page a double click selects a word (docview.js)
   // pointer capture retargets click/dblclick to the svg, so hit-test by position
-  var h = this.hit(document.elementFromPoint(e.clientX, e.clientY));
+  var h =this.hit(document.elementFromPoint(e.clientX, e.clientY));
   if (h.kind === 'edge-end' || h.kind === 'edge-seg') h = { kind: 'edge', edgeId: h.edgeId };
   if (h.kind === 'node' || h.kind === 'band' || h.kind === 'handle' || h.kind === 'group') {
     // refuses (with a toast) if someone else holds the box; a group: its title; a class node: the compartment under the pointer
@@ -622,6 +630,7 @@ VT.Interaction.prototype.onDblClick = function (e) {
 };
 
 VT.Interaction.prototype.onWheel = function (e) {
+  if (VT.DocView && VT.DocView.wheelScrolls(e)) return; // over a Markdown page that overflows: the page scrolls (never zooms, also at its ends); Ctrl+wheel always zooms
   e.preventDefault();
   var app = this.app, c = app.camera;
   var sp = this.screenPt(e);

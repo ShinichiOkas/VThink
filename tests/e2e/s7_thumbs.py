@@ -184,10 +184,10 @@ def run():
             shot(pa, "01_svg")
 
             # ---------------------------------------------------------------- text / video / unknown
-            step("text: a .md and a .csv show their first lines; an unknown type keeps the classic row")
-            drop_files(pa, 500, 130, [("notes.md", "text/markdown", "# VThink メモ\n\n- 一行目\n- second line\n".encode("utf-8"))])
-            n = wait_thumb(pa, "notes.md", "ok", 10000)
-            check(n["lines"][:1] == ["# VThink メモ"] and "- second line" in n["lines"], f"the md card shows its first lines {n['lines'][:4]}")
+            step("text: a .log and a .csv (an .md / .html is shown as a document: s7_docview.py) show their first lines; an unknown type keeps the classic row")
+            drop_files(pa, 500, 130, [("notes.log", "text/plain", "# VThink メモ\n\n- 一行目\n- second line\n".encode("utf-8"))])
+            n = wait_thumb(pa, "notes.log", "ok", 10000)
+            check(n["lines"][:1] == ["# VThink メモ"] and "- second line" in n["lines"], f"the log card shows its first lines {n['lines'][:4]}")
             check(n["w"] > 200 and n["h"] > 150, f"the node is created card-sized {n['w']:.0f}x{n['h']:.0f}")
             drop_files(pa, 760, 130, [("data.csv", "text/csv", b"a,b,c\n1,2,3\n4,5,6\n")])
             n = wait_thumb(pa, "data.csv", "ok", 10000)
