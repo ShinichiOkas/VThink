@@ -154,7 +154,8 @@ VT.installMenus = function (app) {
   var EDGE_NOTE = {
     dir: { none: '矢印: なし', forward: '矢印: →', backward: '矢印: ←', both: '矢印: ↔' },
     style: { solid: '線種: 実線', dashed: '線種: 破線', dotted: '線種: 点線' },
-    width: { 1: '太さ: 細', 2: '太さ: 標準', 4: '太さ: 太', 6: '太さ: 極太' }
+    width: { 1: '太さ: 細', 2: '太さ: 標準', 4: '太さ: 太', 6: '太さ: 極太' },
+    route: { straight: '線の形: 直線', ortho: '線の形: 直交（折れ線）' }
   };
   app.setEdgeAttr = function (eids, patch) {
     eids = eids.filter(function (id) { return app.model.edge(id); });
@@ -501,7 +502,8 @@ VT.installMenus = function (app) {
       });
       return v;
     };
-    var ecol = cur('color', '');
+    var ecol = cur('color', ''), rt = cur('route', 'straight');
+    var bent = targets.some(function (t) { return Array.isArray(app.model.edge(t).waypoints); }); // a hand-bent route among them
     var V = VT.View, dir = cur('dir', 'forward'), st = cur('style', 'solid'), wd = cur('width', 2);
     if (st !== null && V.EDGE_STYLES.indexOf(st) < 0) st = 'solid';
     if (wd !== null && V.EDGE_WIDTHS.indexOf(Number(wd)) < 0) wd = 2;
@@ -515,6 +517,14 @@ VT.installMenus = function (app) {
       gate(held, { key: 'width', label: '太さ' + n, submenu: [mk('width-1', '細（1）', 'width', 1, Number(wd)), mk('width-2', '標準（2）', 'width', 2, Number(wd)), mk('width-4', '太（4）', 'width', 4, Number(wd)), mk('width-6', '極太（6）', 'width', 6, Number(wd))] }),
       gate(held, { key: 'arrow', label: '矢印' + n, submenu: [mk('arrow-none', 'なし', 'dir', 'none', dir), mk('arrow-forward', '終点へ →', 'dir', 'forward', dir), mk('arrow-backward', '始点へ ←', 'dir', 'backward', dir), mk('arrow-both', '両方向 ↔', 'dir', 'both', dir)] }),
       gate(held, { key: 'ecolor', label: '色' + n, submenu: colorItems('ecolor', ecol === null ? undefined : ecol, function (v) { app.setEdgeAttr(targets, { color: v }); }, held) }),
+      // the shape of the line (E1): a straight line, or an orthogonal one (horizontal / vertical segments only, routed around the boxes;
+      // select it and drag the square handles to bend it). Changing the shape drops a hand-bent route.
+      gate(held, { key: 'route', label: '線の形' + n, submenu: [
+        gate(held, { key: 'route-straight', label: '直線', checked: rt === 'straight', action: function () { app.setEdgeAttr(targets, { route: 'straight', waypoints: null }); } }),
+        gate(held, { key: 'route-ortho', label: '直交（折れ線）', checked: rt === 'ortho', action: function () { app.setEdgeAttr(targets, { route: 'ortho', waypoints: null }); } }),
+        { separator: true },
+        gate(held, { key: 'route-auto', label: '経路を自動に戻す', disabled: !bent, reason: '手で曲げた経路がありません', action: function () { app.setEdgeAttr(targets, { waypoints: null }); app.toast('経路を自動に戻しました'); } })
+      ] }),
       { separator: true },
       gate(held, { key: 'delete', label: '削除', shortcut: 'Delete', danger: true, action: function () { app.deleteWithToast(); } })
     ];

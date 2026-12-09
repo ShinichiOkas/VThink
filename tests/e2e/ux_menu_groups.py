@@ -223,7 +223,7 @@ def run():
             de3 = dom_edge(pa, ge)
             rclick(pa, de3["x1"] + (de3["x2"] - de3["x1"]) * 0.3, de3["y1"] + (de3["y2"] - de3["y1"]) * 0.3)
             labels = pa.evaluate("Array.from(document.querySelectorAll('.ctx-root > .ctx-menu > .ctx-item')).map(i => i.querySelector('.ctx-label').textContent)")
-            check(labels == ["ラベルを編集", "線種", "太さ", "矢印", "色", "削除"], f"line menu {labels}")
+            check(labels == ["ラベルを編集", "線種", "太さ", "矢印", "色", "線の形", "削除"], f"line menu {labels}")
             item(pa, "arrow").hover()
             shot(pa, "menu_edge")
             choose(pa, "arrow", "arrow-none")

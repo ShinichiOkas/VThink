@@ -116,7 +116,7 @@ def run():
             x, y = point_on(pa, e1)
             rclick(pa, x, y)
             labels = pa.evaluate("Array.from(document.querySelectorAll('.ctx-root > .ctx-menu > .ctx-item')).map(i => i.querySelector('.ctx-label').textContent)")
-            check(labels == ["ラベルを編集", "線種", "太さ", "矢印", "色", "削除"], f"line menu {labels}")
+            check(labels == ["ラベルを編集", "線種", "太さ", "矢印", "色", "線の形", "削除"], f"line menu {labels}")
             item(pa, "style").hover()
             check(checked(pa, "style-solid", "style-dashed", "style-dotted") == ["style-solid"], "線種: 実線 is checked")
             item(pa, "width").hover()

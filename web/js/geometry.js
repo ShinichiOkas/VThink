@@ -4,12 +4,15 @@ var VT = window.VT || (window.VT = {});
 VT.Geo = {
   center: function (n) { return { x: n.x + n.w / 2, y: n.y + n.h / 2 }; },
 
-  anchorPoint: function (n, anchor) {
+  // The point of side `anchor` (n/e/s/w) of n. t (0..1, optional; missing = the midpoint) is the position along that
+  // side: left -> right on n / s, top -> bottom on e / w (an end attached anywhere on an edge, E1).
+  anchorPoint: function (n, anchor, t) {
+    var f = (typeof t === 'number' && t >= 0 && t <= 1) ? t : 0.5;
     switch (anchor) {
-      case 'n': return { x: n.x + n.w / 2, y: n.y };
-      case 's': return { x: n.x + n.w / 2, y: n.y + n.h };
-      case 'e': return { x: n.x + n.w, y: n.y + n.h / 2 };
-      case 'w': return { x: n.x, y: n.y + n.h / 2 };
+      case 'n': return { x: n.x + n.w * f, y: n.y };
+      case 's': return { x: n.x + n.w * f, y: n.y + n.h };
+      case 'e': return { x: n.x + n.w, y: n.y + n.h * f };
+      case 'w': return { x: n.x, y: n.y + n.h * f };
     }
     return VT.Geo.center(n);
   },
@@ -27,8 +30,8 @@ VT.Geo = {
   },
 
   // Endpoint of an edge end attached to node n, with the other end's reference point.
-  endPoint: function (n, anchor, otherRef) {
-    if (anchor && anchor !== 'auto') return VT.Geo.anchorPoint(n, anchor);
+  endPoint: function (n, anchor, otherRef, t) {
+    if (anchor && anchor !== 'auto') return VT.Geo.anchorPoint(n, anchor, t);
     // a table's row / column attaches at the middle of its outer end that faces the other end
     // (a row's left / right edge, a column's top / bottom edge), not on a boundary inside the table
     if (n.type === 'row') return VT.Geo.anchorPoint(n, otherRef.x >= n.x + n.w / 2 ? 'e' : 'w');
@@ -41,17 +44,17 @@ VT.Geo = {
   STUB: 20, // world units a fixed-anchor end leaves its box along the normal
 
   // Outer end of a fixed anchor's stub (null for 'auto').
-  stubPoint: function (n, anchor) {
+  stubPoint: function (n, anchor, t) {
     var nv = VT.Geo.NORMALS[anchor];
     if (!nv) return null;
-    var a = VT.Geo.anchorPoint(n, anchor), s = VT.Geo.STUB;
+    var a = VT.Geo.anchorPoint(n, anchor, t), s = VT.Geo.STUB;
     return { x: a.x + nv.x * s, y: a.y + nv.y * s };
   },
 
   // Reference point of an edge end (used by the opposite end for 'auto').
   // A fixed end is seen from its stub's outer end, so the auto end faces the stub.
-  refPoint: function (n, anchor) {
-    return VT.Geo.stubPoint(n, anchor) || VT.Geo.center(n);
+  refPoint: function (n, anchor, t) {
+    return VT.Geo.stubPoint(n, anchor, t) || VT.Geo.center(n);
   },
 
   // Edge path: p1 [stub of from] [stub of to] p2. A fixed anchor first leaves its box
@@ -62,23 +65,26 @@ VT.Geo = {
     var a = model.node(e.from.nodeId), b = model.node(e.to.nodeId);
     if (!a || !b) return null;
     var Geo = VT.Geo;
+    // an orthogonal line (route: 'ortho', E1) is laid out by route.js (auto route around the boxes, or the hand-bent waypoints)
+    if (VT.Route && VT.EdgeKinds.attr(e, 'route') === 'ortho') { var rp = VT.Route.edgePoints(model, e); if (rp) return rp; }
     // a line between a group and a box inside it (groups are nodes too): the group's end sits on
     // the outline side nearest to the box, so the line goes straight out and is not drawn through the box
     var outerIsA = Geo.isInside(model, e.to.nodeId, e.from.nodeId), outerIsB = Geo.isInside(model, e.from.nodeId, e.to.nodeId);
     if (outerIsA || outerIsB) {
       var outer = outerIsA ? a : b, inner = outerIsA ? b : a;
       var oa = outerIsA ? e.from.anchor : e.to.anchor, ia = outerIsA ? e.to.anchor : e.from.anchor;
-      var so = Geo.stubPoint(outer, oa), si = Geo.stubPoint(inner, ia);
-      var po = (oa && oa !== 'auto') ? Geo.anchorPoint(outer, oa) : Geo.nearestSidePoint(outer, Geo.center(inner));
-      var pi = Geo.endPoint(inner, ia, so || po);
+      var ot = outerIsA ? e.from.t : e.to.t, it = outerIsA ? e.to.t : e.from.t;
+      var so = Geo.stubPoint(outer, oa, ot), si = Geo.stubPoint(inner, ia, it);
+      var po = (oa && oa !== 'auto') ? Geo.anchorPoint(outer, oa, ot) : Geo.nearestSidePoint(outer, Geo.center(inner));
+      var pi = Geo.endPoint(inner, ia, so || po, it);
       var seq = [po]; if (so) seq.push(so); if (si) seq.push(si); seq.push(pi);
       var cpts = outerIsA ? seq : seq.reverse();
       var cm = Geo.pathMidpoint(cpts);
       return { x1: cpts[0].x, y1: cpts[0].y, x2: cpts[cpts.length - 1].x, y2: cpts[cpts.length - 1].y, pts: cpts, mx: cm.x, my: cm.y };
     }
-    var p1 = Geo.endPoint(a, e.from.anchor, Geo.refPoint(b, e.to.anchor));
-    var p2 = Geo.endPoint(b, e.to.anchor, Geo.refPoint(a, e.from.anchor));
-    var s1 = Geo.stubPoint(a, e.from.anchor), s2 = Geo.stubPoint(b, e.to.anchor);
+    var p1 = Geo.endPoint(a, e.from.anchor, Geo.refPoint(b, e.to.anchor, e.to.t), e.from.t);
+    var p2 = Geo.endPoint(b, e.to.anchor, Geo.refPoint(a, e.from.anchor, e.from.t), e.to.t);
+    var s1 = Geo.stubPoint(a, e.from.anchor, e.from.t), s2 = Geo.stubPoint(b, e.to.anchor, e.to.t);
     var pts = [p1];
     if (s1) pts.push(s1);
     if (s2) pts.push(s2);

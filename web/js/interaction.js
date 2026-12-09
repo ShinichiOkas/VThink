@@ -55,6 +55,8 @@ VT.Interaction.prototype.hit = function (target) {
   if (!t) return { kind: 'empty' };
   var ee = t.closest('.edge-end'); // an end handle of a selected line (view.js renderEdgeEnds)
   if (ee) return { kind: 'edge-end', edgeId: ee.getAttribute('data-edge-id'), end: ee.getAttribute('data-end') };
+  var es = t.closest('.edge-seg'); // a segment handle of a selected orthogonal line (view.js renderEdgeSegs)
+  if (es) return { kind: 'edge-seg', edgeId: es.getAttribute('data-edge-id'), seg: +es.getAttribute('data-seg') };
   var am = t.closest('.avatar-mark');
   if (am) return { kind: 'avatar-mark', nodeId: am.getAttribute('data-node-id') };
   var rzh = t.closest('.rz-handle'); // corner handle of a selected resizable node (kinds.js VT.Resize)
@@ -114,7 +116,7 @@ VT.Interaction.prototype.onDown = function (e) {
     if (e.button === 2) { // remember what was under the pointer: a click without movement opens the menu there
       this.drag.right = true;
       this.drag.hit = this.hit(e.target);
-      if (this.drag.hit.kind === 'edge-end') this.drag.hit = { kind: 'edge', edgeId: this.drag.hit.edgeId }; // the line's own menu
+      if (this.drag.hit.kind === 'edge-end' || this.drag.hit.kind === 'edge-seg') this.drag.hit = { kind: 'edge', edgeId: this.drag.hit.edgeId }; // the line's own menu
     }
     return;
   }
@@ -127,6 +129,18 @@ VT.Interaction.prototype.onDown = function (e) {
     this.mode = 'reconnect';
     this.drag = { edgeId: h.edgeId, end: h.end, startScreen: sp, moved: false };
     app.ui.reconnect = { edgeId: h.edgeId, end: h.end };
+    app.requestRender();
+    return;
+  }
+  if (h.kind === 'edge-seg') { // drag a segment handle of a selected orthogonal line: bend its route (stored as waypoints on release)
+    var bd = app.model.edge(h.edgeId), bp = bd && VT.Geo.edgePoints(app.model, bd), bch = bp && bp.ortho && bp.chain;
+    if (!bch || !bch[h.seg + 1] || app.deniedByLock(h.edgeId) || !app.presence.acquire([h.edgeId], 'bend').length) {
+      try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      return;
+    }
+    app.sel.only('edge', h.edgeId);
+    this.mode = 'bend';
+    this.drag = { edgeId: h.edgeId, seg: h.seg, chain: bch, horiz: Math.abs(bch[h.seg].y - bch[h.seg + 1].y) < 1e-6, startWorld: wp, startScreen: sp, dist: 0, moved: false };
     app.requestRender();
     return;
   }
@@ -284,6 +298,14 @@ VT.Interaction.prototype.onMove = function (e) {
     var tx = d.corner.charAt(1) === 'e' ? r.x + r.w : r.x, ty = d.corner.charAt(0) === 's' ? r.y + r.h : r.y;
     app.ui.resizeTip = { x: tx, y: ty, text: r.w + ' × ' + r.h + (rk.keepAspect ? (shiftOf(e) ? '  縦横比: 自由' : '  縦横比を保つ（Shift で自由）') : '') };
     app.requestRender();
+  } else if (this.mode === 'bend') {
+    var be = app.model.edge(d.edgeId);
+    if (!be) { this.cancel(); return; } // the line was deleted by someone else meanwhile
+    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
+    d.moved = true;
+    d.dist = Math.round(d.horiz ? wp.y - d.startWorld.y : wp.x - d.startWorld.x); // the segment only moves sideways
+    app.ui.bend = { edgeId: d.edgeId, waypoints: VT.Route.dragSegment(d.chain, d.seg, d.dist) };
+    app.requestRender();
   } else if (this.mode === 'tres') {
     var T = VT.Table, v = d.axis === 'col' ? wp.x - d.startWorld.x : wp.y - d.startWorld.y;
     if (!d.moved && Math.abs(v) < 1) return;
@@ -307,12 +329,12 @@ VT.Interaction.prototype.onMove = function (e) {
     var fixedEnd = d.end === 'from' ? re.to : re.from; // the end that stays
     var fnode = app.model.node(fixedEnd.nodeId);
     if (!fnode) return;
-    var rt = this.linkTarget(e, wp, fixedEnd.nodeId), rtarget = rt.id; // never the fixed end's own box (no loops)
+    var rt = this.reconnectTarget(e, wp, fixedEnd.nodeId, re), rtarget = rt.id; // never the fixed end's own box (no loops)
     app.ui.dropTargetId = rtarget;
-    app.ui.dropAnchor = rt.anchor;
+    app.ui.dropAnchor = rt.t != null ? null : rt.anchor; // a position along an edge (t) is not one of the 4 midpoint handles
     var rtn = rtarget && app.model.node(rtarget);
-    var fixedPt = VT.Geo.endPoint(fnode, fixedEnd.anchor, rtn ? VT.Geo.refPoint(rtn, rt.anchor) : wp);
-    var freePt = rtn ? VT.Geo.endPoint(rtn, rt.anchor, VT.Geo.refPoint(fnode, fixedEnd.anchor)) : wp;
+    var fixedPt = VT.Geo.endPoint(fnode, fixedEnd.anchor, rtn ? VT.Geo.refPoint(rtn, rt.anchor, rt.t) : wp, fixedEnd.t);
+    var freePt = rtn ? VT.Geo.endPoint(rtn, rt.anchor, VT.Geo.refPoint(fnode, fixedEnd.anchor, fixedEnd.t), rt.t) : wp;
     app.ui.tempLine = { x1: fixedPt.x, y1: fixedPt.y, x2: freePt.x, y2: freePt.y };
     app.requestRender();
   } else if (this.mode === 'link') {
@@ -367,8 +389,20 @@ VT.Interaction.prototype.onUp = function (e) {
     this.finishLink(e, d, false);
   } else if (mode === 'reconnect') {
     this.finishReconnect(e, d);
+  } else if (mode === 'bend') {
+    this.finishBend(d);
   }
   app.requestRender();
+};
+
+// End of a segment drag: the new corners become the line's waypoints (one Model.apply = one undo step); never really
+// dragged (a click on the handle) = nothing changes.
+VT.Interaction.prototype.finishBend = function (d) {
+  var app = this.app, b = app.ui.bend;
+  app.ui.bend = null;
+  app.presence.release(d.edgeId);
+  if (!d.moved || !d.dist || !b || b.edgeId !== d.edgeId || !app.model.edge(d.edgeId)) return;
+  app.model.apply({ type: 'updateEdge', id: d.edgeId, patch: { waypoints: b.waypoints } });
 };
 
 // End of an end-handle drag: dropped on a box / group / table part (or one of its midpoint handles) = that end moves
@@ -383,9 +417,28 @@ VT.Interaction.prototype.finishReconnect = function (e, d) {
   var re = app.model.edge(d.edgeId);
   if (!d.moved || !re) return;
   var fixedEnd = d.end === 'from' ? re.to : re.from;
-  var lt = this.linkTarget(e, this.toWorld(this.screenPt(e)), fixedEnd.nodeId);
+  var lt = this.reconnectTarget(e, this.toWorld(this.screenPt(e)), fixedEnd.nodeId, re);
   if (!lt.id) return; // empty space: back where it was
-  app.model.apply({ type: 'reconnectEdge', id: d.edgeId, end: d.end, nodeId: lt.id, anchor: lt.anchor || 'auto' });
+  var ops = [{ type: 'reconnectEdge', id: d.edgeId, end: d.end, nodeId: lt.id, anchor: lt.anchor || 'auto', t: lt.t }];
+  // a hand-bent route belongs to the two boxes it was drawn between: onto another box it starts again automatically
+  if (Array.isArray(re.waypoints) && re[d.end].nodeId !== lt.id) ops.push({ type: 'updateEdge', id: d.edgeId, patch: { waypoints: null } });
+  app.model.apply(ops.length > 1 ? { type: 'batch', ops: ops } : ops[0]);
+};
+
+// Where a dragged line end would land: linkTarget (a box, or one of its 4 midpoint handles) and, for an orthogonal line, a
+// drop right on a box's edge (within a few pixels of the border) fixes the end there: { anchor: side, t: 0..1 along
+// that side }. A straight line keeps today's behaviour (the body = 'auto', the handles = the midpoints).
+VT.Interaction.prototype.reconnectTarget = function (e, wp, fixedId, edge) {
+  var lt = this.linkTarget(e, wp, fixedId);
+  if (!lt.id || lt.anchor || !edge || VT.EdgeKinds.attr(edge, 'route') !== 'ortho') return lt;
+  var n = this.app.model.doc.nodes[lt.id]; // a table's row / column / cell keeps its own two-ended anchors
+  if (!n) return lt;
+  var band = Math.min(9 / this.app.camera.k, Math.min(n.w, n.h) * 0.22);
+  var dl = wp.x - n.x, dr = n.x + n.w - wp.x, dt = wp.y - n.y, db = n.y + n.h - wp.y, m = Math.min(dl, dr, dt, db);
+  if (m > band) return lt;
+  var side = m === dl ? 'w' : m === dr ? 'e' : m === dt ? 'n' : 's';
+  var t = side === 'n' || side === 's' ? (wp.x - n.x) / n.w : (wp.y - n.y) / n.h;
+  return { id: lt.id, anchor: side, t: Math.round(Math.max(0.05, Math.min(0.95, t)) * 1000) / 1000 };
 };
 
 // End of a line drag (mouse released, or the click that drops a menu-started line).
@@ -435,6 +488,7 @@ VT.Interaction.prototype.cancel = function () {
   this.app.ui.marquee = null;
   this.app.ui.dropAnchor = null;
   if (mode === 'reconnect' && d) { this.app.ui.reconnect = null; this.app.presence.release(d.edgeId); }
+  if (mode === 'bend' && d) { this.app.ui.bend = null; this.app.presence.release(d.edgeId); } // nothing was written yet
   if (mode === 'move' && d) { this.app.presence.release(); this.app.abortMove(); }
   if (mode === 'resize' && d) { // lost the lock to someone else (or the picture is gone): put the size back
     this.app.presence.release();
@@ -448,7 +502,7 @@ VT.Interaction.prototype.cancel = function () {
 // keep moving the rest. Nothing left -> stop the drag.
 VT.Interaction.prototype.dropFromGroup = function (nodeId) {
   var d = this.drag;
-  if (this.mode === 'reconnect' && d && d.edgeId === nodeId) { this.cancel(); return true; } // lost the line to someone else
+  if ((this.mode === 'reconnect' || this.mode === 'bend') && d && d.edgeId === nodeId) { this.cancel(); return true; } // lost the line to someone else
   if (this.mode === 'resize' && d && d.nodeId === nodeId) { this.cancel(); return true; } // a picture being resized was grabbed by someone else first
   if (this.mode !== 'move' || !d || !d.group) return false;
   var before = d.group.length;
@@ -512,7 +566,7 @@ VT.Interaction.prototype.onDblClick = function (e) {
   var app = this.app;
   // pointer capture retargets click/dblclick to the svg, so hit-test by position
   var h = this.hit(document.elementFromPoint(e.clientX, e.clientY));
-  if (h.kind === 'edge-end') h = { kind: 'edge', edgeId: h.edgeId };
+  if (h.kind === 'edge-end' || h.kind === 'edge-seg') h = { kind: 'edge', edgeId: h.edgeId };
   if (h.kind === 'node' || h.kind === 'band' || h.kind === 'handle' || h.kind === 'group') {
     // refuses (with a toast) if someone else holds the box; a group: its title; a class node: the compartment under the pointer
     var dn = app.model.node(h.nodeId), dwp = this.toWorld(this.screenPt(e));
@@ -552,7 +606,7 @@ VT.Interaction.prototype.onKeyDown = function (e) {
   if (mod && z && !e.shiftKey) { e.preventDefault(); app.undo(); return; }
   if (mod && ((z && e.shiftKey) || y)) { e.preventDefault(); app.redo(); return; }
   if (e.key === 'Escape' && this.mode === 'link' && this.drag && this.drag.sticky) { e.preventDefault(); this.cancel(); return; }
-  if (e.key === 'Escape' && this.mode === 'reconnect') { e.preventDefault(); this.cancel(); return; } // put the end back
+  if (e.key === 'Escape' && (this.mode === 'reconnect' || this.mode === 'bend')) { e.preventDefault(); this.cancel(); return; } // put the end / the route back
   app.history.mark(); // one key press = one undo step
   if (mod && e.code === 'KeyA') { e.preventDefault(); app.selectAll(); return; }
   // groups and avatars (stage 3); e.code so Shift does not change the key
