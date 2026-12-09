@@ -404,7 +404,8 @@ VT.Interaction.prototype.linkTarget = function (e, wp, sourceId) {
 VT.Interaction.prototype.dropAnchor = function (targetId, wp) {
   var app = this.app, n = targetId && app.model.node(targetId);
   if (!n) return null;
-  var tol = 10 / app.camera.k, best = null, bestD = Infinity, as = ['n', 'e', 's', 'w'];
+  // ~10 screen px, but never so wide (zoomed out) that a drop on the body counts as a handle
+  var tol = Math.min(10 / app.camera.k, Math.min(n.w, n.h) * 0.3), best = null, bestD = Infinity, as = ['n', 'e', 's', 'w'];
   for (var i = 0; i < 4; i++) {
     var p = VT.Geo.anchorPoint(n, as[i]), d = Math.hypot(p.x - wp.x, p.y - wp.y);
     if (d <= tol && d < bestD) { best = as[i]; bestD = d; }
