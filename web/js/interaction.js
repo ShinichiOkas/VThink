@@ -1,4 +1,5 @@
-// Pointer / keyboard / wheel handling. Modes: 'pan' | 'move' | 'link' | null.
+// Pointer / keyboard / wheel handling. Modes: 'pan' | 'move' | 'link' | 'marquee' | null.
+// Right-drag (or middle-drag, Space+left-drag) pans; left-drag on empty space selects.
 var VT = window.VT || (window.VT = {});
 
 VT.Interaction = function (app) {
@@ -18,6 +19,8 @@ VT.Interaction = function (app) {
   svg.addEventListener('pointerleave', function () { app.presence.setCursor(null); });
   svg.addEventListener('dblclick', function (e) { self.onDblClick(e); });
   svg.addEventListener('wheel', function (e) { self.onWheel(e); }, { passive: false });
+  // right button = pan the view; never open the browser's context menu on the canvas
+  svg.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   window.addEventListener('keydown', function (e) { self.onKeyDown(e); });
   window.addEventListener('keyup', function (e) { self.onKeyUp(e); });
 };
@@ -61,40 +64,69 @@ VT.Interaction.prototype.nodeAtClient = function (clientX, clientY, excludeId) {
 VT.Interaction.prototype.onDown = function (e) {
   var app = this.app;
   if (app.editor.isEditing()) app.editor.commit();
-  if (e.button !== 0 && e.button !== 1) return;
+  if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
+  if (this.mode) return; // a second button during a gesture does not start another
   e.preventDefault();
   app.history.mark(); // one pointer gesture = one undo step
   var sp = this.screenPt(e), wp = this.toWorld(sp);
-  var h = this.hit(e.target);
   this.svg.setPointerCapture(e.pointerId);
 
-  if (this.spaceDown || e.button === 1) {
+  // right / middle button, or Space + left: pan anywhere (also over boxes, even locked ones)
+  if (this.spaceDown || e.button === 1 || e.button === 2) {
     this.startPan(sp);
     return;
   }
+  var h = this.hit(e.target);
   // someone else is dragging/editing this box: it is visible but cannot be grabbed (spec 6)
   if ((h.kind === 'handle' || h.kind === 'band' || h.kind === 'node') && app.deniedByLock(h.nodeId)) {
     try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     return;
   }
+  var sel = app.sel, shift = e.shiftKey;
   if (h.kind === 'handle' || h.kind === 'band') {
     this.mode = 'link';
     this.drag = { sourceId: h.nodeId, startScreen: sp, moved: false };
-    app.ui.selection = { kind: 'node', id: h.nodeId };
+    sel.only('node', h.nodeId);
   } else if (h.kind === 'node') {
-    var n = app.model.node(h.nodeId);
-    app.presence.acquire(h.nodeId, 'move');
-    this.mode = 'move';
-    this.drag = { nodeId: h.nodeId, startWorld: wp, startScreen: sp, ox: n.x, oy: n.y, moved: false };
-    app.ui.selection = { kind: 'node', id: h.nodeId };
+    this.startMove(h.nodeId, sp, wp, shift);
   } else if (h.kind === 'edge') {
     this.mode = null;
-    app.ui.selection = { kind: 'edge', id: h.edgeId };
+    if (shift) sel.toggle('edge', h.edgeId);
+    else sel.only('edge', h.edgeId);
   } else {
-    app.ui.selection = null;
-    this.startPan(sp);
+    // left-drag on empty space: selection rectangle (a plain click clears the selection)
+    var base = shift ? sel.copy() : { nodes: {}, edges: {} };
+    if (!shift) sel.clear();
+    this.mode = 'marquee';
+    this.drag = { startScreen: sp, startWorld: wp, base: base, moved: false };
   }
   app.requestRender();
+};
+
+// Grab box `id`: it joins/keeps the selection and every selected box moves with it.
+// A plain press on an already selected box keeps the selection (so a group can be dragged);
+// whether it collapses to that box or (Shift) drops it is decided on release if nothing moved.
+VT.Interaction.prototype.startMove = function (id, sp, wp, shift) {
+  var app = this.app, sel = app.sel, model = app.model;
+  var wasSelected = sel.has('node', id);
+  if (shift) { if (!wasSelected) sel.add('node', id); }
+  else if (!wasSelected) sel.only('node', id);
+  // boxes someone else holds stay where they are (spec 6); the grabbed one was checked by the caller
+  var ids = [], skipped = null;
+  sel.nodeIds().forEach(function (x) {
+    if (!model.node(x)) return;
+    if (x !== id && app.presence.lockedByOther(x)) { skipped = skipped || app.presence.lockedByOther(x); return; }
+    ids.push(x);
+  });
+  if (skipped) app.toast(skipped.name + ' さんが操作中の箱は動かしません');
+  var got = app.presence.acquire(ids, 'move');
+  var group = got.map(function (x) { var m = model.node(x); return { id: x, ox: m.x, oy: m.y }; });
+  var n = model.node(id);
+  this.mode = 'move';
+  this.drag = {
+    nodeId: id, group: group, startWorld: wp, startScreen: sp, ox: n.x, oy: n.y,
+    moved: false, shift: shift, wasSelected: wasSelected
+  };
 };
 
 VT.Interaction.prototype.startPan = function (sp) {
@@ -118,10 +150,24 @@ VT.Interaction.prototype.onMove = function (e) {
     // ignore click wobble so a plain click never nudges/snaps the box
     if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
     var x = d.ox + (wp.x - d.startWorld.x), y = d.oy + (wp.y - d.startWorld.y);
-    var snapped = this.snap(n, x, y);
+    var exclude = {};
+    for (var gi = 0; gi < d.group.length; gi++) exclude[d.group[gi].id] = true;
+    // snap the grabbed box (never to boxes travelling with it); the rest of the group keeps its offsets
+    var snapped = this.snap(n, x, y, exclude);
+    var dx = snapped.x - d.ox, dy = snapped.y - d.oy;
     d.moved = true;
     app.ui.guides = snapped.guides;
-    app.model.apply({ type: 'updateNode', id: n.id, patch: { x: snapped.x, y: snapped.y } });
+    var ops = d.group.map(function (g) { return { type: 'updateNode', id: g.id, patch: { x: g.ox + dx, y: g.oy + dy } }; });
+    app.model.apply({ type: 'batch', ops: ops }); // one transaction: others see the group move as one
+  } else if (this.mode === 'marquee') {
+    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
+    d.moved = true;
+    app.ui.marquee = {
+      x: Math.min(sp.x, d.startScreen.x), y: Math.min(sp.y, d.startScreen.y),
+      w: Math.abs(sp.x - d.startScreen.x), h: Math.abs(sp.y - d.startScreen.y)
+    };
+    this.selectInRect(d.base, d.startWorld, wp);
+    app.requestRender();
   } else if (this.mode === 'link') {
     var src = app.model.node(d.sourceId);
     if (!src) return;
@@ -147,7 +193,14 @@ VT.Interaction.prototype.onUp = function (e) {
     app.saveCamera();
   } else if (mode === 'move') {
     app.ui.guides = [];
-    app.presence.release(d.nodeId);
+    app.presence.release();
+    if (!d.moved) {
+      // a click (no drag): Shift+click on a selected box drops it; a plain click selects only it
+      if (d.shift && d.wasSelected) app.sel.remove('node', d.nodeId);
+      else if (!d.shift) app.sel.only('node', d.nodeId);
+    }
+  } else if (mode === 'marquee') {
+    app.ui.marquee = null;
   } else if (mode === 'link') {
     var target = this.nodeAtClient(e.clientX, e.clientY, d.sourceId);
     app.ui.tempLine = null;
@@ -174,18 +227,49 @@ VT.Interaction.prototype.cancel = function () {
   this.app.ui.guides = [];
   this.app.ui.tempLine = null;
   this.app.ui.dropTargetId = null;
-  if (mode === 'move' && d) this.app.presence.release(d.nodeId);
+  this.app.ui.marquee = null;
+  if (mode === 'move' && d) this.app.presence.release();
   this.app.requestRender();
 };
 
-// Snap the moving box's left/center/right and top/middle/bottom to other boxes.
-VT.Interaction.prototype.snap = function (n, x, y) {
+// Lost the lock on one box of the group being dragged: leave that box to the winner,
+// keep moving the rest. Nothing left -> stop the drag.
+VT.Interaction.prototype.dropFromGroup = function (nodeId) {
+  var d = this.drag;
+  if (this.mode !== 'move' || !d || !d.group) return false;
+  var before = d.group.length;
+  d.group = d.group.filter(function (g) { return g.id !== nodeId; });
+  if (d.group.length === before) return false;
+  if (!d.group.length) this.cancel();
+  return true;
+};
+
+// Marquee: select every box fully inside the world rectangle a-b (plus `base`, the
+// selection kept with Shift), and every line whose both ends are selected boxes.
+VT.Interaction.prototype.selectInRect = function (base, a, b) {
+  var app = this.app, doc = app.model.doc;
+  var x1 = Math.min(a.x, b.x), x2 = Math.max(a.x, b.x), y1 = Math.min(a.y, b.y), y2 = Math.max(a.y, b.y);
+  var s = { nodes: Object.assign({}, base.nodes), edges: Object.assign({}, base.edges) };
+  for (var id in doc.nodes) {
+    var n = doc.nodes[id];
+    if (n.x >= x1 && n.y >= y1 && n.x + n.w <= x2 && n.y + n.h <= y2) s.nodes[id] = true;
+  }
+  for (var eid in doc.edges) {
+    var e = doc.edges[eid];
+    if (s.nodes[e.from.nodeId] && s.nodes[e.to.nodeId]) s.edges[eid] = true;
+  }
+  app.ui.selection = s;
+};
+
+// Snap the moving box's left/center/right and top/middle/bottom to other boxes
+// (skipping the box itself and anything in `exclude`, e.g. the rest of a moving group).
+VT.Interaction.prototype.snap = function (n, x, y, exclude) {
   var app = this.app, th = this.SNAP_PX / app.camera.k;
   var bestX = null, bestY = null;
   var nodes = app.model.doc.nodes;
   var mx = [0, n.w / 2, n.w], my = [0, n.h / 2, n.h];
   for (var id in nodes) {
-    if (id === n.id) continue;
+    if (id === n.id || (exclude && exclude[id])) continue;
     var o = nodes[id];
     var ox = [o.x, o.x + o.w / 2, o.x + o.w], oy = [o.y, o.y + o.h / 2, o.y + o.h];
     for (var i = 0; i < 3; i++) for (var j = 0; j < 3; j++) {
@@ -253,17 +337,22 @@ VT.Interaction.prototype.onKeyDown = function (e) {
   } else if (e.key === 'Delete') {
     // Backspace is deliberately ignored: after Enter commits text the box stays
     // selected, and a reflex Backspace must not wipe the whole box.
-    var s = app.ui.selection;
-    if (!s) return;
+    var nids = app.sel.nodeIds(), eids = app.sel.edgeIds();
+    if (!nids.length && !eids.length) return;
     e.preventDefault();
-    if (s.kind === 'node' && app.deniedByLock(s.id)) return;
-    if (s.kind === 'node') app.model.apply({ type: 'removeNode', id: s.id });
-    else if (s.kind === 'edge') app.model.apply({ type: 'removeEdge', id: s.id });
-    app.ui.selection = null;
+    var ops = [], blocked = null;
+    eids.forEach(function (id) { ops.push({ type: 'removeEdge', id: id }); });
+    nids.forEach(function (id) {
+      if (app.presence.lockedByOther(id)) { blocked = blocked || id; return; } // someone holds it: keep it
+      ops.push({ type: 'removeNode', id: id }); // also removes its lines
+    });
+    if (blocked) app.deniedByLock(blocked);
+    app.model.apply({ type: 'batch', ops: ops }); // one transaction = one Ctrl+Z restores all
+    app.sel.clear();
     app.requestRender();
-  } else if ((e.key === 'Enter' || e.key === 'F2') && app.ui.selection && app.ui.selection.kind === 'node') {
+  } else if ((e.key === 'Enter' || e.key === 'F2') && app.sel.nodeIds().length === 1) {
     e.preventDefault();
-    app.editor.begin(app.ui.selection.id, false);
+    app.editor.begin(app.sel.nodeIds()[0], false);
   }
 };
 

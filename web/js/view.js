@@ -11,6 +11,7 @@ VT.View = function (svg) {
   this.layerLocks = svg.querySelector('#layer-locks');
   this.layerCursors = svg.querySelector('#layer-cursors');
   this.tempLine = svg.querySelector('#temp-line');
+  this.marquee = svg.querySelector('#marquee');
   this.nodeEls = {};
   this.edgeEls = {};
 };
@@ -35,6 +36,7 @@ VT.View.prototype.render = function (app) {
   this.renderNodes(model, ui, cam);
   this.renderGuides(ui, cam);
   this.renderTemp(ui, cam);
+  this.renderMarquee(ui);
   this.renderLocks(model, ui, cam, ui.me);
   this.renderCursors(ui, cam);
 };
@@ -103,7 +105,7 @@ VT.View.prototype.renderNodes = function (model, ui, cam) {
     var tip = lk ? lk.name + ' さんが' + (lk.kind === 'edit' ? '編集中' : '移動中') + '（操作できません）' : '';
     var title = g.childNodes[7];
     if (title.textContent !== tip) title.textContent = tip;
-    if (ui.selection && ui.selection.kind === 'node' && ui.selection.id === id) cls += ' selected';
+    if (ui.selection.nodes[id]) cls += ' selected';
     if (ui.editingId === id) cls += ' editing';
     if (ui.dropTargetId === id) cls += ' drop-target';
     g.setAttribute('class', cls);
@@ -156,7 +158,7 @@ VT.View.prototype.renderEdges = function (model, ui) {
       this.el('line', { 'class': 'hit', 'data-edge-id': id }, g);
       this.edgeEls[id] = g;
     }
-    g.setAttribute('class', 'edge' + (ui.selection && ui.selection.kind === 'edge' && ui.selection.id === id ? ' selected' : ''));
+    g.setAttribute('class', 'edge' + (ui.selection.edges[id] ? ' selected' : ''));
     for (var i = 0; i < 2; i++) {
       var l = g.childNodes[i];
       l.setAttribute('x1', p.x1); l.setAttribute('y1', p.y1);
@@ -184,4 +186,13 @@ VT.View.prototype.renderTemp = function (ui, cam) {
   this.tempLine.setAttribute('x1', t.x1); this.tempLine.setAttribute('y1', t.y1);
   this.tempLine.setAttribute('x2', t.x2); this.tempLine.setAttribute('y2', t.y2);
   this.tempLine.setAttribute('stroke-width', 1.5 / cam.k);
+};
+
+// Selection rectangle while left-dragging on empty space (screen coords, outside the viewport).
+VT.View.prototype.renderMarquee = function (ui) {
+  var m = ui.marquee, r = this.marquee;
+  if (!m) { r.style.display = 'none'; return; }
+  r.style.display = '';
+  r.setAttribute('x', m.x); r.setAttribute('y', m.y);
+  r.setAttribute('width', m.w); r.setAttribute('height', m.h);
 };

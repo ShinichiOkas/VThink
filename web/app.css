@@ -58,6 +58,7 @@ html, body {
 .edge.selected .line { stroke: #2b7de9; stroke-width: 2.5; }
 
 .temp-line { stroke: #2b7de9; stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
+.marquee { fill: rgba(43, 125, 233, 0.08); stroke: #2b7de9; stroke-width: 1; stroke-dasharray: 4 3; pointer-events: none; }
 .guide { stroke: #e5484d; stroke-width: 1; stroke-dasharray: 4 3; pointer-events: none; }
 
 /* text editor overlay */

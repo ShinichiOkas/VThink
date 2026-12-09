@@ -13,13 +13,26 @@ var VT = window.VT || (window.VT = {});
     ydoc: ydoc,
     model: new VT.Model(ydoc),
     camera: VT.Storage.loadCamera(sheet) || { x: 0, y: 0, k: 1 },
-    ui: { selection: null, editingId: null, guides: [], tempLine: null, dropTargetId: null, locks: {}, peers: [] },
+    ui: { selection: { nodes: {}, edges: {} }, editingId: null, guides: [], tempLine: null, dropTargetId: null, marquee: null, locks: {}, peers: [] },
     synced: false,
     status: 'connecting',
     user: VT.Storage.loadUser()
   };
   VT.app = app;
   app.history = new VT.History(app.model);
+
+  // Selection: any number of boxes and lines (ui.selection = {nodes: {id: true}, edges: {id: true}}).
+  app.sel = {
+    clear: function () { app.ui.selection = { nodes: {}, edges: {} }; },
+    only: function (kind, id) { app.sel.clear(); app.sel.add(kind, id); },
+    add: function (kind, id) { app.ui.selection[kind + 's'][id] = true; },
+    remove: function (kind, id) { delete app.ui.selection[kind + 's'][id]; },
+    toggle: function (kind, id) { if (app.sel.has(kind, id)) app.sel.remove(kind, id); else app.sel.add(kind, id); },
+    has: function (kind, id) { return !!app.ui.selection[kind + 's'][id]; },
+    copy: function () { return { nodes: Object.assign({}, app.ui.selection.nodes), edges: Object.assign({}, app.ui.selection.edges) }; },
+    nodeIds: function () { return Object.keys(app.ui.selection.nodes); },
+    edgeIds: function () { return Object.keys(app.ui.selection.edges); }
+  };
   document.title = 'VThink - ' + sheet;
 
   var wsUrl = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
@@ -27,8 +40,8 @@ var VT = window.VT || (window.VT = {});
   app.presence = new VT.Presence(app, app.provider.awareness);
 
   // undo/redo: drop the edit box and any selection that may no longer exist
-  app.undo = function () { app.editor.commit(); app.ui.selection = null; app.history.mark(); return app.history.undo(); };
-  app.redo = function () { app.editor.commit(); app.ui.selection = null; app.history.mark(); return app.history.redo(); };
+  app.undo = function () { app.editor.commit(); app.sel.clear(); app.history.mark(); return app.history.undo(); };
+  app.redo = function () { app.editor.commit(); app.sel.clear(); app.history.mark(); return app.history.redo(); };
 
   var view = new VT.View(svg);
   var raf = 0;
@@ -86,7 +99,7 @@ var VT = window.VT || (window.VT = {});
 
   // lost a simultaneous grab to someone with a lower clientID: stop what we were doing
   app.onLockLost = function (nodeId, winner) {
-    if (app.interaction.drag && app.interaction.drag.nodeId === nodeId) app.interaction.cancel();
+    app.interaction.dropFromGroup(nodeId); // that box stays with the winner; the rest of my group keeps moving
     if (app.editor.nodeId === nodeId) app.editor.commit();
     app.toast(winner.name + ' さんが先に掴みました');
   };
@@ -155,7 +168,7 @@ var VT = window.VT || (window.VT = {});
   document.getElementById('btn-clear').addEventListener('click', function () {
     if (!confirm('シートを全部消します（参加している全員の画面から消えます）。よろしいですか？')) return;
     app.editor.commit();
-    app.ui.selection = null;
+    app.sel.clear();
     app.history.mark();
     app.model.apply({ type: 'clear' });
   });

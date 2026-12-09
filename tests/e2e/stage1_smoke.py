@@ -90,13 +90,13 @@ def handle_center(page, node_id, anchor):
     )
 
 
-def drag(page, x1, y1, x2, y2, steps=15, hover_first=False):
+def drag(page, x1, y1, x2, y2, steps=15, hover_first=False, button="left"):
     if hover_first:
         page.mouse.move(x1 - 30, y1, steps=3)
     page.mouse.move(x1, y1, steps=3)
-    page.mouse.down()
+    page.mouse.down(button=button)
     page.mouse.move(x2, y2, steps=steps)
-    page.mouse.up()
+    page.mouse.up(button=button)
 
 
 def camera(page):
@@ -207,9 +207,9 @@ def run():
             page.mouse.wheel(0, 300)
             page.wait_for_timeout(100)
 
-            step("pan: drag empty space by (-150,-80)")
+            step("pan: right-drag empty space by (-150,-80)")
             before = camera(page)
-            drag(page, 1150, 750, 1000, 670)
+            drag(page, 1150, 750, 1000, 670, button="right")
             after = camera(page)
             check(abs(after["x"] - before["x"] + 150) < 1 and abs(after["y"] - before["y"] + 80) < 1, "camera moved by the drag delta")
             shot(page, "08_panned")
@@ -231,7 +231,7 @@ def run():
             b = node_by_text(page, "idea B")
             ab = [e for e in edges(page) if on_border(a, e["x1"], e["y1"]) or on_border(a, e["x2"], e["y2"])][0]
             page.mouse.click((ab["x1"] + ab["x2"]) / 2, (ab["y1"] + ab["y2"]) / 2)
-            check(page.evaluate("VT.app.ui.selection && VT.app.ui.selection.kind") == "edge", "line selected")
+            check(page.evaluate("VT.app.sel.edgeIds().length === 1 && VT.app.sel.nodeIds().length === 0"), "line selected")
             page.keyboard.press("Delete")
             check(len(edges(page)) == 1, "line deleted (1 left)")
 

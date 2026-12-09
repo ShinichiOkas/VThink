@@ -15,6 +15,7 @@
     <line id="temp-line" class="temp-line" style="display:none"></line>
     <g id="layer-cursors"></g>
   </g>
+  <rect id="marquee" class="marquee" style="display:none"></rect>
 </svg>
 <textarea id="editor" class="editor" spellcheck="false" style="display:none"></textarea>
 <div id="toolbar" class="toolbar">
@@ -35,7 +36,8 @@
 </div>
 <div id="help" class="help">
   空白をダブルクリック: 箱を作る ／ 箱をダブルクリック: 文字を編集（Enter 確定・Shift+Enter 改行・Esc／外をクリックで確定）<br>
-  箱の縁や丸いハンドルからドラッグ: 線を引く（空白で離すと新しい箱）／ 選んで Delete: 消す（Backspace では消えない）／ Ctrl+Z: 元に戻す（自分の操作だけ） ／ Ctrl+Y・Ctrl+Shift+Z: やり直す ／ ホイール: ズーム ／ 空白ドラッグ・Space+ドラッグ: 移動<br>
+  箱の縁や丸いハンドルからドラッグ: 線を引く（空白で離すと新しい箱）／ 選んで Delete: 消す（Backspace では消えない）／ Ctrl+Z: 元に戻す（自分の操作だけ） ／ Ctrl+Y・Ctrl+Shift+Z: やり直す<br>
+  右ドラッグ（Space+ドラッグ）: 画面の移動 ／ ホイール: ズーム ／ 左ドラッグ（空白）: 範囲選択（枠に全部入った箱と、両端が選ばれた線）／ Shift+クリック・Shift+範囲: 選択に足す ／ 選んだ箱のどれかをドラッグ: まとめて動かす<br>
   同じ URL を開いた人と同時に描けます。ほかの人が動かし中・編集中の箱は、その人の色の枠と名前が出て、終わるまで触れません。
 </div>
 <script src="/vendor/yjs.js"></script>

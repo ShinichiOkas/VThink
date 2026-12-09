@@ -1,7 +1,7 @@
 // Presence and soft locks over Yjs awareness (spec 6, decided Q2: who holds a lock is visible).
 //
 // Local awareness state:  { user: {name, color}, cursor: {x, y} | null (world units),
-//                           lock: {nodeId, kind: 'move'|'edit'} | null }
+//                           lock: {nodeIds: [id...], kind: 'move'|'edit'} | null }
 // A node is locked by the holder with the LOWEST clientID among everyone claiming it
 // (deterministic when two people grab at the same instant). The loser drops its lock
 // and its drag/edit stops (app.onLockLost).
@@ -56,16 +56,21 @@ VT.Presence.prototype.lockedByOther = function (nodeId) {
   return l && l.clientID !== this.me() ? l : null;
 };
 
-// Try to take the lock on nodeId. Returns false (and takes nothing) if someone else holds it.
-VT.Presence.prototype.acquire = function (nodeId, kind) {
-  if (this.lockedByOther(nodeId)) return false;
-  this.myLock = { nodeId: nodeId, kind: kind };
-  this.aw.setLocalStateField('lock', this.myLock);
-  return true;
+// Try to take the lock on nodeId (or an array of ids, e.g. a selected group being dragged).
+// Boxes someone else holds are skipped. Returns the ids actually taken ([] = nothing).
+VT.Presence.prototype.acquire = function (nodeIds, kind) {
+  if (!Array.isArray(nodeIds)) nodeIds = [nodeIds];
+  var self = this;
+  var got = nodeIds.filter(function (id) { return !self.lockedByOther(id); });
+  if (!got.length) return [];
+  this.myLock = { nodeIds: got, kind: kind };
+  this.aw.setLocalStateField('lock', { nodeIds: got.slice(), kind: kind });
+  return got;
 };
 
+// Release everything I hold. With nodeId: only if that box is among what I hold.
 VT.Presence.prototype.release = function (nodeId) {
-  if (!this.myLock || (nodeId && this.myLock.nodeId !== nodeId)) return;
+  if (!this.myLock || (nodeId && this.myLock.nodeIds.indexOf(nodeId) < 0)) return;
   this.myLock = null;
   this.aw.setLocalStateField('lock', null);
 };
@@ -76,9 +81,12 @@ VT.Presence.prototype.refresh = function () {
     if (!st) return;
     var u = st.user || { name: '?', color: '#888' };
     if (id !== me && st.user) peers.push({ clientID: id, name: u.name, color: u.color, cursor: st.cursor || null });
-    if (st.lock && st.lock.nodeId) {
-      var c = claims[st.lock.nodeId];
-      if (!c || id < c.clientID) claims[st.lock.nodeId] = { clientID: id, name: u.name, color: u.color, kind: st.lock.kind };
+    var l = st.lock;
+    if (!l) return;
+    var ids = l.nodeIds || (l.nodeId ? [l.nodeId] : []);
+    for (var i = 0; i < ids.length; i++) {
+      var c = claims[ids[i]];
+      if (!c || id < c.clientID) claims[ids[i]] = { clientID: id, name: u.name, color: u.color, kind: l.kind };
     }
   });
   peers.sort(function (a, b) { return a.clientID - b.clientID; });
@@ -86,11 +94,20 @@ VT.Presence.prototype.refresh = function () {
   this.app.ui.locks = claims;
   this.app.ui.peers = peers;
   if (this.myLock) {
-    var w = claims[this.myLock.nodeId];
-    if (w && w.clientID !== me) {
-      var lost = this.myLock.nodeId;
-      this.release();
-      if (this.app.onLockLost) this.app.onLockLost(lost, w);
+    // boxes someone with a lower clientID grabbed at the same instant: give those up, keep the rest
+    var lost = [], keep = [];
+    this.myLock.nodeIds.forEach(function (nid) {
+      var w = claims[nid];
+      if (w && w.clientID !== me) lost.push({ id: nid, winner: w }); else keep.push(nid);
+    });
+    if (lost.length) {
+      if (keep.length) {
+        this.myLock = { nodeIds: keep, kind: this.myLock.kind };
+        this.aw.setLocalStateField('lock', { nodeIds: keep.slice(), kind: this.myLock.kind });
+      } else {
+        this.release();
+      }
+      for (var j = 0; j < lost.length; j++) if (this.app.onLockLost) this.app.onLockLost(lost[j].id, lost[j].winner);
     }
   }
   if (this.app.onPresence) this.app.onPresence();

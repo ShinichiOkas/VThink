@@ -90,9 +90,9 @@ VT.Editor.prototype.commit = function () {
   var text = this.app.model.textOf(id);
   if (isNew && text.trim() === '') {
     this.app.model.apply({ type: 'removeNode', id: id });
-    if (this.app.ui.selection && this.app.ui.selection.id === id) this.app.ui.selection = null;
+    this.app.sel.remove('node', id);
   } else {
-    this.app.ui.selection = { kind: 'node', id: id };
+    this.app.sel.only('node', id);
   }
   this.app.requestRender();
 };

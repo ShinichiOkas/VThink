@@ -80,6 +80,7 @@ function toYMap(obj) {
 //   {type:'removeNode', id}                also removes its edges and orphaned content
 //   {type:'addEdge', edge}
 //   {type:'removeEdge', id}
+//   {type:'batch', ops}                    several ops in one transaction
 //   {type:'clear'}
 //   {type:'load', doc}                     replace everything with a plain JSON doc
 VT.Model.prototype.apply = function (op) {
@@ -124,6 +125,9 @@ VT.Model.prototype.apply = function (op) {
       case 'removeEdge':
         if (!E.has(op.id)) return;
         E.delete(op.id);
+        break;
+      case 'batch': // several ops in this one transaction (group move, multi delete)
+        for (var bi = 0; bi < op.ops.length; bi++) self.apply(op.ops[bi]);
         break;
       case 'clear':
         N.forEach(function (_, k) { N.delete(k); });
