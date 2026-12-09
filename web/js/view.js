@@ -35,6 +35,7 @@ VT.View.prototype.render = function (app) {
   this.svg.style.backgroundSize = gs + 'px ' + gs + 'px';
   this.svg.style.backgroundPosition = cam.x + 'px ' + cam.y + 'px';
   this.renderGroups(model, ui, cam);
+  this.renderTables(model, ui, cam); // stage 5: tableview.js
   this.renderEdges(model, ui);
   this.renderNodes(model, ui, cam);
   this.renderGuides(ui, cam);
@@ -107,10 +108,10 @@ VT.View.prototype.renderNodes = function (model, ui, cam) {
   var nodes = model.doc.nodes, seen = {};
   // avatars: how many nodes share each content (spec 3.3)
   var share = {};
-  for (var sid in nodes) if (nodes[sid].type !== 'group') share[nodes[sid].contentId] = (share[nodes[sid].contentId] || 0) + 1;
+  for (var sid in nodes) if (nodes[sid].type !== 'group' && nodes[sid].type !== 'table') share[nodes[sid].contentId] = (share[nodes[sid].contentId] || 0) + 1;
   for (var id in nodes) {
     var n = nodes[id];
-    if (n.type === 'group') continue; // drawn by renderGroups
+    if (n.type === 'group' || n.type === 'table') continue; // drawn by renderGroups / renderTables
     seen[id] = true;
     var g = this.nodeEls[id];
     if (!g) {

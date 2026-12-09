@@ -186,9 +186,14 @@ VT.Attach = {
   // Pasted / dropped plain text -> a text box with that text, centered on `client`.
   addText: function (text, client) {
     var app = VT.app;
+    var wp = VT.Attach.clientToWorld(client);
+    if (VT.Table.parseTSV(text)) { // tab-separated (Excel, spreadsheets): a table with those cells
+      app.history.mark();
+      return app.tableFromText(text, wp);
+    }
     text = String(text).replace(/\r\n?/g, '\n').replace(/\s+$/, '');
     if (!text.trim()) return null;
-    var wp = VT.Attach.clientToWorld(client), m = VT.Text.measure(text);
+    var m = VT.Text.measure(text);
     var cid = VT.newId('c'), nid = VT.newId('n');
     app.history.mark();
     app.model.apply({
@@ -232,6 +237,9 @@ VT.Attach = {
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
       var cd = e.clipboardData;
       if (!cd) return;
+      // Excel copies carry a picture of the cells as well: tab-separated text wins over the files
+      var tsv = cd.getData('text/plain');
+      if (tsv && VT.Table.parseTSV(tsv)) { e.preventDefault(); A.addText(tsv, A.lastClient); return; }
       var files = Array.prototype.slice.call(cd.files || []);
       if (!files.length && cd.items) {
         for (var i = 0; i < cd.items.length; i++) {

@@ -226,6 +226,15 @@ VT.installMenus = function (app) {
 
   // delete with a confirmation by toast (and Ctrl+Z), never by a dialog
   app.deleteWithToast = function () {
+    var parts = app.selectedParts(); // selected rows / columns / cells (tables): delete the row / column, clear the cell
+    if (parts.length) {
+      var did = app.deleteParts();
+      if (!app.selectedNodeIds().length && !app.sel.edgeIds().length) {
+        if (did) app.toast('行・列を消す／セルを空にしました（Ctrl+Z で戻せます）');
+        app.requestRender();
+        return;
+      }
+    }
     var N = nodes(), n = app.selectedNodeIds().length + app.sel.edgeIds().length;
     var hasGroup = app.selectedNodeIds().some(function (id) { return N[id] && N[id].type === 'group'; });
     app.deleteSelection();
@@ -355,6 +364,7 @@ VT.installMenus = function (app) {
   function canvasMenu(wp, cp) {
     return [
       { key: 'create', label: 'ここにボックスを作る', action: function () { var id = app.createNodeAt(wp.x, wp.y); app.editor.begin(id, true); } },
+      { key: 'table', label: '表を作る', submenu: app.tableCreateItems(wp) },
       { key: 'paste', label: '貼り付け', shortcut: 'Ctrl+V', action: function () { pasteHere(cp); } },
       { key: 'attach', label: '画像・ファイルを追加…', action: function () { VT.Attach.pick(cp); } },
       { separator: true },
@@ -389,6 +399,7 @@ VT.installMenus = function (app) {
 
   function boxMenu(id, cp) {
     var n = nodes()[id], isAtt = n.type === 'image' || n.type === 'file', items = [];
+    if (n.type === 'table') return app.tableMenu(id, cp);
     if (isAtt) items.push({ key: 'edit', label: n.type === 'image' ? '開く（新しいタブ）' : '取り出す（ダウンロード）', action: function () { VT.Attach.open(id); } });
     else items.push(gate(lockReason([id]), { key: 'edit', label: '編集', shortcut: 'Enter / F2', action: function () { app.editor.begin(id, false); } }));
     items = items.concat(avatarItems(id));
@@ -493,7 +504,10 @@ VT.installMenus = function (app) {
     app.editor.commit();
     var cp = { x: e.clientX, y: e.clientY }, wp = VT.Attach.clientToWorld(cp), items;
     var id = h && (h.nodeId || null);
-    if (h && h.kind === 'edge') {
+    if (h && h.kind === 'tpart') { // a cell, row or column of a table (stage 5)
+      if (!app.sel.has('node', h.nodeId)) app.sel.only('node', h.nodeId);
+      items = app.tablePartMenu(h, cp);
+    } else if (h && h.kind === 'edge') {
       if (!app.sel.has('edge', h.edgeId)) app.sel.only('edge', h.edgeId);
       items = edgeMenu(h.edgeId);
     } else if (id && nodes()[id]) {

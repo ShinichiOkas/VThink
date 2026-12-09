@@ -16,7 +16,10 @@ VT.Interaction = function (app) {
   svg.addEventListener('pointermove', function (e) { self.onMove(e); });
   svg.addEventListener('pointerup', function (e) { self.onUp(e); });
   svg.addEventListener('pointercancel', function (e) { self.onUp(e); });
-  svg.addEventListener('pointerleave', function () { app.presence.setCursor(null); });
+  svg.addEventListener('pointerleave', function () {
+    app.presence.setCursor(null);
+    if (app.ui.hoverPart) { app.ui.hoverPart = null; app.requestRender(); }
+  });
   svg.addEventListener('dblclick', function (e) { self.onDblClick(e); });
   svg.addEventListener('wheel', function (e) { self.onWheel(e); }, { passive: false });
   // right button = pan the view; never open the browser's context menu on the canvas
@@ -34,6 +37,8 @@ VT.Interaction = function (app) {
   window.addEventListener('keydown', function (e) { self.onKeyDown(e); });
   window.addEventListener('keyup', function (e) { self.onKeyUp(e); });
 };
+
+function shiftOf(e) { return !!e.shiftKey; }
 
 VT.Interaction.prototype.screenPt = function (e) {
   var r = this.svg.getBoundingClientRect();
@@ -54,6 +59,14 @@ VT.Interaction.prototype.hit = function (target) {
   if (gg) return { kind: 'group', nodeId: gg.getAttribute('data-node-id') };
   var h = t.closest('.handle');
   if (h) return { kind: 'handle', nodeId: h.getAttribute('data-node-id'), anchor: h.getAttribute('data-anchor') };
+  var tb = t.closest('[data-tb]'); // tables (stage 5, tableview.js)
+  if (tb) {
+    var tk = tb.getAttribute('data-tb'), pid = tb.getAttribute('data-pid'), tid = tb.getAttribute('data-tid');
+    if (tk === 'grip') return { kind: 'node', nodeId: pid, viaTable: true }; // the table itself: grip, corner, outline
+    if (tk === 'cell' || tk === 'row' || tk === 'col') return { kind: 'tpart', part: tk, nodeId: pid, tableId: VT.Table.baseId(pid) };
+    if (tk === 'cins' || tk === 'rins') return { kind: 'tins', axis: tk === 'cins' ? 'col' : 'row', idx: +tb.getAttribute('data-idx'), tableId: tid };
+    if (tk === 'cres' || tk === 'rres') return { kind: 'tres', axis: tk === 'cres' ? 'col' : 'row', idx: +tb.getAttribute('data-idx'), rid: tb.getAttribute('data-rid'), tableId: tid };
+  }
   var band = t.closest('.edge-band');
   if (band) return { kind: 'band', nodeId: band.getAttribute('data-node-id') };
   var g = t.closest('.node');
@@ -66,9 +79,9 @@ VT.Interaction.prototype.hit = function (target) {
 VT.Interaction.prototype.nodeAtClient = function (clientX, clientY, excludeId) {
   var els = document.elementsFromPoint(clientX, clientY);
   for (var i = 0; i < els.length; i++) {
-    var g = els[i].closest && els[i].closest('.node, .group'); // groups are nodes: lines can end on their outline
+    var g = els[i].closest && els[i].closest('.node, .group, [data-pid]'); // groups are nodes: lines can end on their outline; so are a table and its cells / rows / columns
     if (g) {
-      var id = g.getAttribute('data-node-id');
+      var id = g.getAttribute('data-node-id') || g.getAttribute('data-pid');
       if (id !== excludeId) return id;
     }
   }
@@ -101,6 +114,24 @@ VT.Interaction.prototype.onDown = function (e) {
     return;
   }
   var h = this.hit(e.target);
+  if (h.kind === 'tins') { // "+" on a boundary: insert a row / column there (one atomic operation)
+    try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    app.tableInsert(h.tableId, h.axis, h.idx);
+    return;
+  }
+  if (h.kind === 'tres') { // boundary strip: drag to resize the column on its left / the row above
+    if (!h.rid) { try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ } return; }
+    var tn = app.model.node(h.tableId), gg2 = tn && tn._g, ix = gg2 && (h.axis === 'col' ? gg2.ci[h.rid] : gg2.ri[h.rid]);
+    if (ix === undefined) return;
+    this.mode = 'tres';
+    this.drag = { axis: h.axis, tableId: h.tableId, rid: h.rid, startWorld: wp, start: h.axis === 'col' ? gg2.cw[ix] : gg2.rh[ix], moved: false };
+    return;
+  }
+  if (h.kind === 'tpart') { // a cell, row header or column header: a click selects it (Shift: add / remove)
+    if (shiftOf(e)) app.sel.toggle('node', h.nodeId); else app.sel.only('node', h.nodeId);
+    app.requestRender();
+    return;
+  }
   if (h.kind === 'avatar-mark') { // jump to the next avatar of this box
     try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     app.jumpToNextAvatar(h.nodeId);
@@ -178,7 +209,7 @@ VT.Interaction.prototype.startPan = function (sp) {
 VT.Interaction.prototype.onMove = function (e) {
   var app = this.app, sp = this.screenPt(e), wp = this.toWorld(sp), d = this.drag;
   app.presence.setCursor(wp); // others see my cursor (world coords, so their own pan/zoom applies)
-  if (!this.mode) return;
+  if (!this.mode) { this.updateHover(e); return; }
   if (this.mode === 'pan') {
     if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) >= this.MOVE_MIN_PX) d.moved = true;
     app.camera.x = d.cx + (sp.x - d.startScreen.x);
@@ -207,6 +238,12 @@ VT.Interaction.prototype.onMove = function (e) {
     app.model.apply({ type: 'batch', ops: ops }); // one transaction: others see the group move as one
     var tg = app.dropTarget(d.mv, d.nodeId); // the group a drop here puts it in: highlighted
     app.ui.dropGroupId = tg !== 'root' ? tg : null;
+  } else if (this.mode === 'tres') {
+    var T = VT.Table, v = d.axis === 'col' ? wp.x - d.startWorld.x : wp.y - d.startWorld.y;
+    if (!d.moved && Math.abs(v) < 1) return;
+    d.moved = true;
+    if (d.axis === 'col') app.model.apply({ type: 'setColW', tableId: d.tableId, colId: d.rid, w: Math.max(T.MIN_W, d.start + v) });
+    else app.model.apply({ type: 'setRowH', tableId: d.tableId, rowId: d.rid, h: Math.max(T.MIN_H, d.start + v) });
   } else if (this.mode === 'marquee') {
     if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
     d.moved = true;
@@ -385,6 +422,8 @@ VT.Interaction.prototype.onDblClick = function (e) {
   var h = this.hit(document.elementFromPoint(e.clientX, e.clientY));
   if (h.kind === 'node' || h.kind === 'band' || h.kind === 'handle' || h.kind === 'group') {
     app.editor.begin(h.nodeId, false); // refuses (with a toast) if someone else holds the box; a group: its title
+  } else if (h.kind === 'tpart') {
+    if (h.part === 'cell') app.editor.begin(h.nodeId, false); // a cell's text; refuses if someone else is editing it
   } else if (h.kind === 'edge') {
     app.editor.beginEdge(h.edgeId); // edge label; refuses if someone else is editing it
   } else if (h.kind === 'empty') {
@@ -463,6 +502,12 @@ VT.Interaction.prototype.linkTarget = function (e, wp, sourceId) {
     var a = this.dropAnchor(nid, wp);
     if (a) return { id: nid, anchor: a };
   }
+  var parts = this.app.model.doc.parts; // a row / column handle sticks out of its table
+  for (var pid in parts) {
+    if (pid === sourceId || parts[pid].type === 'cell') continue;
+    var pa = this.dropAnchor(pid, wp);
+    if (pa) return { id: pid, anchor: pa };
+  }
   return { id: null, anchor: null };
 };
 
@@ -472,7 +517,7 @@ VT.Interaction.prototype.dropAnchor = function (targetId, wp) {
   var app = this.app, n = targetId && app.model.node(targetId);
   if (!n) return null;
   // ~10 screen px, but never so wide (zoomed out) that a drop on the body counts as a handle
-  var tol = Math.min(10 / app.camera.k, Math.min(n.w, n.h) * 0.3), best = null, bestD = Infinity, as = ['n', 'e', 's', 'w'];
+  var tol = Math.min(10 / app.camera.k, Math.min(n.w, n.h) * 0.3), best = null, bestD = Infinity, as = VT.Table.anchorsOf(n); // a row / column offers only its two ends
   for (var i = 0; i < 4; i++) {
     var p = VT.Geo.anchorPoint(n, as[i]), d = Math.hypot(p.x - wp.x, p.y - wp.y);
     if (d <= tol && d < bestD) { best = as[i]; bestD = d; }
@@ -485,4 +530,14 @@ VT.Interaction.prototype.onKeyUp = function (e) {
     this.spaceDown = false;
     this.svg.classList.remove('space');
   }
+};
+
+// Which part of a table (cell, row / column header, or the table itself) the pointer is on:
+// that part shows its 4 midpoint handles (tableview.js draws them from ui.hoverPart).
+VT.Interaction.prototype.updateHover = function (e) {
+  var app = this.app, h = this.hit(e.target), id = null, N = app.model.doc.nodes;
+  if (h.kind === 'tpart') id = h.nodeId;
+  else if ((h.kind === 'node' || h.kind === 'handle') && N[h.nodeId] && N[h.nodeId].type === 'table') id = h.nodeId;
+  else if (h.kind === 'handle' && VT.Table.isPart(h.nodeId)) id = h.nodeId;
+  if (id !== (app.ui.hoverPart || null)) { app.ui.hoverPart = id; app.requestRender(); }
 };

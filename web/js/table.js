@@ -1,0 +1,259 @@
+// Tables (stage 5, spec 3.2): a structured composite node. The whole table is ONE node
+// (type 'table') and its rows, columns and cells are nodes inside it (selectable, lockable,
+// line-attachable). Pure data helpers + the model ops live here; drawing is tableview.js,
+// the commands/menus are tableui.js.
+//
+// Y.Doc shape (inside the table's node Y.Map in `nodes`, so undo scope, sync and saving need
+// nothing new):
+//   rows:      Y.Array<rowId>        order of the rows (stable ids, never positional indices)
+//   cols:      Y.Array<colId>        order of the columns
+//   colW:      Y.Map<colId, width>   (missing = default width)
+//   rowH:      Y.Map<rowId, height>  (missing = default height; a row grows by itself to fit its text)
+//   cells:     Y.Map<'rowId|colId', contentId>   the cell's content (text now; any content later).
+//                                      Created lazily on the first text. A cell without an entry is empty.
+//   cellColor: Y.Map<'rowId|colId', color>
+//   header:    bool                  first row styled as a heading row
+//   contentId: the table's name (a content, like a group's title)
+// Because rows/columns are ids in ordered Y.Arrays and cells are keyed by (rowId, colId),
+// two people inserting / deleting rows and columns at the same time merge cleanly. Cells whose
+// row or column is gone are simply ignored (their entries stay, which keeps undo trivial).
+//
+// Parts are DERIVED nodes (never in doc.nodes): the mirror's `doc.parts[partId]` holds
+// {id, type:'row'|'col'|'cell', tableId, rowId, colId, contentId, parent: tableId, x, y, w, h}
+// in absolute world coordinates. Model.node(id) falls back to it, so lines, locks and the editor
+// treat a part like a box. Part ids:  <tableId>#r:<rowId>   <tableId>#c:<colId>   <tableId>#x:<rowId>|<colId>
+var VT = window.VT || (window.VT = {});
+
+VT.Table = {
+  GRIP_H: 24,      // the grip / title bar on top
+  HDR_H: 20,       // the column header band (A, B, C...)
+  ROWHDR_W: 32,    // the row header band (1, 2, 3...)
+  DEF_W: 110, DEF_H: 34, MIN_W: 44, MIN_H: 26,
+  LINE_H: 18, PAD_Y: 8, PAD_X: 8,
+  MAX_ROWS: 200, MAX_COLS: 60,
+  COLORS: [['', 'なし'], ['#fff3b0', '黄'], ['#c9f0d8', '緑'], ['#cfe3ff', '青'], ['#ffd3d3', '赤'], ['#e6d5f7', '紫'], ['#e4e4e0', '灰']],
+
+  cellKey: function (rowId, colId) { return rowId + '|' + colId; },
+  rowPid: function (tid, rowId) { return tid + '#r:' + rowId; },
+  colPid: function (tid, colId) { return tid + '#c:' + colId; },
+  cellPid: function (tid, rowId, colId) { return tid + '#x:' + rowId + '|' + colId; },
+
+  // {tableId, kind:'row'|'col'|'cell', rowId, colId} or null for a plain node id
+  parse: function (id) {
+    if (typeof id !== 'string') return null;
+    var i = id.indexOf('#');
+    if (i < 0) return null;
+    var tid = id.slice(0, i), k = id.charAt(i + 1), rest = id.slice(i + 3);
+    if (id.charAt(i + 2) !== ':') return null;
+    if (k === 'r') return { tableId: tid, kind: 'row', rowId: rest, colId: null };
+    if (k === 'c') return { tableId: tid, kind: 'col', rowId: null, colId: rest };
+    if (k === 'x') { var j = rest.indexOf('|'); if (j < 0) return null; return { tableId: tid, kind: 'cell', rowId: rest.slice(0, j), colId: rest.slice(j + 1) }; }
+    return null;
+  },
+  isPart: function (id) { return !!VT.Table.parse(id); },
+  baseId: function (id) { var p = VT.Table.parse(id); return p ? p.tableId : id; },
+
+  // which of the 4 midpoint handles a part offers (a row / column is long: only its two ends)
+  anchorsOf: function (n) {
+    if (n && n.type === 'row') return ['w', 'e'];
+    if (n && n.type === 'col') return ['n', 's'];
+    return ['n', 'e', 's', 'w'];
+  },
+
+  colName: function (i) { // A..Z, AA, AB...
+    var s = '';
+    i++;
+    while (i > 0) { var m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); }
+    return s;
+  },
+
+  uniq: function (arr) {
+    var seen = {}, out = [];
+    for (var i = 0; i < (arr || []).length; i++) if (!seen[arr[i]]) { seen[arr[i]] = true; out.push(arr[i]); }
+    return out;
+  },
+
+  // Width of a text line at the box font.
+  textW: function (s) {
+    var T = VT.Text;
+    if (!T._ctx) T.measure('');
+    return T._ctx.measureText(s).width;
+  },
+  fitLine: function (s, px) {
+    var W = VT.Table.textW;
+    if (W(s) <= px) return s;
+    var lo = 0, hi = s.length;
+    while (lo < hi) { var mid = Math.ceil((lo + hi) / 2); if (W(s.slice(0, mid) + '…') <= px) lo = mid; else hi = mid - 1; }
+    return s.slice(0, lo) + '…';
+  },
+
+  // Fill the derived geometry of one table node in the plain mirror: w, h and `_g`
+  // (offsets relative to the table's top-left). `contents` = doc.contents (row heights grow with the text).
+  derive: function (n, contents) {
+    var T = VT.Table, rows = T.uniq(n.rows), cols = T.uniq(n.cols), cells = n.cells || {}, colW = n.colW || {}, rowH = n.rowH || {};
+    var cx = [], cw = [], ry = [], rh = [], ci = {}, ri = {}, x = T.ROWHDR_W, y = T.GRIP_H + T.HDR_H, i, j;
+    for (i = 0; i < cols.length; i++) {
+      ci[cols[i]] = i; cx[i] = x;
+      cw[i] = Math.max(T.MIN_W, +colW[cols[i]] || T.DEF_W);
+      x += cw[i];
+    }
+    for (j = 0; j < rows.length; j++) {
+      ri[rows[j]] = j; ry[j] = y;
+      var lines = 1;
+      for (i = 0; i < cols.length; i++) {
+        var cid = cells[rows[j] + '|' + cols[i]], c = cid && contents[cid];
+        if (c && c.text) lines = Math.max(lines, c.text.split('\n').length);
+      }
+      rh[j] = Math.max(T.MIN_H, +rowH[rows[j]] || T.DEF_H, lines * T.LINE_H + T.PAD_Y * 2);
+      y += rh[j];
+    }
+    n.w = x; n.h = y;
+    n._g = { rows: rows, cols: cols, cx: cx, cw: cw, ry: ry, rh: rh, ci: ci, ri: ri };
+  },
+
+  deriveAll: function (nodes, contents) {
+    for (var id in nodes) if (nodes[id].type === 'table') VT.Table.derive(nodes[id], contents);
+  },
+
+  // Absolute world rect of every part of every table (after layout and animation).
+  parts: function (nodes) {
+    var T = VT.Table, out = {};
+    for (var tid in nodes) {
+      var n = nodes[tid];
+      if (n.type !== 'table' || !n._g) continue;
+      var g = n._g, i, j;
+      for (j = 0; j < g.rows.length; j++) {
+        var rid = g.rows[j];
+        out[T.rowPid(tid, rid)] = { id: T.rowPid(tid, rid), type: 'row', tableId: tid, rowId: rid, colId: null, parent: tid, x: n.x, y: n.y + g.ry[j], w: n.w, h: g.rh[j] };
+      }
+      for (i = 0; i < g.cols.length; i++) {
+        var cid = g.cols[i];
+        out[T.colPid(tid, cid)] = { id: T.colPid(tid, cid), type: 'col', tableId: tid, rowId: null, colId: cid, parent: tid, x: n.x + g.cx[i], y: n.y + T.GRIP_H, w: g.cw[i], h: n.h - T.GRIP_H };
+      }
+      for (j = 0; j < g.rows.length; j++) for (i = 0; i < g.cols.length; i++) {
+        var pid = T.cellPid(tid, g.rows[j], g.cols[i]);
+        out[pid] = { id: pid, type: 'cell', tableId: tid, rowId: g.rows[j], colId: g.cols[i], parent: tid,
+          contentId: (n.cells || {})[T.cellKey(g.rows[j], g.cols[i])], color: (n.cellColor || {})[T.cellKey(g.rows[j], g.cols[i])],
+          x: n.x + g.cx[i], y: n.y + g.ry[j], w: g.cw[i], h: g.rh[j] };
+      }
+    }
+    return out;
+  },
+
+  // Tab-separated text (Excel / sheets clipboard) -> array of rows of strings; null when it is not a table.
+  // Handles "quoted" fields (a quoted field may hold tabs and line breaks, "" = a quote).
+  parseTSV: function (text) {
+    text = String(text).replace(/\r\n?/g, '\n');
+    if (text.indexOf('\t') < 0) return null;
+    var rows = [], row = [], cur = '', i = 0, q = false, started = false;
+    for (; i < text.length; i++) {
+      var ch = text.charAt(i);
+      if (q) {
+        if (ch === '"') { if (text.charAt(i + 1) === '"') { cur += '"'; i++; } else q = false; }
+        else cur += ch;
+      } else if (ch === '"' && cur === '' && !started) { q = true; started = true; }
+      else if (ch === '\t') { row.push(cur); cur = ''; started = false; }
+      else if (ch === '\n') { row.push(cur); rows.push(row); row = []; cur = ''; started = false; }
+      else { cur += ch; started = true; }
+    }
+    if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+    while (rows.length && rows[rows.length - 1].every(function (c) { return c === ''; })) rows.pop();
+    if (!rows.length) return null;
+    return rows;
+  },
+
+  // ---------- model ops (called from Model.applyOne's default case) ----------
+  // {type:'addTable', node:{id,parentId,contentId,x,y,...}, content:{id,text}, rows:[ids], cols:[ids], cells?:{'rowId|colId': text}}
+  // {type:'insertRow'|'insertCol', tableId, index, rowId|colId, size?}
+  // {type:'removeRow'|'removeCol', tableId, rowId|colId}   also removes the lines on that row/column and on its cells
+  // {type:'setColW'|'setRowH', tableId, colId|rowId, w|h}
+  // {type:'setCell', tableId, rowId, colId, text}           creates the cell's content on its first text
+  // {type:'setCellColor', tableId, rowId, colId, color}
+  applyOp: function (m, op) {
+    var T = VT.Table, N = m.ynodes, C = m.ycontents, E = m.yedges, yn;
+    function table() { return N.get(op.tableId); }
+    function sub(name, kind) {
+      var y = yn.get(name);
+      if (!y) { y = kind === 'array' ? new Y.Array() : new Y.Map(); yn.set(name, y); }
+      return y;
+    }
+    function indexOf(yarr, id) { return yarr.toArray().indexOf(id); }
+    function dropEdges(test) {
+      E.forEach(function (ye, eid) {
+        var f = ye.get('from'), t = ye.get('to');
+        if ((f && test(f.nodeId)) || (t && test(t.nodeId))) E.delete(eid);
+      });
+    }
+    switch (op.type) {
+      case 'addTable': {
+        C.set(op.content.id, VT.toYMap(Object.assign({ text: '' }, op.content)));
+        yn = VT.toYMap(Object.assign({ type: 'table', parentId: 'root', header: false }, op.node));
+        N.set(op.node.id, yn);
+        sub('rows', 'array').push(op.rows);
+        sub('cols', 'array').push(op.cols);
+        sub('colW'); sub('rowH'); sub('cellColor');
+        var yc = sub('cells');
+        for (var key in (op.cells || {})) {
+          var txt = op.cells[key];
+          if (!txt) continue;
+          var cid = VT.newId('c');
+          C.set(cid, VT.toYMap({ id: cid, text: txt }));
+          yc.set(key, cid);
+        }
+        return true;
+      }
+      case 'insertRow': case 'insertCol': {
+        yn = table();
+        if (!yn) return true;
+        var isRow = op.type === 'insertRow', arr = sub(isRow ? 'rows' : 'cols', 'array'), id = isRow ? op.rowId : op.colId;
+        if (indexOf(arr, id) >= 0) return true;
+        arr.insert(Math.max(0, Math.min(op.index, arr.length)), [id]);
+        if (op.size) sub(isRow ? 'rowH' : 'colW').set(id, op.size);
+        return true;
+      }
+      case 'removeRow': case 'removeCol': {
+        yn = table();
+        if (!yn) return true;
+        var isR = op.type === 'removeRow', arr2 = sub(isR ? 'rows' : 'cols', 'array'), id2 = isR ? op.rowId : op.colId;
+        var at = indexOf(arr2, id2);
+        if (at < 0 || arr2.length <= 1) return true; // never the last row / column
+        arr2.delete(at, 1);
+        dropEdges(function (nid) {
+          var p = T.parse(nid);
+          return !!p && p.tableId === op.tableId && (isR ? p.rowId === id2 : p.colId === id2);
+        });
+        return true;
+      }
+      case 'setColW': case 'setRowH': {
+        yn = table();
+        if (!yn) return true;
+        var isH = op.type === 'setRowH', ym = sub(isH ? 'rowH' : 'colW'), rid = isH ? op.rowId : op.colId, val = Math.round(isH ? op.h : op.w);
+        if (ym.get(rid) !== val) ym.set(rid, val);
+        return true;
+      }
+      case 'setCell': {
+        yn = table();
+        if (!yn) return true;
+        var cells = sub('cells'), k = T.cellKey(op.rowId, op.colId), have = cells.get(k), yc2 = have && C.get(have);
+        if (yc2) { if (yc2.get('text') !== op.text) yc2.set('text', op.text); }
+        else if (op.text !== '') {
+          var nc = VT.newId('c');
+          C.set(nc, VT.toYMap({ id: nc, text: op.text }));
+          cells.set(k, nc);
+        }
+        return true;
+      }
+      case 'setCellColor': {
+        yn = table();
+        if (!yn) return true;
+        var cc = sub('cellColor'), k2 = T.cellKey(op.rowId, op.colId);
+        if (op.color) { if (cc.get(k2) !== op.color) cc.set(k2, op.color); } else if (cc.has(k2)) cc.delete(k2);
+        return true;
+      }
+    }
+    return false;
+  },
+
+  // A table's ids that belong to it in edges / locks: every id whose base is `tid`.
+  ownsId: function (tid, id) { return id === tid || (typeof id === 'string' && id.indexOf(tid + '#') === 0); }
+};

@@ -255,3 +255,33 @@ html, body {
 }
 .stale-banner button { font: inherit; padding: 1px 10px; cursor: pointer; }
 body.has-banner .toolbar { top: 44px; }
+
+/* ---------- stage 5: tables (web/js/tableview.js, tableui.js) ---------- */
+.tb-bg { fill: #fff; pointer-events: none; }
+.tb-grip { fill: #e9edf3; cursor: move; }
+.tb.locked .tb-grip, .tb.locked .tb-frame-hit { cursor: not-allowed; }
+.tb-grip-icon { font-size: 13px; fill: #7a8aa0; pointer-events: none; letter-spacing: -2px; font-weight: 700; }
+.tb-name { font-size: 13px; font-weight: 600; fill: #3d4a5c; pointer-events: none; }
+.tb-name.placeholder { fill: #9aa4b2; font-weight: 400; }
+.tb-corner { fill: #e9edf3; stroke: #c4ccd8; stroke-width: 0.8; cursor: move; }
+.tb-colhdr, .tb-rowhdr { fill: #f1f3f7; stroke: #c4ccd8; stroke-width: 0.8; cursor: pointer; }
+.tb-colhdr:hover, .tb-rowhdr:hover { fill: #e2e9f5; }
+.tb-hdr-text { font-size: 11px; fill: #6b7a90; pointer-events: none; }
+.tb-cell { fill: #fff; stroke: #c4ccd8; stroke-width: 0.8; }
+.tb-cell.tb-head { fill: #eef2f8; }
+.tb-text { font-size: 14px; fill: #222; pointer-events: none; }
+.tb-text.head { font-weight: 700; }
+.tb-ph { fill: none; stroke: #dedfd8; stroke-width: 1; stroke-dasharray: 3 3; pointer-events: none; }
+.tb-frame { fill: none; stroke: #555; stroke-width: 1.4; pointer-events: none; }
+.tb-frame-hit { fill: none; stroke: transparent; stroke-width: 10; pointer-events: stroke; cursor: move; }
+.tb-strip { fill: transparent; }
+.tb-strip.col { cursor: col-resize; }
+.tb-strip.row { cursor: row-resize; }
+.tb-plus { opacity: 0; cursor: pointer; }
+.tb-plus circle { fill: #2b7de9; stroke: #fff; stroke-width: 1.5; }
+.tb-plus text { font-size: 13px; font-weight: 700; fill: #fff; pointer-events: none; }
+.tb-bound:hover .tb-plus { opacity: 1; }
+.tb-over .tb-sel { fill: rgba(43, 125, 233, 0.10); stroke: #2b7de9; stroke-width: 2.2; pointer-events: none; }
+.tb-over .tb-hover { fill: rgba(43, 125, 233, 0.06); stroke: none; pointer-events: none; }
+.tb-over .handle { fill: #2b7de9; stroke: #fff; stroke-width: 1.5; opacity: 1; cursor: crosshair; }
+.tb-over .handle.drop-anchor { fill: #e5484d; }

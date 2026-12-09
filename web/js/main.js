@@ -107,6 +107,7 @@ var VT = window.VT || (window.VT = {});
 
   VT.installGroups(app); // groups (囲み) and avatars (化身): stage 3
   VT.installLayouts(app); // layout toolbar of a group: stage 4
+  VT.installTables(app); // tables: create / structure / menus (stage 5)
   app.editor = new VT.Editor(app, document.getElementById('editor'));
   app.interaction = new VT.Interaction(app);
   VT.installMenus(app); // right-click menus (web/js/menus.js, contextmenu.js)

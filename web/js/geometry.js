@@ -85,7 +85,7 @@ VT.Geo = {
 
   // Is node `id` inside group `groupId` (at any depth)? Uses the derived `parent` of the mirror.
   isInside: function (model, id, groupId) {
-    var N = model.doc.nodes, n = N[id], guard = 0;
+    var N = model.doc.nodes, n = model.node(id), guard = 0; // a table's row / column / cell: its parent is the table
     while (n && n.parent && n.parent !== 'root' && guard++ < 64) {
       if (n.parent === groupId) return true;
       n = N[n.parent];

@@ -334,6 +334,7 @@ VT.installGroups = function (app) {
     ids.forEach(function (id) {
       var all = N[id].type === 'group' ? G.descendants(N, id).concat([id]) : [id];
       var held = all.filter(function (x) { return app.presence.lockedByOther(x); })[0];
+      if (!held && N[id].type === 'table') held = app.tableHeldBy(id) ? id : null; // someone is editing one of its cells
       if (held) { blocked = blocked || held; return; }
       all.forEach(function (x) { if (!gone[x]) { gone[x] = true; order.push(x); } });
     });
@@ -364,7 +365,7 @@ VT.installGroups = function (app) {
   // A new avatar of node `id` (same content), offset by dx/dy, in parent `parentId`.
   app.makeAvatar = function (id, dx, dy, parentId) {
     var n = nodes()[id];
-    if (!n || n.type === 'group') return null;
+    if (!n || n.type === 'group' || n.type === 'table') return null; // no avatars of groups / tables (3.3)
     var nid = VT.newId('n');
     app.model.apply({ type: 'addNode', node: { id: nid, type: n.type, parentId: parentId || n.parent || 'root',
       contentId: n.contentId, x: n.x + dx, y: n.y + dy, w: n.w, h: n.h } });
@@ -373,7 +374,7 @@ VT.installGroups = function (app) {
 
   // Ctrl+D: an avatar of each selected box, a little to the lower right.
   app.avatarSelection = function () {
-    var ids = app.selectedNodeIds().filter(function (id) { return nodes()[id].type !== 'group'; });
+    var ids = app.selectedNodeIds().filter(function (id) { return nodes()[id].type !== 'group' && nodes()[id].type !== 'table'; });
     if (!ids.length) { app.toast('化身にする箱を選んでください'); return; }
     var made = ids.map(function (id) { return app.makeAvatar(id, 30, 30); });
     sel(made);

@@ -24,8 +24,9 @@ VT.Editor.prototype.isEditing = function () { return this.nodeId !== null || !!t
 
 VT.Editor.prototype.begin = function (nodeId, isNew) {
   if (this.isEditing()) this.commit();
-  var n = this.app.model.node(nodeId);
+  var n = this.app.model.node(nodeId); // a table's cell is a node too (derived part, table.js)
   if (!n) return;
+  if (n.type === 'row' || n.type === 'col') return; // nothing to type into
   if (n.type === 'image' || n.type === 'file') { VT.Attach.open(nodeId); return; } // no text to edit: open / download
   if (this.app.deniedByLock(nodeId)) return; // someone else is moving/editing it
   this.app.presence.acquire(nodeId, 'edit');
@@ -109,6 +110,28 @@ VT.Editor.prototype.position = function () {
   if (!n) return;
   var cam = this.app.camera, T = VT.Text;
   var s = this.ta.style;
+  if (n.type === 'cell') { // a table cell: the textarea covers the cell, text from the top left
+    s.textAlign = 'left';
+    s.left = (n.x * cam.k + cam.x) + 'px';
+    s.top = (n.y * cam.k + cam.y) + 'px';
+    s.width = (n.w * cam.k) + 'px';
+    s.height = (n.h * cam.k) + 'px';
+    s.fontSize = (T.FONT_SIZE * cam.k) + 'px';
+    s.lineHeight = (T.LINE_H * cam.k) + 'px';
+    s.padding = (VT.Table.PAD_Y * cam.k - 2) + 'px ' + (VT.Table.PAD_X * cam.k - 2) + 'px';
+    return;
+  }
+  if (n.type === 'table') { // the table's name on its title bar
+    s.textAlign = 'left';
+    s.left = ((n.x + 22) * cam.k + cam.x) + 'px';
+    s.top = (n.y * cam.k + cam.y) + 'px';
+    s.width = (Math.max(140, Math.min(n.w - 26, 320)) * cam.k) + 'px';
+    s.height = (VT.Table.GRIP_H * cam.k) + 'px';
+    s.fontSize = (13 * cam.k) + 'px';
+    s.lineHeight = (VT.Table.GRIP_H * cam.k - 6) + 'px';
+    s.padding = '0 ' + (6 * cam.k) + 'px';
+    return;
+  }
   if (n.type === 'group') { // the title strip of a group
     var tw = Math.max(160, Math.min(n.w, 320));
     s.left = (n.x * cam.k + cam.x) + 'px';
@@ -148,6 +171,16 @@ VT.Editor.prototype.onInput = function () {
   var n = model.node(this.nodeId);
   if (!n) return;
   var text = this.ta.value;
+  if (n.type === 'cell') { // text goes to the cell's content (created on its first text); the row grows with the lines
+    model.apply({ type: 'setCell', tableId: n.tableId, rowId: n.rowId, colId: n.colId, text: text });
+    this.position();
+    return;
+  }
+  if (n.type === 'table') {
+    model.apply({ type: 'setText', contentId: n.contentId, text: text.replace(/\n/g, ' ') });
+    this.position();
+    return;
+  }
   if (n.type === 'group') { // a group title: the outline keeps fitting its children
     model.apply({ type: 'setText', contentId: n.contentId, text: text.replace(/\n/g, ' ') });
     this.position();
@@ -174,6 +207,11 @@ VT.Editor.prototype.applyText = function (n, text) {
 VT.Editor.prototype.onKeyDown = function (e) {
   e.stopPropagation(); // global shortcuts (Space, Delete) must not see typing
   if (e.isComposing || e.keyCode === 229) return; // IME composition
+  var cell = this.nodeId && VT.Table.parse(this.nodeId);
+  if (cell && cell.kind === 'cell' && !this.edgeId) { // spreadsheet-style: Enter = down, Tab = right (Shift+Tab = left), Shift+Enter = new line
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.moveCell(1, 0, false); return; }
+    if (e.key === 'Tab') { e.preventDefault(); this.moveCell(0, e.shiftKey ? -1 : 1, true); return; }
+  }
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.commit(); }
   else if (e.key === 'Escape') { e.preventDefault(); this.commit(); }
 };
@@ -190,10 +228,37 @@ VT.Editor.prototype.commit = function () {
   this.ta.style.display = 'none';
   if (document.activeElement === this.ta) this.ta.blur();
   var text = this.app.model.textOf(id), n = this.app.model.node(id);
-  if (n && text.trim() === '') { // never delete on commit: an emptied text goes back to the default
+  if (n && (n.type === 'cell' || n.type === 'table')) { /* a cell / a table name may stay empty */ }
+  else if (n && text.trim() === '') { // never delete on commit: an emptied text goes back to the default
     if (n.type === 'group') this.app.model.apply({ type: 'setText', contentId: n.contentId, text: VT.DEFAULT_TEXT });
     else this.applyText(n, VT.DEFAULT_TEXT);
   }
   if (n) this.app.sel.only('node', id); else this.app.sel.remove('node', id);
   this.app.requestRender();
+};
+
+// Table cell editing: Enter / Tab commit this cell and go on in the NEXT cell WITHOUT leaving the
+// textarea (no blur, so keys typed right away still land in it). dRow/dCol: step; wrap: Tab runs on
+// to the next / previous row. At the end of the table it just commits. One cell = one undo step.
+VT.Editor.prototype.moveCell = function (dRow, dCol, wrap) {
+  var app = this.app, model = app.model, p = VT.Table.parse(this.nodeId), tn = p && model.node(p.tableId);
+  if (!tn || !tn._g) { this.commit(); return; }
+  var g = tn._g, r = g.ri[p.rowId] + dRow, c = g.ci[p.colId] + dCol;
+  if (wrap && c >= g.cols.length) { c = 0; r++; }
+  if (wrap && c < 0) { c = g.cols.length - 1; r--; }
+  if (r < 0 || r >= g.rows.length || c < 0 || c >= g.cols.length) { this.commit(); return; }
+  var next = VT.Table.cellPid(p.tableId, g.rows[r], g.cols[c]);
+  var lk = app.presence.lockedByOther(next);
+  if (lk) { this.commit(); app.toast(lk.name + ' さんが編集中のセルです'); return; }
+  var prev = this.nodeId;
+  app.history.mark();
+  app.presence.release(prev);
+  app.presence.acquire(next, 'edit');
+  this.nodeId = next;
+  app.ui.editingId = next;
+  app.sel.only('node', next);
+  this.ta.value = model.textOf(next);
+  this.position();
+  this.ta.setSelectionRange(this.ta.value.length, this.ta.value.length);
+  app.requestRender();
 };

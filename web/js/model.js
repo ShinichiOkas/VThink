@@ -34,7 +34,7 @@ VT.newId = function (prefix) {
 };
 
 VT.emptyDoc = function () {
-  return { version: 2, nodes: {}, contents: {}, edges: {}, groups: {} };
+  return { version: 2, nodes: {}, contents: {}, edges: {}, groups: {}, parts: {} };
 };
 
 VT.Model = function (ydoc) {
@@ -60,14 +60,20 @@ VT.Model.prototype.rebuild = function () {
     nodes: this.ynodes.toJSON(),
     contents: this.ycontents.toJSON(),
     edges: this.yedges.toJSON(),
-    groups: {}
+    groups: {},
+    parts: {}
   };
+  // tables (stage 5): w/h and the grid offsets come from the structure (rows/cols/widths/texts)
+  // BEFORE the groups lay out, so a table is just a box of its size for auto-fit and layouts.
+  if (VT.Table) VT.Table.deriveAll(this.doc.nodes, this.doc.contents);
   // groups (stage 3): their outline is derived from their children (auto-fit), written into
   // the plain mirror so edges, locks and the editor read a group like any other node.
   // `excluded` = nodes this client is dragging right now (local UI state, see groups.js).
   // Stage 4: a group with a radial/tree/grid layout also derives its children's positions.
   if (VT.Groups) this.groupCache = VT.Groups.layout(this.doc.nodes, this.excluded || null, this.groupCache || {}, this.doc.edges);
   this.animate();
+  // rows / columns / cells as derived nodes in absolute world coordinates (after layout + animation)
+  if (VT.Table) this.doc.parts = VT.Table.parts(this.doc.nodes);
 };
 
 // Smooth switch (stage 4): when a group's layout kind/params change (here or by someone
@@ -116,11 +122,12 @@ VT.Model.prototype.emit = function (op) {
   for (var i = 0; i < this.listeners.length; i++) this.listeners[i](op, this);
 };
 
-VT.Model.prototype.node = function (id) { return this.doc.nodes[id]; };
+// A node, or (stage 5) a derived part of a table: row / column / cell (see table.js).
+VT.Model.prototype.node = function (id) { return this.doc.nodes[id] || this.doc.parts[id]; };
 VT.Model.prototype.edge = function (id) { return this.doc.edges[id]; };
 VT.Model.prototype.textOf = function (nodeId) {
-  var n = this.doc.nodes[nodeId];
-  if (!n) return '';
+  var n = this.node(nodeId);
+  if (!n || !n.contentId) return '';
   var c = this.doc.contents[n.contentId];
   return c ? c.text : '';
 };
@@ -138,6 +145,7 @@ function toYMap(obj) {
   for (var k in obj) if (obj[k] !== undefined) m.set(k, obj[k]);
   return m;
 }
+VT.toYMap = toYMap;
 
 // The only way to change the document.
 // ops:
@@ -195,10 +203,13 @@ VT.Model.prototype.applyOne = function (op) {
         if (!N.has(op.id)) return;
         var n = N.get(op.id).toJSON();
         N.delete(op.id);
-        E.forEach(function (ye, eid) {
+        E.forEach(function (ye, eid) { // lines on the node, or (a table) on any row / column / cell of it
           var f = ye.get('from'), t = ye.get('to');
-          if ((f && f.nodeId === op.id) || (t && t.nodeId === op.id)) E.delete(eid);
+          if ((f && VT.Table.baseId(f.nodeId) === op.id) || (t && VT.Table.baseId(t.nodeId) === op.id)) E.delete(eid);
         });
+        if (n && n.type === 'table') { // the cells' contents go with the table
+          for (var ck in (n.cells || {})) C.delete(n.cells[ck]);
+        }
         if (n) {
           var shared = false;
           N.forEach(function (o) { if (o.get('contentId') === n.contentId) shared = true; });
@@ -207,7 +218,7 @@ VT.Model.prototype.applyOne = function (op) {
         break;
       }
       case 'addEdge':
-        if (!N.has(op.edge.from.nodeId) || !N.has(op.edge.to.nodeId)) return;
+        if (!self.hasNode(op.edge.from.nodeId) || !self.hasNode(op.edge.to.nodeId)) return;
         E.set(op.edge.id, toYMap(Object.assign({ label: '', dir: 'forward' }, op.edge)));
         break;
       case 'updateEdge': {
@@ -236,9 +247,15 @@ VT.Model.prototype.applyOne = function (op) {
         break;
       }
       default:
+        if (VT.Table && VT.Table.applyOp(self, op)) break; // stage 5: table structure ops
         throw new Error('unknown op: ' + op.type);
     }
   })();
+};
+
+// A real node, or a part (row / column / cell) of a table that exists now.
+VT.Model.prototype.hasNode = function (id) {
+  return this.ynodes.has(id) || !!this.doc.parts[id];
 };
 
 VT.Model.prototype.toJSON = function () { return this.doc; };
