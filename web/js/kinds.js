@@ -21,6 +21,8 @@
 //   fit(n, content, style) -> {w, h}  minimum size for the content (resizable kinds: grow only)
 //   resizable  true -> 4 corner handles (VT.Resize below);  keepAspect  (pictures) ratio kept unless Shift;
 //              minSize(n, content) / maxSize(n, content) -> {w, h}
+//              fixedOnResize  a drag marks the node manual-size (n.fixed; memo);  fitWhen(n)  `fit` applies only then
+//              wrapWidth(n) -> px | null  the text wraps at this width (richtext.js);  minHeightAt(n, content, w)  least height at width w
 //   render(view, g, n, model, ui, cam)  draws the kind's face inside the node's <g> (after the base box)
 //   ownLabel   true -> the base centered label is not drawn (the kind draws its own text)
 //   avatar / textStyle / composite  capabilities (inherited flags): may have avatars / takes the
