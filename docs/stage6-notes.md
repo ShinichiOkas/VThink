@@ -72,3 +72,14 @@
 | 化身の縁 | メモ・文章・クラスは既定の枠色を持つので、化身でも枠は紫にならない（右上の数字の印は出る） | `.node.avatar .box` は `--bc` があるとそちらを使う（既存の挙動） |
 | 文章のフォント | 書体・サイズ・文字色は本文全体。太字・斜体はメニューの属性として効く（本文全体） | Markdown の中の部分指定と二重にしない |
 | ファイルの `resizable` | 付けていない（画像は付いた） | ファイルは大きさが固定の札 |
+
+## スライス I1（アイコン）— 作りと、仕様からずれた所
+
+仕様は `docs/spec-draft.md` 3.7（3.4 の svg の扱いも変えた）。テストは `tests/e2e/s6_icons.py`。
+
+- **新規ファイル（既存への影響を最小に）**: `web/js/svgsanitize.js`（`VT.SvgSanitize`: parse → 許可リストの木 → build/serialize）、`web/js/icons.js`（種類 `icon`・カタログ・取り込み・マイアイコン・置く関数。`Kinds.createItems` を包んで「アイコンを置く…」を足す）、`web/js/iconpalette.js`（パネル）、`web/icons.css`、`tools/iconlib/merge_ja.py`（カタログに日本語名 `ja` を入れる。ライブラリの `catalog-viewer.html` から）。
+- **既存への小さな追加**: `index.html`（link・ボタン・script 3 行）、`attachments.js`（`addFiles` の先頭で SVG を `VT.Icons.addSvgFile` へ・`addText` で `<svg` で始まる貼り付けを同じ所へ）、`menus.js`（`boxMenu` の ctx に `colorItems` を 1 つ渡す）。
+- **種類 `icon`**: `look {bg: transparent, bwidth: 0}`・`resizable`＋`keepAspect`・`ownLabel`（`contentFields {icon}`。基底の中央文字は描かず、ラベルは箱の下に自前で描く。クリック・ドラッグ・選択はラベルの帯でも効く）・`fit` が {0,0}（ラベルを直しても大きさは変わらない）・`editor` が箱の下に textarea・`menu` フックが「アイコン色」「マイアイコンに登録」「アイコンパレットを開く」を足す。
+- **描画**: content の `icon` キー → `/icons/svg/<id>.svg`（同梱）または `/blob/<hash>?sheet=`（取り込み）を fetch → `parse` → 木をキャッシュ → 入れ子の `<svg viewBox>` に新しい要素として組む（id と `url(#…)` は呼び出しごとの接頭辞で衝突しない）。色を決めると fill・stroke・stop-color は `none` 以外ぜんぶその色。読み込み中・読めない物は破線の枠（読めない物は「?」）。
+- **ずれ・割り切り**: 仕様 §3.4 を変更（svg＝ファイルノード → アイコンノード）。`<style>` 要素は捨てる（クラスで色を付ける SVG は黒になる）。ラベルは箱の外（箱の外接で測るグループの大きさ・全体表示・自動レイアウトにはラベルの分が入らない）。複数選択のアイコン色は未対応（単独の右クリックのみ）。マイアイコンは localStorage（ブラウザごと）。
+- **未確認**: 実機（GPU あり）での滑らかさ・多数（数百）のアイコンを置いたときの描画の重さ、PowerPoint 由来などの大きな SVG の見え方。

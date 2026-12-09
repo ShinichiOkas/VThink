@@ -154,6 +154,9 @@ VT.Attach = {
     function next() {
       if (i >= files.length) return Promise.resolve();
       var f = files[i++], name = f.name || 'file';
+      if (VT.Icons && VT.Icons.isSvg(f)) { // an SVG is sanitized and shown as an icon node (icons.js), never put into the page as it came
+        return VT.Icons.addSvgFile(f, wp, off).then(function () { off += 24; }).then(next);
+      }
       if (f.size > A.maxBytes) {
         app.toast('「' + name + '」は大きすぎて貼れません（上限 ' + limitMb + ' MB）');
         return next();
@@ -196,6 +199,9 @@ VT.Attach = {
   addText: function (text, client) {
     var app = VT.app;
     var wp = VT.Attach.clientToWorld(client);
+    if (VT.Icons && VT.Icons.looksLikeSvgText(text)) { // pasted SVG source -> a sanitized icon node
+      return VT.Icons.addSvgFile(new File([text], 'pasted.svg', { type: 'image/svg+xml' }), wp, 0);
+    }
     if (VT.Table.parseTSV(text)) { // tab-separated (Excel, spreadsheets): a table with those cells
       app.history.mark();
       return app.tableFromText(text, wp);

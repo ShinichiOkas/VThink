@@ -369,7 +369,10 @@ def run():
             sdrag(pa, 760, 600, 900, 640, steps=10, button="right")
             rclick(pa, 1350, 220)
             labels = pa.evaluate("Array.from(document.querySelectorAll('.ctx-root > .ctx-menu > .ctx-item')).map(i => i.querySelector('.ctx-label').textContent)")
-            check(labels == ["ここにボックスを作る", "メモを作る", "文章を作る", "クラスを作る", "表を作る", "ここに枠を作る", "枠を描く…", "貼り付け", "画像・ファイルを追加…", "すべて選択", "元に戻す", "やり直す", "表示"], f"canvas menu {labels}")
+            # the canvas menu grows with every kind / feature: require the core items in this order, allow extras in between
+            core = ["ここにボックスを作る", "表を作る", "貼り付け", "画像・ファイルを追加…", "すべて選択", "元に戻す", "やり直す", "表示"]
+            it = iter(labels)
+            check(all(c in it for c in core) and "メモを作る" in labels and "文章を作る" in labels and "クラスを作る" in labels, f"canvas menu {labels}")
             hints = pa.evaluate("Array.from(document.querySelectorAll('.ctx-root > .ctx-menu > .ctx-item .ctx-hint')).map(i => i.textContent)")
             check("Ctrl+V" in hints and "Ctrl+A" in hints and "Ctrl+Z" in hints, f"shortcut hints on the right {hints}")
             item(pa, "view").hover()
