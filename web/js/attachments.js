@@ -37,7 +37,9 @@ VT.Attach = {
     if (!c || !c.hash) return;
     // a picture only needs its size attributes updated while it is being resized (recreating the
     // <image> would reload it); a file node's icon/name is laid out for its size, so it is redrawn
-    var key = c.hash + '|' + n.type + (n.type === 'image' ? '' : '|' + n.w + '|' + n.h);
+    // a file node tall enough is a thumbnail card (thumbs.js: svg / text / video / Office ...); a short one is the classic icon + name row
+    var card = n.type === 'file' && VT.Thumbs && n.h >= VT.Thumbs.MIN_H, th = card ? VT.Thumbs.get(c) : null;
+    var key = c.hash + '|' + n.type + (n.type === 'image' ? '' : '|' + n.w + '|' + n.h) + (card ? '|card' + (th ? th.id + th.state : '') : '');
     if (n.type === 'image' && g._faceKey === key && g._img) {
       g._img.setAttribute('width', Math.max(1, n.w - 4)); g._img.setAttribute('height', Math.max(1, n.h - 4));
       return;
@@ -55,6 +57,10 @@ VT.Attach = {
       g._img = img;
       img.addEventListener('load', function () { img.setAttribute('data-loaded', '1'); });
       img.addEventListener('error', function () { img.setAttribute('data-error', '1'); });
+    } else if (card) {
+      f.setAttribute('data-thumb', th ? th.state : 'none');
+      if (th && th.kind) f.setAttribute('data-thumb-kind', th.kind);
+      VT.Thumbs.renderCard(view, f, n, c, th, { name: VT.Attach.fit(c.name || 'file', n.w - 16), size: VT.Attach.fmtSize(c.size || 0) });
     } else {
       // document icon with a folded corner
       var ix = 10, iy = (n.h - 32) / 2;
@@ -153,13 +159,20 @@ VT.Attach = {
     var limitMb = Math.round(A.maxBytes / 1024 / 1024);
     function next() {
       if (i >= files.length) return Promise.resolve();
-      var f = files[i++], name = f.name || 'file';
-      if (VT.Icons && VT.Icons.isSvg(f)) { // an SVG is sanitized and shown as an icon node (icons.js), never put into the page as it came
-        return VT.Icons.addSvgFile(f, wp, off).then(function () { off += 24; }).then(next);
+      var f = files[i++];
+      if (VT.Icons && VT.Icons.isSvg(f) && f.size <= 4 * VT.SvgSanitize.MAX_BYTES) { // an SVG is sanitized and shown as an icon node (icons.js), never put into the page as it came
+        return f.text().then(function (raw) {
+          if (VT.SvgSanitize.parse(raw).ok) return VT.Icons.addSvgFile(f, wp, off).then(function () { off += 24; });
+          return placeFile(f); // not sanitizable (script-only, no size, too complex ...): attached as a file, nothing is drawn from it
+        }).then(next);
       }
+      return placeFile(f).then(next);
+    }
+    function placeFile(f) {
+      var name = f.name || 'file';
       if (f.size > A.maxBytes) {
         app.toast('「' + name + '」は大きすぎて貼れません（上限 ' + limitMb + ' MB）');
-        return next();
+        return Promise.resolve();
       }
       if (f.size > 1024 * 1024) app.toast('「' + name + '」を送っています…');
       var isImg = !!A.IMAGE_MIMES[(f.type || '').toLowerCase()];
@@ -175,6 +188,7 @@ VT.Attach = {
           var sizeLine = A.fmtSize(info.size) + A.FILE_HINT;
           w = Math.max(180, Math.min(320, Math.max(VT.Text.measure(name).w + 44, VT.Text.measureSmall(sizeLine) + 60)));
           h = A.FILE_H;
+          if (VT.Thumbs && VT.Thumbs.expectsThumb(name, f.type)) { w = VT.Thumbs.BIG.w; h = VT.Thumbs.BIG.h; } // a thumbnail card (thumbs.js), not the one-line file row
         }
         var cid = VT.newId('c'), nid = VT.newId('n');
         app.history.mark(); // one dropped file = one undo step
@@ -190,7 +204,7 @@ VT.Attach = {
         app.toast(e.message === 'too large'
           ? '「' + name + '」は大きすぎて貼れません（上限 ' + limitMb + ' MB）'
           : '「' + name + '」を送れませんでした（' + e.message + '）');
-      }).then(next);
+      });
     }
     return next();
   },
@@ -225,6 +239,7 @@ VT.Attach = {
     var A = VT.Attach, svg = app.svg;
     fetch('/api/ping').then(function (r) { return r.json(); }).then(function (j) {
       if (j && j.maxBlobBytes) A.maxBytes = j.maxBlobBytes;
+      if (j && j.thumbs && VT.Thumbs) VT.Thumbs.setCaps(j.thumbs, !!j.hostPage); // is there an Office on the host, may it make thumbnails
     }).catch(function () { /* keep the default */ });
 
     svg.addEventListener('pointermove', function (e) { A.lastClient = { x: e.clientX, y: e.clientY }; });

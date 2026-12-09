@@ -187,6 +187,10 @@ html, body {
 .att-ext { font-size: 8px; font-weight: 700; fill: #3d5a80; }
 .att-name { font-size: 14px; fill: #222; }
 .att-size { font-size: 11px; fill: #777; }
+/* thumbnail card of a file node (web/js/thumbs.js) */
+.att-thumb-bg { fill: #fff; stroke: #d3dae6; stroke-width: 1; }
+.att-thumb-line { font: 9px/1 Consolas, 'Courier New', monospace; fill: #34425a; white-space: pre; }
+.att-gen { font-size: 10px; fill: #7a8aa0; }
 /* ---------- stage 3: groups (囲み) and avatars (化身) ---------- */
 .group-outline { fill: rgba(43, 125, 233, 0.035); stroke: #7a8aa0; stroke-dasharray: none; pointer-events: none; }
 .group.selected .group-outline { stroke: #2b7de9; }

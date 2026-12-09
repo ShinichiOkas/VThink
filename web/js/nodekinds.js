@@ -243,6 +243,6 @@ var VT = window.VT || (window.VT = {});
   // a picture can be resized (corner handles, VT.Resize in kinds.js): ratio kept unless Shift, shortest side 24 (the floor of a new picture)
   K.define('image', { parent: 'attachment', label: '画像', resizable: true, keepAspect: true,
     minSize: function () { return { w: 24, h: 24 }; } });
-  K.define('file', { parent: 'attachment', label: 'ファイル' });
+  K.define('file', { parent: 'attachment', label: 'ファイル' }); // not resizable (as before); a thumbnail card is the fixed size of web/js/thumbs.js
 
 })();

@@ -38,6 +38,7 @@ function parseArgs(argv) {
     else if (a === '--share-watch-ms') o.shareWatchMs = parseInt(argv[++i], 10);
     else if (a === '--share-live-ms') o.shareLiveMs = parseInt(argv[++i], 10);
     else if (a === '--share-test') o.shareTest = true;             // test: enables /api/share/_sim (fake IP change)
+    else if (a === '--no-office') o.noOffice = true;               // test / host choice: never use Microsoft Office for thumbnails
     else if (a === '--help' || a === '-h') o.help = true;
     else if (!a.startsWith('--')) o.sheet = a;
     else { console.error('unknown option: ' + a); process.exit(2); }
@@ -55,6 +56,8 @@ const SHEETS_DIR = path.join(opts.dataDir, 'sheets');
 fs.mkdirSync(SHEETS_DIR, { recursive: true });
 const blobs = require('./blobs'); // images / attachments: <sheet>.blobs/<sha256>
 const handleBlob = blobs.create(SHEETS_DIR, SHEET_RE);
+const thumbs = require('./thumbs').create({ dataDir: opts.dataDir, sheetsDir: SHEETS_DIR, sheetRe: SHEET_RE, root: ROOT, noOffice: opts.noOffice }); // Office thumbnails (/thumb/<hash>)
+const handleThumb = (req, res, p, url) => thumbs.handle(req, res, p, url, false); // the invitation listener gets /thumb only
 const buildInfo = require('./buildinfo').create(ROOT); // version badge / stale detection
 
 // ---------- client bundle (Yjs + y-websocket provider), built in memory at start ----------
@@ -224,7 +227,7 @@ function sendFile(res, file) {
 
 // ---------- stage 6: temporary LAN sharing (the extra listener lives in share.js) ----------
 function pingBody() {
-  return { app: 'vthink', version: 2, maxBlobBytes: blobs.MAX_BYTES, build: buildInfo.get(), bootCodeTime: buildInfo.bootCodeTime };
+  return { app: 'vthink', version: 2, maxBlobBytes: blobs.MAX_BYTES, thumbs: thumbs.caps(), build: buildInfo.get(), bootCodeTime: buildInfo.bootCodeTime };
 }
 function whoOf(sheetName, wsSet) {
   const s = sheets.get(sheetName);
@@ -236,7 +239,7 @@ function whoOf(sheetName, wsSet) {
   }
   return {};
 }
-const share = require('./share').create({ opts, SHEET_RE, WEB, TYPES, VENDOR_JS, handleBlob, sendFile, pingBody, whoOf, onConnection });
+const share = require('./share').create({ opts, SHEET_RE, WEB, TYPES, VENDOR_JS, handleBlob, handleThumb, sendFile, pingBody, whoOf, onConnection });
 
 const server = http.createServer((req, res) => {
   let url;
@@ -245,10 +248,11 @@ const server = http.createServer((req, res) => {
   const p = decodeURIComponent(url.pathname);
   if (share.handleControl(req, res, p)) return;
   if (handleBlob(req, res, p, url)) return;
+  if (thumbs.handle(req, res, p, url, true)) return;
   if (p === '/') { res.writeHead(302, { Location: '/s/' + opts.sheet }); res.end(); return; }
   if (p === '/api/ping') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify(pingBody()));
+    res.end(JSON.stringify(Object.assign(pingBody(), { hostPage: true })));
     return;
   }
   if (p === '/vendor/yjs.js') {
