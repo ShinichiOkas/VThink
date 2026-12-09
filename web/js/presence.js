@@ -1,7 +1,7 @@
 // Presence and soft locks over Yjs awareness (spec 6, decided Q2: who holds a lock is visible).
 //
 // Local awareness state:  { user: {name, color}, cursor: {x, y} | null (world units),
-//                           lock: {nodeIds: [id...], kind: 'move'|'edit'} | null }
+//                           lock: {nodeIds: [id...], kind: 'move'|'edit'|'resize'} | null }
 // A node is locked by the holder with the LOWEST clientID among everyone claiming it
 // (deterministic when two people grab at the same instant). The loser drops its lock
 // and its drag/edit stops (app.onLockLost).
@@ -10,6 +10,9 @@
 var VT = window.VT || (window.VT = {});
 
 VT.COLORS = ['#e5484d', '#2b7de9', '#30a46c', '#f76b15', '#8e4ec6', '#d6409f', '#0d9488', '#a18072', '#3e63dd', '#ca8a04'];
+
+// what a lock holder is doing, for the name tag / tooltip: 'move' (also the default), 'edit', 'resize'
+VT.lockWord = function (kind) { return kind === 'edit' ? '編集中' : kind === 'resize' ? 'サイズ変更中' : '移動中'; };
 
 VT.Presence = function (app, awareness) {
   this.app = app;
