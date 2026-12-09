@@ -305,6 +305,9 @@ def run():
             # also while a box is being edited: the typed text is in the file
             pa.mouse.dblclick(300, 150)
             pa.wait_for_selector("#editor", state="visible")
+            # the editor takes the focus in a setTimeout(0) after it is shown: typing before that goes to the
+            # previously focused button (the first characters are lost on a loaded machine)
+            pa.wait_for_function("document.activeElement && document.activeElement.id === 'editor'")
             pa.keyboard.type("書きかけ")
             with pa.expect_download() as d2:
                 pa.keyboard.press("Control+s")
