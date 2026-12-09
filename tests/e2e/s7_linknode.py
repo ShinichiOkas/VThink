@@ -219,7 +219,7 @@ def profile_dirs():
 
 # ---------------------------------------------------------------------------------------------------- the run
 def run():
-    os.environ.setdefault("VTHINK_LINK_TIMEOUT_MS", "120000")  # a loaded PC starts a fresh Edge profile slowly
+    os.environ.setdefault("VTHINK_LINK_TIMEOUT_MS", "70000")  # a loaded PC starts a fresh Edge profile slowly
     tmp = tempfile.mkdtemp(prefix="vthink-s7l-")
     srv, sport = start_site()
     SITE = f"http://127.0.0.1:{sport}"
@@ -438,7 +438,7 @@ def run():
             pa.wait_for_selector("#share-pane-on", state="visible")
             share_url = pa.input_value("#share-url")
             pa.click("#share-close-on")
-            pg = browser.new_context(viewport=VIEW).new_page()
+            pg = browser.new_context(viewport=VIEW, permissions=["clipboard-read", "clipboard-write"]).new_page()
             watch_errors(pg, "Gina")
             join(pg, share_url, "Gina")
             wait_link(pg, u1)
@@ -457,7 +457,10 @@ def run():
             wait_link(pg, u2)
             wait_face(pg, link_by_url(pg, u2)["id"], "f.getAttribute('data-link-state') === 'none'", 15000)
             time.sleep(1)
-            check(len(Site.hits) == hits0, "a guest pasting a private URL: nothing was fetched")
+            check(len(Site.hits) == hits0, f"a guest pasting a private URL: nothing was fetched, not even by the HOST's page showing the guest's card (new: {Site.hits[hits0:]})")
+            wait_face(pa, link_by_url(pa, u2)["id"], "f.getAttribute('data-link-state') === 'none'", 15000)
+            st, j = post_json(host.base, "/api/link", {"url": SITE + "/not-own", "sheet": SHEET})
+            check(j.get("state") == "none" and j.get("why") == "private" and len(Site.hits) == hits0, f"even with the host switch ON, a host page request that is not its own paste is refused ({j})")
             gp = pg.evaluate("async () => (await fetch('/api/linkthumbs')).status + ' ' + (await fetch('/api/linkthumbs', {method: 'POST', headers: {'X-VThink': '1'}, body: '{\"enabled\":false}'})).status")
             check(gp == "404 404", f"the settings API does not exist on the invitation listener ({gp})")
             check(pg.evaluate("VT.LinkNode.menuItems().length") == 0, "a guest's 表示 menu has no host switch")
@@ -551,7 +554,7 @@ def run():
     check(res["connect"].startswith("HTTP/1.1 403") and res["connect_meta"].startswith("HTTP/1.1 403") and res["get"].startswith("HTTP/1.1 403") and res["get_localhost"].startswith("HTTP/1.1 403"),
           "the proxy (private off) refuses CONNECT / GET to loopback, localhost and the metadata address")
     check(res["blocked"] == 4, "...and counted them as policy trips")
-    check(len(Site.hits) == hits0 + 1 and res["allowed"].startswith("HTTP/1.1 200"), f"with private on the same request passes ({res['allowed']}); that was the only hit")
+    check(len(Site.hits) == hits0 + 2 and res["allowed"].startswith("HTTP/1.1 200"), f"with private on the same request passes ({res['allowed']}); the only hits were that GET and the title fetch ({Site.hits[hits0:]})")
     check(res["fetch_off"] == {"ok": False, "why": "private"} and res["fetch_on"] == {"ok": True, "title": "VThink Link Probe"}, "the title fetch: refused when private is off; reads the title when on")
 
     # ---------------------------------------------------------------------------------------------- no browser on this PC

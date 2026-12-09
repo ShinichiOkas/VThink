@@ -415,7 +415,7 @@ function create(opts) {
   }
 
   function answerFor(hash, m, hostPage) {
-    if (m.private && !hostPage) return { state: 'none', why: 'private' };
+    if (m.private && !(hostPage && settings().private)) return { state: 'none', why: 'private' }; // a picture of a private page: the host page only, and only while the host keeps the switch on
     if (!m.thumb && !m.title) return { state: 'none', why: m.why || 'none' };
     return { state: 'ok', hash, title: m.title || '', thumb: !!m.thumb, v: m.at };
   }
@@ -428,7 +428,9 @@ function create(opts) {
     if (!u) { json(res, 200, { state: 'none', why: 'bad url' }); return; }
     const set = settings();
     if (!set.enabled) { json(res, 200, { state: 'none', why: 'off' }); return; }  // switched off: nothing is requested, nothing is resolved
-    const allowPrivate = !!(hostPage && set.private);
+    // private addresses: only when the host switched them on AND the host's own page made / asked for this link just now (`own`).
+    // A host page that merely DISPLAYS a node (maybe pasted by a guest, who chose the URL) never fetches a private address.
+    const allowPrivate = !!(hostPage && set.private && j.own === true);
     const hash = hashOf(u.href);
     const st = state.get(hash);
     if (st) { json(res, 202, { state: 'pending' }); return; }
@@ -451,7 +453,7 @@ function create(opts) {
     if (req.method !== 'GET') { json(res, 405, { error: 'GET only' }); return; }
     if (!sheetRe.test(sheet)) { json(res, 400, { error: 'bad sheet' }); return; }
     const m = loadMeta(hash);
-    if (!m || !m.thumb || (m.private && !hostPage)) { json(res, 404, { state: 'none' }); return; } // no sidecar = not known to be public: not served
+    if (!m || !m.thumb || (m.private && !(hostPage && settings().private))) { json(res, 404, { state: 'none' }); return; } // no sidecar = not known to be public: not served
     fs.readFile(files(hash).png, (err, buf) => {
       if (err) { json(res, 404, { state: 'none' }); return; }
       res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': buf.length, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=300' });

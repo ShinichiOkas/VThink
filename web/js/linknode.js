@@ -23,6 +23,7 @@ VT.LinkNode = (function () {
     SIZE: { w: 240, h: 190 },
     CAP_H: 50,
     caps: { enabled: false, private: false, detected: false, browser: false, hostPage: false },
+    ownUrls: {},        // urls this page's person pasted / asked a refresh for
     cache: {},          // url -> entry {state:'pending'|'ok'|'none', id, title, hash, thumb, v, why}
     uid: 0
   };
@@ -49,7 +50,7 @@ VT.LinkNode = (function () {
   };
 
   // ---------- what the host knows about a URL (title, picture) ----------
-  function request(url, refresh) {
+  function request(url, refresh, own) { // own: THIS person made / asked for the link just now (only then may the host's private-address switch apply)
     var entry = L.cache[url];
     function done(patch) {
       Object.keys(patch).forEach(function (k) { entry[k] = patch[k]; });
@@ -62,7 +63,7 @@ VT.LinkNode = (function () {
     function ask(first) {
       fetch('/api/link', {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'X-VThink': '1' },
-        body: JSON.stringify({ url: url, sheet: VT.app.sheet, refresh: !!(refresh && first) })
+        body: JSON.stringify({ url: url, sheet: VT.app.sheet, refresh: !!(refresh && first), own: !!own })
       }).then(function (r) {
         if (r.status === 200 || r.status === 202 || r.status === 404) return r.json().then(function (j) { return { code: r.status, j: j }; });
         throw new Error('HTTP ' + r.status);
@@ -75,12 +76,17 @@ VT.LinkNode = (function () {
     }
     ask(true);
   }
-  L.info = function (url) {
+  L.info = function (url, own) {
     if (!L.safeUrl(url)) return { state: 'none', id: 0, why: 'bad url' };
+    if (own) L.ownUrls[url] = true; else own = !!L.ownUrls[url]; // (a URL this person pasted stays theirs for this page's lifetime)
     var e = L.cache[url];
-    if (e && !(e.state === 'none' && e.at && Date.now() - e.at > 30000)) return e; // (a 'none' is asked again after a while: the host may have changed its settings)
-    e = L.cache[url] = { state: 'pending', id: ++L.uid, title: '', thumb: false };
-    request(url, false);
+    // (a 'none' is asked again after a while: the host may have changed its settings. And an answer that was asked for WITHOUT `own` --
+    //  e.g. by the first redraw of a just pasted card -- is asked again as an own request: the host's private switch counts for that)
+    if (e && !(e.state === 'none' && e.at && Date.now() - e.at > 30000) && !(own && !e.own && e.state !== 'ok')) return e;
+    var old = e;
+    e = L.cache[url] = { state: 'pending', id: ++L.uid, title: '', thumb: false, own: !!own };
+    if (old && old.waiters) { e.waiters = old.waiters; old.waiters = null; }
+    request(url, false, own);
     return e;
   };
   function settled(entry, fn) { // call fn(entry) when the host's answer for this entry is in (at once when it already is)
@@ -89,9 +95,10 @@ VT.LinkNode = (function () {
   L.refresh = function (nodeId) { // "サムネイルを更新": the host makes the picture again; the new version is written to the node so everybody reloads
     var app = VT.app, n = app.model.node(nodeId), c = n && app.model.doc.contents[n.contentId];
     if (!c || !L.safeUrl(c.url)) return;
-    var e = L.cache[c.url] = { state: 'pending', id: ++L.uid, title: '', thumb: false };
+    L.ownUrls[c.url] = true;
+    var e = L.cache[c.url] = { state: 'pending', id: ++L.uid, title: '', thumb: false, own: true };
     app.requestRender();
-    request(c.url, true);
+    request(c.url, true, true);
     settled(e, function (cur) {
       var now = app.model.doc.contents[n.contentId];
       if (now && cur.state === 'ok' && cur.v && String(cur.v) !== String(now.tv || '')) {
@@ -113,7 +120,7 @@ VT.LinkNode = (function () {
     app.sel.only('node', nid);
     app.requestRender();
     // the creator's client writes the page title once it is known (everybody else gets it through the sync)
-    settled(L.info(url), function (cur) {
+    settled(L.info(url, true), function (cur) { // (the person who pastes it: the only one whose host-side private switch counts)
       var c = app.model.doc.contents[cid];
       if (!c || cur.state !== 'ok') return;
       var ops = [];
