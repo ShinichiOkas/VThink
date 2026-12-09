@@ -38,7 +38,7 @@ class Host:
     def sheet_url(self, sheet):
         return f"{self.base}/s/{sheet}"
 
-    def start(self, timeout=20):
+    def start(self, timeout=60):
         if not NODE.exists():
             raise RuntimeError(f"{NODE} missing: run install.bat first")
         self.data_dir.mkdir(parents=True, exist_ok=True)
@@ -48,6 +48,8 @@ class Host:
             cwd=str(ROOT), stdin=subprocess.DEVNULL, stdout=self._logf, stderr=subprocess.STDOUT,
         )
         deadline = time.time() + timeout
+        last_err = None
+        # generous upper bound: node start-up under a loaded machine (parallel e2e runs, CPU hogs) can take well over 20 s
         while time.time() < deadline:
             if self.proc.poll() is not None:
                 raise RuntimeError(f"server exited with {self.proc.returncode}: {self.log.read_text(errors='replace')}")
@@ -56,10 +58,13 @@ class Host:
                     if b"vthink" in r.read():
                         print(f"  host server up on port {self.port} (pid {self.proc.pid})", flush=True)
                         return self
-            except OSError:
+                time.sleep(0.1)
+            except OSError as e:
+                last_err = e
                 time.sleep(0.1)
         self.stop()
-        raise RuntimeError("server did not come up")
+        log = self.log.read_text(errors="replace")[-1000:] if self.log.exists() else ""
+        raise RuntimeError(f"server did not come up on port {self.port} within {timeout}s (last error: {last_err!r}); log tail: {log!r}")
 
     def stop(self):
         if self.proc and self.proc.poll() is None:
