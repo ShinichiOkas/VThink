@@ -254,7 +254,7 @@ def run():
             pa.mouse.up(button="right")
             cam1 = pa.evaluate("({x: VT.app.camera.x, y: VT.app.camera.y})")
             check(abs(cam1["x"] - cam0["x"] + 100) < 2 and abs(cam1["y"] - cam0["y"] + 50) < 2, f"right-drag panned the view by (-100,-50): {cam0} -> {cam1}")
-            pa.mouse.move(60, 120)
+            pa.mouse.move(90, 120)
             pa.mouse.down()
             pa.mouse.move(1180, 700, steps=8)
             pa.mouse.up()
