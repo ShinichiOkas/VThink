@@ -10,6 +10,11 @@ var VT = window.VT || (window.VT = {});
     ui: { selection: null, editingId: null, guides: [], tempLine: null, dropTargetId: null }
   };
   VT.app = app;
+  app.history = new VT.History(app.model);
+
+  // undo/redo: drop the edit box and any selection that may no longer exist
+  app.undo = function () { app.editor.commit(); app.ui.selection = null; app.history.mark(); return app.history.undo(); };
+  app.redo = function () { app.editor.commit(); app.ui.selection = null; app.history.mark(); return app.history.redo(); };
 
   var view = new VT.View(svg);
 
@@ -53,6 +58,7 @@ var VT = window.VT || (window.VT = {});
     if (!confirm('シートを全部消します。よろしいですか？')) return;
     app.editor.commit();
     app.ui.selection = null;
+    app.history.mark();
     app.model.apply({ type: 'clear' });
   });
 

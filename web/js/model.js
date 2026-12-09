@@ -49,6 +49,7 @@ VT.Model.prototype.textOf = function (nodeId) {
 //   {type:'clear'}
 //   {type:'load', doc}
 VT.Model.prototype.apply = function (op) {
+  if (this.onBeforeApply) this.onBeforeApply(op); // undo history hook
   var d = this.doc;
   switch (op.type) {
     case 'addNode':

@@ -62,6 +62,7 @@ VT.Interaction.prototype.onDown = function (e) {
   if (app.editor.isEditing()) app.editor.commit();
   if (e.button !== 0 && e.button !== 1) return;
   e.preventDefault();
+  app.history.mark(); // one pointer gesture = one undo step
   var sp = this.screenPt(e), wp = this.toWorld(sp);
   var h = this.hit(e.target);
   this.svg.setPointerCapture(e.pointerId);
@@ -216,11 +217,19 @@ VT.Interaction.prototype.onKeyDown = function (e) {
   var app = this.app;
   if (app.editor.isEditing()) return;
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  var mod = e.ctrlKey || e.metaKey;
+  var z = e.code === 'KeyZ' || e.key === 'z' || e.key === 'Z';
+  var y = e.code === 'KeyY' || e.key === 'y' || e.key === 'Y';
+  if (mod && z && !e.shiftKey) { e.preventDefault(); app.undo(); return; }
+  if (mod && ((z && e.shiftKey) || y)) { e.preventDefault(); app.redo(); return; }
+  app.history.mark(); // one key press = one undo step
   if (e.code === 'Space') {
     e.preventDefault();
     this.spaceDown = true;
     this.svg.classList.add('space');
-  } else if (e.key === 'Delete' || e.key === 'Backspace') {
+  } else if (e.key === 'Delete') {
+    // Backspace is deliberately ignored: after Enter commits text the box stays
+    // selected, and a reflex Backspace must not wipe the whole box.
     var s = app.ui.selection;
     if (!s) return;
     e.preventDefault();
