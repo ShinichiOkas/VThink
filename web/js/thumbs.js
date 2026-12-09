@@ -5,8 +5,8 @@
 //                         node is redrawn (app.requestRender) when something arrives. The face is drawn by attachments.js.
 //
 // What makes a thumbnail, and where:
-//   svg      the SVG is parsed and rebuilt by svgsanitize.js (allow-lists) and shown through an <img>-style <image> of a data URL:
-//            nothing in it can run or load anything (a picture, not a document). Not sanitizable / large -> file icon.
+//   svg      the ORIGINAL bytes as a Blob (image/svg+xml) in an <image> (= <img>: static mode, nothing runs, nothing external is
+//            loaded, foreignObject text is drawn). Over SVG_MAX (20 MB) / not decodable / slow -> the plain file row/icon.
 //   raster   bmp / ico / avif ... the browser can decode but the host does not serve inline: fetched, re-typed, shown.
 //   text     txt / md / csv / json / source code: the first lines, drawn by us (client side, SVG text).
 //   video    the first frame (a <video> in memory, drawn to a canvas, client side).
@@ -69,6 +69,7 @@ VT.Thumbs = (function () {
   // Will a NEW file node of this file most probably get a thumbnail? (then it is created card-sized at once)
   T.expectsThumb = function (name, mime) {
     var c = { name: name, mime: mime }, k = T.kindOf(c);
+    if (k === 'svg') return false; // attachments.js decides for an svg by really decoding it first (T.probeSvg)
     if (k === 'office') return !!(T.caps.detected && T.caps.enabled && T.caps.office[T.officeKind(c)]);
     return k === 'raster' || k === 'text' || k === 'video';
   };
@@ -82,13 +83,38 @@ VT.Thumbs = (function () {
   function fail(entry) { done(entry, { state: 'none' }); }
 
   // ---------- svg ----------
+  // The ORIGINAL SVG, untouched, shown as a picture: the bytes become a Blob typed image/svg+xml and go to an <image> (the
+  // same engine as <img>). A picture loaded that way is in "secure static mode": no script runs, nothing external is fetched
+  // (http(s) <image>/<use>/css url() inside it are not followed), no forms / navigation; <foreignObject> HTML text IS drawn
+  // (draw.io, Figma ...). That is why it needs no sanitizing here (the strict sanitizer is only for icon nodes, icons.js).
+  T.SVG_MAX = 20 * 1024 * 1024; // a bigger SVG is not read at all: the plain file card
+  function svgBlobUrl(blobOrFile) { return URL.createObjectURL(new Blob([blobOrFile], { type: 'image/svg+xml' })); }
+  // Does the browser decode this SVG as a picture? -> Promise<{w, h}> (natural size; a viewBox-only SVG gets its viewBox ratio) or null
+  T.probeSvg = function (file) {
+    if (!file || file.size > T.SVG_MAX) return Promise.resolve(null);
+    return new Promise(function (ok) {
+      var url = svgBlobUrl(file), im = new Image(), over = false;
+      var timer = setTimeout(function () { end(null); }, 15000);
+      function end(r) { if (over) return; over = true; clearTimeout(timer); URL.revokeObjectURL(url); ok(r); }
+      im.onload = function () { end({ w: im.naturalWidth || 0, h: im.naturalHeight || 0 }); };
+      im.onerror = function () { end(null); };
+      im.src = url;
+    });
+  };
   function loadSvg(entry, c) {
-    if ((c.size || 0) > 1024 * 1024) return fail(entry);
-    fetch(blobUrl(c)).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }).then(function (text) {
-      var p = VT.SvgSanitize.parse(text);
-      if (!p.ok) return fail(entry);
-      var clean = VT.SvgSanitize.serialize(p.spec, p.viewBox);
-      done(entry, { state: 'ok', href: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(clean), w: p.viewBox[2], h: p.viewBox[3] });
+    if ((c.size || 0) > T.SVG_MAX) return fail(entry);
+    fetch(blobUrl(c)).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); }).then(function (b) {
+      if (b.size > T.SVG_MAX) return fail(entry);
+      var url = svgBlobUrl(b), im = new Image(), over = false;
+      var timer = setTimeout(function () { end(false); }, 20000);
+      function end(good) {
+        if (over) return; over = true; clearTimeout(timer);
+        if (good) done(entry, { state: 'ok', href: url, w: im.naturalWidth || 1, h: im.naturalHeight || 1 });
+        else { URL.revokeObjectURL(url); fail(entry); }
+      }
+      im.onload = function () { end(true); };
+      im.onerror = function () { end(false); };
+      im.src = url;
     }).catch(function () { fail(entry); });
   }
 

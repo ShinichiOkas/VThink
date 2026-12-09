@@ -98,6 +98,21 @@ def art(page, nid):
                     bad: bad, onattrs: onattrs, html: a.outerHTML.length, label: (g.querySelector('.icon-label') || {}).textContent || ''}; }""", nid)
 
 
+def svg_file_to_icon(page, x, y, name, data):
+    """Since the SVG-thumbnail slice a dropped SVG is a FILE node (original kept, thumbnail); the strict sanitizer is the
+    right-click item 'アイコンにする' of that file node. Drop -> wait for the file node -> right-click -> convert."""
+    n0 = page.evaluate("Object.values(VT.app.model.doc.nodes).filter(n => n.type === 'file').length")
+    drop_files(page, x, y, [(name, "image/svg+xml", data)])
+    wait_js(page, "n => Object.values(VT.app.model.doc.nodes).filter(x => x.type === 'file').length === n", n0 + 1)
+    fid = page.evaluate("(nm) => Object.values(VT.app.model.doc.nodes).filter(n => n.type === 'file' && VT.app.model.doc.contents[n.contentId].name === nm).map(n => n.id)[0]", name)
+    click_empty(page)
+    b = box(page, fid)
+    rclick(page, b["cx"], b["cy"])
+    choose(page, "to-icon")
+    wait_js(page, "id => VT.app.model.node(id).type === 'icon'", fid)
+    return fid
+
+
 def panel_count(page):
     return page.evaluate("document.querySelectorAll('#icon-panel .ip-item').length")
 
@@ -275,7 +290,7 @@ def run():
             # ---------------------------------------------------------------- SVG: benign
             step("Alice drops a plain two-colour SVG: an icon node with its own colours, proportion kept (100x50)")
             before = len(icon_nodes(pa))
-            drop_files(pa, 900, 300, [("ふたいろ.svg", "image/svg+xml", GOOD_SVG)])
+            svg_file_to_icon(pa, 900, 300, "ふたいろ.svg", GOOD_SVG)
             wait_js(pa, "n => Object.values(VT.app.model.doc.nodes).filter(x => x.type === 'icon').length === n", before + 1)
             good = [n for n in icon_nodes(pa) if n["icon"].startswith("b:")][0]
             check(good["w"] == 96 and good["h"] == 48 and good["text"] == "ふたいろ", f"96x48 (2:1) labelled by file name: {good}")
@@ -288,7 +303,7 @@ def run():
             # ---------------------------------------------------------------- SVG: evil
             step("Alice drops an EVIL SVG (script, onload, javascript: href on a wrapping <a>, external image/use/css/iframe)")
             n0 = len(icon_nodes(pa))
-            drop_files(pa, 1000, 500, [("evil.svg", "image/svg+xml", evil_svg(pport))])
+            svg_file_to_icon(pa, 1000, 500, "evil.svg", evil_svg(pport))
             wait_js(pa, "n => Object.values(VT.app.model.doc.nodes).filter(x => x.type === 'icon').length === n", n0 + 1)
             evil = [n for n in icon_nodes(pa) if n["text"] == "evil"][0]
             for p, who in ((pa, "Alice"), (pb, "Bob")):
@@ -389,14 +404,20 @@ def run():
             wait_js(pa, "() => VT.Icons.mine().length === 2")
             check(pa.locator("#icon-panel .ip-mine").count() == 2, "two マイアイコン in the palette")
 
-            step("a pasted SVG source becomes an icon node (not a text box)")
+            step("a pasted SVG source becomes an attached SVG file (thumbnail card, original kept; not a text box); 'アイコンにする' makes it an icon")
             pa.click("#icon-panel .ip-close")
             n2 = len(icon_nodes(pa))
             pa.mouse.move(300, 850)
             pa.mouse.move(310, 860)
             paste(pa, text=PASTED_SVG)
-            wait_js(pa, "n => Object.values(VT.app.model.doc.nodes).filter(x => x.type === 'icon').length === n", n2 + 1)
+            wait_js(pa, "() => Object.values(VT.app.model.doc.nodes).some(x => x.type === 'file' && VT.app.model.doc.contents[x.contentId].name === 'pasted.svg')")
             check(pa.evaluate("Object.values(VT.app.model.doc.nodes).filter(n => n.type === 'text').length") == 0, "no text box with the SVG source")
+            pid = pa.evaluate("Object.values(VT.app.model.doc.nodes).filter(x => x.type === 'file' && VT.app.model.doc.contents[x.contentId].name === 'pasted.svg')[0].id")
+            click_empty(pa)
+            pbx = box(pa, pid)
+            rclick(pa, pbx["cx"], pbx["cy"])
+            choose(pa, "to-icon")
+            wait_js(pa, "n => Object.values(VT.app.model.doc.nodes).filter(x => x.type === 'icon').length === n", n2 + 1)
 
             # ---------------------------------------------------------------- reload
             step("after a reload everything is still there (nodes, colour, art, マイアイコン)")

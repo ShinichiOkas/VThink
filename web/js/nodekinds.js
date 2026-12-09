@@ -235,9 +235,14 @@ var VT = window.VT || (window.VT = {});
       return [{ key: 'edit', label: n.type === 'image' ? '開く（新しいタブ）' : '取り出す（ダウンロード）', action: function () { VT.Attach.open(id); } }];
     },
     extraItems: function (ctx, id) {
-      var n = ctx.app.model.node(id);
-      return [{ separator: true },
+      var n = ctx.app.model.node(id), c = ctx.app.model.doc.contents[n.contentId];
+      var out = [{ separator: true },
         { key: 'download', label: n.type === 'image' ? 'ダウンロード' : '開く／ダウンロード', action: function () { VT.Attach.download(id); } }];
+      if (n.type === 'file' && VT.Icons && VT.Thumbs && VT.Thumbs.kindOf(c) === 'svg') { // a small plain SVG can be turned into an icon node (strict sanitizing; the colour / resize / マイアイコン features)
+        var why = ctx.lockReason([id], false);
+        out.push(ctx.gate(why, { key: 'to-icon', label: 'アイコンにする（SVG をサニタイズして置き換え）', action: function () { VT.Icons.fileNodeToIcon(id); } }));
+      }
+      return out;
     }
   });
   // a picture can be resized (corner handles, VT.Resize in kinds.js): ratio kept unless Shift, shortest side 24 (the floor of a new picture)
