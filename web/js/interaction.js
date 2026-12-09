@@ -134,12 +134,18 @@ VT.Interaction.prototype.onDown = function (e) {
   }
   if (h.kind === 'edge-seg') { // drag a segment handle of a selected orthogonal line: bend its route (stored as waypoints on release)
     var bd = app.model.edge(h.edgeId), bp = bd && VT.Geo.edgePoints(app.model, bd), bch = bp && bp.ortho && bp.chain;
-    if (!bch || !bch[h.seg + 1] || app.deniedByLock(h.edgeId) || !app.presence.acquire([h.edgeId], 'bend').length) {
+    var curved = !!(bp && bp.curve); // a curved line: its round handle (seg = the waypoint's index, -1 = the middle: a first waypoint)
+    if ((!curved && (!bch || !bch[h.seg + 1])) || app.deniedByLock(h.edgeId) || !app.presence.acquire([h.edgeId], 'bend').length) {
       try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
       return;
     }
     app.sel.only('edge', h.edgeId);
     this.mode = 'bend';
+    if (curved) {
+      this.drag = { edgeId: h.edgeId, seg: h.seg, curve: true, wps: Array.isArray(bd.waypoints) ? bd.waypoints.map(function (q) { return { x: q.x, y: q.y }; }) : [], startWorld: wp, startScreen: sp, dist: 0, moved: false };
+      app.requestRender();
+      return;
+    }
     this.drag = { edgeId: h.edgeId, seg: h.seg, chain: bch, horiz: Math.abs(bch[h.seg].y - bch[h.seg + 1].y) < 1e-6, startWorld: wp, startScreen: sp, dist: 0, moved: false };
     app.requestRender();
     return;
@@ -235,15 +241,19 @@ VT.Interaction.prototype.startMove = function (id, sp, wp, shift) {
 VT.Interaction.prototype.startResize = function (e, h, wp) {
   var app = this.app, n = app.model.node(h.nodeId);
   var drop = function (self) { try { self.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ } };
-  // resizable kinds (picture, doc, class) and manual-size frames (a group with `fixed`, frames.js)
-  if (!n || !(VT.Kinds.get(n).resizable || (n.type === 'group' && n.fixed)) || app.deniedByLock(h.nodeId)) { drop(this); return; }
+  // resizable kinds (picture, doc, class) and frames: a manual-size group (`fixed`) or an auto-size group, which turns manual
+  // (fixed, at the drawn rectangle) with the first move of the drag (frames.js VT.Frames.resizable)
+  var isFrame = !!n && n.type === 'group' && VT.Frames.resizable(app.model.doc.nodes, n);
+  if (!n || !(VT.Kinds.get(n).resizable || isFrame) || app.deniedByLock(h.nodeId)) { drop(this); return; }
   if (!app.presence.acquire([h.nodeId], 'resize').length) { drop(this); return; }
   var cx = h.corner.charAt(1) === 'e' ? n.x + n.w : n.x, cy = h.corner.charAt(0) === 's' ? n.y + n.h : n.y;
   this.mode = 'resize';
   // sdelta: how far layouts above this node draw it from its stored x/y (0 unless it sits in a mind map / tree / grid group);
-  // x/y are written back in STORED terms so a resize does not slide the node against its children
-  var sdelta = { x: n.sx == null ? 0 : n.x - n.sx, y: n.sy == null ? 0 : n.y - n.sy };
-  this.drag = { nodeId: h.nodeId, corner: h.corner, start: { x: n.x, y: n.y, w: n.w, h: n.h }, sdelta: sdelta, off: { x: cx - wp.x, y: cy - wp.y }, startScreen: this.screenPt(e), moved: false };
+  // x/y are written back in STORED terms so a resize does not slide the node against its children.
+  // An auto-size frame has no stored rectangle yet (its drawn one comes from its children): the drawn one becomes the stored one.
+  var autoFix = isFrame && !n.fixed;
+  var sdelta = autoFix ? { x: 0, y: 0 } : { x: n.sx == null ? 0 : n.x - n.sx, y: n.sy == null ? 0 : n.y - n.sy };
+  this.drag = { nodeId: h.nodeId, corner: h.corner, start: { x: n.x, y: n.y, w: n.w, h: n.h }, sdelta: sdelta, autoFix: autoFix, off: { x: cx - wp.x, y: cy - wp.y }, startScreen: this.screenPt(e), moved: false };
   app.sel.only('node', h.nodeId);
   app.requestRender();
 };
@@ -294,7 +304,9 @@ VT.Interaction.prototype.onMove = function (e) {
     d.moved = true;
     var rk = VT.Kinds.get(rn), keep = !!rk.keepAspect && !shiftOf(e);
     var r = VT.Resize.rect(d.start, d.corner, { x: wp.x + d.off.x, y: wp.y + d.off.y }, VT.Resize.limits(rn, app.model.doc.contents[rn.contentId]), keep);
-    app.model.apply({ type: 'updateNode', id: d.nodeId, patch: { x: r.x - d.sdelta.x, y: r.y - d.sdelta.y, w: r.w, h: r.h } });
+    var rpatch = { x: r.x - d.sdelta.x, y: r.y - d.sdelta.y, w: r.w, h: r.h };
+    if (d.autoFix) rpatch.fixed = true; // an auto-size frame becomes a manual-size one at the first move
+    app.model.apply({ type: 'updateNode', id: d.nodeId, patch: rpatch });
     var tx = d.corner.charAt(1) === 'e' ? r.x + r.w : r.x, ty = d.corner.charAt(0) === 's' ? r.y + r.h : r.y;
     app.ui.resizeTip = { x: tx, y: ty, text: r.w + ' × ' + r.h + (rk.keepAspect ? (shiftOf(e) ? '  縦横比: 自由' : '  縦横比を保つ（Shift で自由）') : '') };
     app.requestRender();
@@ -303,6 +315,14 @@ VT.Interaction.prototype.onMove = function (e) {
     if (!be) { this.cancel(); return; } // the line was deleted by someone else meanwhile
     if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
     d.moved = true;
+    if (d.curve) { // a curved line: the curve is pulled through the pointer (the round handle = one waypoint)
+      var cw = d.wps.slice(), cp = { x: Math.round(wp.x), y: Math.round(wp.y) };
+      if (d.seg < 0) cw = [cp]; else cw[d.seg] = cp;
+      d.dist = 1;
+      app.ui.bend = { edgeId: d.edgeId, waypoints: cw };
+      app.requestRender();
+      return;
+    }
     d.dist = Math.round(d.horiz ? wp.y - d.startWorld.y : wp.x - d.startWorld.x); // the segment only moves sideways
     app.ui.bend = { edgeId: d.edgeId, waypoints: VT.Route.dragSegment(d.chain, d.seg, d.dist) };
     app.requestRender();
@@ -383,6 +403,7 @@ VT.Interaction.prototype.onUp = function (e) {
   } else if (mode === 'resize') {
     app.presence.release();
     app.ui.resizeTip = null;
+    if (d && d.autoFix && d.moved) app.toast('枠を手動サイズにしました（「枠を自動サイズに戻す」で戻せます）');
   } else if (mode === 'marquee') {
     app.ui.marquee = null;
   } else if (mode === 'link') {
@@ -493,7 +514,11 @@ VT.Interaction.prototype.cancel = function () {
   if (mode === 'resize' && d) { // lost the lock to someone else (or the picture is gone): put the size back
     this.app.presence.release();
     this.app.ui.resizeTip = null;
-    if (d.moved && this.app.model.node(d.nodeId)) this.app.model.apply({ type: 'updateNode', id: d.nodeId, patch: { x: d.start.x - d.sdelta.x, y: d.start.y - d.sdelta.y, w: d.start.w, h: d.start.h } });
+    if (d.moved && this.app.model.node(d.nodeId)) {
+      var back = { x: d.start.x - d.sdelta.x, y: d.start.y - d.sdelta.y, w: d.start.w, h: d.start.h };
+      if (d.autoFix) back.fixed = null; // an auto-size frame goes back to auto-size
+      this.app.model.apply({ type: 'updateNode', id: d.nodeId, patch: back });
+    }
   }
   this.app.requestRender();
 };

@@ -75,16 +75,24 @@ VT.Route = {
 
   // Same shape as VT.Geo.edgePoints: { x1, y1, x2, y2, pts, mx, my } plus ortho:true and, for the handles, the chain
   // (pts without the two meeting points). Null when an end is missing.
-  edgePoints: function (model, e) {
-    var Geo = VT.Geo, a = model.node(e.from.nodeId), b = model.node(e.to.nodeId);
+  // Both ends of a line ({ ea, eb }, see end()); null when a box is missing. Shared by the orthogonal and the curved route.
+  ends: function (model, e) {
+    var Geo = VT.Geo, a = model.node(e.from.nodeId), b = model.node(e.to.nodeId), ea, eb;
     if (!a || !b) return null;
-    var ia = Geo.isInside(model, e.to.nodeId, e.from.nodeId), ib = Geo.isInside(model, e.from.nodeId, e.to.nodeId), ea, eb;
+    var ia = Geo.isInside(model, e.to.nodeId, e.from.nodeId), ib = Geo.isInside(model, e.from.nodeId, e.to.nodeId);
     if (ia || ib) { // a group and a box inside it: the group's end leaves toward the inside (unless its anchor is fixed)
       if (ia) { ea = this.end(a, e.from, b, true, true); eb = this.end(b, e.to, { x: ea.p.x, y: ea.p.y, w: 0, h: 0 }, false, true); }
       else { eb = this.end(b, e.to, a, true, true); ea = this.end(a, e.from, { x: eb.p.x, y: eb.p.y, w: 0, h: 0 }, false, true); }
     } else {
       ea = this.end(a, e.from, b); eb = this.end(b, e.to, a);
     }
+    return { ea: ea, eb: eb };
+  },
+
+  edgePoints: function (model, e) {
+    var Geo = VT.Geo, es = this.ends(model, e);
+    if (!es) return null;
+    var ea = es.ea, eb = es.eb;
     var chain = Array.isArray(e.waypoints) ? this.through(ea, eb, e.waypoints) : this.auto(model, e, ea, eb);
     var pts = [ea.p], all = chain.concat([eb.p]);
     for (var i = 0; i < all.length; i++) { // a stub-less end repeats its point: draw it once (an arrowhead needs a real last segment)
@@ -283,11 +291,49 @@ VT.Route = {
   }
 };
 
+// ---------- curved lines (route: 'curve') ----------
+// A smooth line: a cubic Bezier from one end to the other. Each end leaves its box along the side's normal (the same ends as
+// the orthogonal route: ends()), so two facing sides give an S, two sides at right angles an arc. With `waypoints` the curve
+// is a spline through them (the tangent at a waypoint follows its two neighbours; the two ends keep the box normals). The result
+// is the Bezier sampled into a polyline (CURVE_STEP world units per piece at most), so every reader of VT.Geo.edgePoints (drawing,
+// arrowheads that follow the last piece, the click area, the label at the middle, locks, marquee) works on it unchanged.
+VT.Route.CURVE_STEP = 6;
+
+VT.Route.curvePath = function (model, e) {
+  var es = this.ends(model, e);
+  if (!es) return null;
+  var ea = es.ea, eb = es.eb, P = [ea.p], wps = Array.isArray(e.waypoints) ? e.waypoints : [], i;
+  for (i = 0; i < wps.length; i++) if (wps[i] && isFinite(wps[i].x) && isFinite(wps[i].y)) P.push({ x: +wps[i].x, y: +wps[i].y });
+  P.push(eb.p);
+  return { pts: this.spline(P, ea.d, { x: -eb.d.x, y: -eb.d.y }), curve: true };
+};
+
+// Points P[0..n-1] -> a smooth polyline. d0 = the unit direction the curve leaves P[0] in, d1 = the one it arrives at P[n-1] in.
+VT.Route.spline = function (P, d0, d1) {
+  var n = P.length, u = [], i, out = [{ x: P[0].x, y: P[0].y }];
+  var unit = function (x, y, dflt) { var l = Math.hypot(x, y); return l < 1e-9 ? dflt : { x: x / l, y: y / l }; };
+  u[0] = d0; u[n - 1] = d1;
+  for (i = 1; i < n - 1; i++) u[i] = unit(P[i + 1].x - P[i - 1].x, P[i + 1].y - P[i - 1].y, d0);
+  for (i = 0; i + 1 < n; i++) {
+    var a = P[i], b = P[i + 1], L = Math.hypot(b.x - a.x, b.y - a.y), first = i === 0, last = i + 2 === n;
+    var ha = Math.max(first ? 30 : 0, L * (first ? 0.4 : 0.33)), hb = Math.max(last ? 30 : 0, L * (last ? 0.4 : 0.33));
+    var c1 = { x: a.x + u[i].x * ha, y: a.y + u[i].y * ha }, c2 = { x: b.x - u[i + 1].x * hb, y: b.y - u[i + 1].y * hb };
+    var steps = Math.max(12, Math.min(60, Math.ceil((L + ha + hb) / this.CURVE_STEP)));
+    for (var k = 1; k <= steps; k++) {
+      var t = k / steps, m = 1 - t, w0 = m * m * m, w1 = 3 * m * m * t, w2 = 3 * m * t * t, w3 = t * t * t;
+      out.push({ x: w0 * a.x + w1 * c1.x + w2 * c2.x + w3 * b.x, y: w0 * a.y + w1 * c1.y + w2 * c2.y + w3 * b.y });
+    }
+  }
+  return out;
+};
+
 // The one routing mechanism: the base edge kind's route hook (kinds.js). It runs first in the chain, so a derived edge kind's
 // own route hook (H0) sees the orthogonal path and may refine it. An edge with route 'ortho' (own attribute, or a kind default)
-// is laid out here; every other edge keeps the straight path.
+// is laid out here, 'curve' is drawn as a smooth curve (above); every other edge keeps the straight path.
 VT.EdgeKinds.specs.line.route = function (model, e) {
-  if (VT.EdgeKinds.attr(e, 'route') !== 'ortho') return null;
+  var rt = VT.EdgeKinds.attr(e, 'route');
+  if (rt === 'curve') return VT.Route.curvePath(model, e);
+  if (rt !== 'ortho') return null;
   return VT.Route.edgePoints(model, e);
 };
 VT.EdgeKinds.resolved = {};

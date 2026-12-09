@@ -266,7 +266,7 @@ VT.View.prototype.renderGroups = function (model, ui, cam) {
     VT.View.applyGroupFrame(o, n, ui.selection.nodes[gid] ? 1 : 0, cam);
     var rzw = g._rzwrap; // a manual-size frame: corner handles like a picture (kinds.js VT.Resize)
     rzw.setAttribute('transform', 'translate(' + n.x + ',' + n.y + ')');
-    if (n.fixed) VT.Resize.render(this, rzw, n, ui, cam); else if (rzw._rz) rzw._rz.style.display = 'none';
+    if (VT.Frames.resizable(nodes, n)) VT.Resize.render(this, rzw, n, ui, cam); else if (rzw._rz) rzw._rz.style.display = 'none'; // auto-size too: a corner drag makes it manual
     g.setAttribute('data-fixed', n.fixed ? '1' : '0');
     var gp = [[n.x + n.w / 2, n.y], [n.x + n.w, n.y + n.h / 2], [n.x + n.w / 2, n.y + n.h], [n.x, n.y + n.h / 2]];
     for (var hj = 0; hj < 4; hj++) {
@@ -384,8 +384,26 @@ VT.View.prototype.renderEdgeSegs = function (model, ui, cam) {
   for (var id in ui.selection.edges) {
     var e = model.edge(id), p = e && VT.Geo.edgePoints(model, VT.View.edgeFor(ui, e));
     var lk = ui.locks && ui.locks[id];
-    if (!p || !p.ortho || (lk && lk.clientID !== ui.me)) continue;
+    if (!p || !(p.ortho || p.curve) || (lk && lk.clientID !== ui.me)) continue;
     if (ui.reconnect && ui.reconnect.edgeId === id) continue;
+    if (p.curve) { // a curved line: one round handle on each waypoint, or (no waypoints yet) in the middle; dragging pulls the curve through the pointer
+      var ee = VT.View.edgeFor(ui, e), cw = Array.isArray(ee.waypoints) ? ee.waypoints : [], cs = [];
+      cw.forEach(function (q, qi) { if (q && isFinite(q.x) && isFinite(q.y)) cs.push({ i: qi, x: +q.x, y: +q.y }); });
+      if (!cw.length) cs.push({ i: -1, x: p.mx, y: p.my });
+      for (var ci = 0; ci < cs.length; ci++) {
+        var ckey = id + '|c' + cs[ci].i;
+        want[ckey] = true;
+        var cr = this.edgeSegEls[ckey];
+        if (!cr) {
+          cr = this.el('rect', { 'class': 'edge-seg', 'data-edge-id': id, 'data-seg': cs[ci].i, 'data-axis': 'c' }, L);
+          this.edgeSegEls[ckey] = cr;
+        }
+        cr.setAttribute('x', cs[ci].x - sz / 2); cr.setAttribute('y', cs[ci].y - sz / 2);
+        cr.setAttribute('width', sz); cr.setAttribute('height', sz); cr.setAttribute('rx', sz / 2); cr.setAttribute('ry', sz / 2);
+        cr.setAttribute('stroke-width', 1.5 / cam.k);
+      }
+      continue;
+    }
     var segs = VT.Route.segments(p.chain);
     for (var i = 0; i < segs.length; i++) {
       var sg = segs[i];
