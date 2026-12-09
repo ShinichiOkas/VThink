@@ -46,12 +46,9 @@
 
 ## 確かめ（E2E）
 
-<<<<<<< HEAD
 - `.venv\Scripts\python tests\e2e\version_badge.py` … バッジの表示・クリックでコピー、web/ のファイルを触ると「サーバーが古いコード」の帯、サーバーを立て直すと「新しい版があります」の帯と［再読み込み］
-=======
-- `.venvScriptspython testse2eux_edge_style.py` … Alice と Bob で、線の線種・太さ・矢印・色を右クリックメニューから（複数の線を 1 回で・Ctrl+Z 1 回・A キーの切り替え・再起動で残る）
-- `.venvScriptspython testse2eux_node_style.py` … Alice と Bob で、箱のフォント・文字色・背景色・枠線を右クリックメニューから（computed style・サイズ変更で線が枠に付く・化身で文字の見た目は共通／枠は別・再起動で残る・触っていない箱は今までの見た目）
->>>>>>> 87db96a (ux_node_style e2e; README/spec/help for node styling)
+- `.venv\Scripts\python tests\e2e\ux_edge_style.py` … Alice と Bob で、線の線種・太さ・矢印・色を右クリックメニューから（複数の線を 1 回で・Ctrl+Z 1 回・A キーの切り替え・再起動で残る）
+- `.venv\Scripts\python tests\e2e\ux_node_style.py` … Alice と Bob で、箱のフォント・文字色・背景色・枠線を右クリックメニューから（computed style・サイズ変更で線が枠に付く・化身で文字の見た目は共通／枠は別・再起動で残る・触っていない箱は今までの見た目）
 - `.venv\Scripts\python tests\e2e\ux_menu_groups.py` … Alice と Bob で、右クリックメニュー（グループにする・レイアウト・自由で並びが維持される・Ctrl+Z・グループの枠からの線とラベル・グループと箱を範囲選択して一緒に動かす・Delete と Ctrl+Z・揃える／等間隔・右ドラッグは移動・ロック中は灰色）
 - `.venv\Scripts\python tests\e2e\ux_create.py` … マウスだけで `no name` の箱を次々作る（キー操作なし）、打って置き換える、空で確定しても消えない
 - `.venv\Scripts\python tests\e2e\stage4_layouts.py` … Alice と Bob で、連関図のグループをマインドマップ→ツリー→グリッド→自由と切り替える（自由に切り替えても並びが維持される・重なり無し・Bob と同じ位置・自由に戻すと元の位置）、中心の箱から線を引くと自動で並ぶ、レイアウトの違う 2 グループ、整列して自由に、Ctrl+Z、再起動で残る、配置関数が決定的であること
