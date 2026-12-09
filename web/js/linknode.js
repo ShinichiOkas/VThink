@@ -51,7 +51,13 @@ VT.LinkNode = (function () {
   // ---------- what the host knows about a URL (title, picture) ----------
   function request(url, refresh) {
     var entry = L.cache[url];
-    function done(patch) { Object.keys(patch).forEach(function (k) { entry[k] = patch[k]; }); entry.id = ++L.uid; if (VT.app) VT.app.requestRender(); }
+    function done(patch) {
+      Object.keys(patch).forEach(function (k) { entry[k] = patch[k]; });
+      entry.id = ++L.uid; entry.at = Date.now();
+      var w = entry.waiters; entry.waiters = null;
+      if (VT.app) VT.app.requestRender();
+      (w || []).forEach(function (fn) { fn(entry); });
+    }
     var tries = 0;
     function ask(first) {
       fetch('/api/link', {
@@ -62,7 +68,7 @@ VT.LinkNode = (function () {
         throw new Error('HTTP ' + r.status);
       }).then(function (x) {
         var j = x.j || {};
-        if (j.state === 'pending' && ++tries < 60) { setTimeout(function () { ask(false); }, 1500); return; }
+        if (j.state === 'pending' && ++tries < 100) { setTimeout(function () { ask(false); }, 1500); return; }
         if (j.state === 'ok') done({ state: 'ok', title: j.title || '', hash: j.hash || '', thumb: !!j.thumb, v: j.v || 0, why: '' });
         else done({ state: 'none', why: j.why || '', title: j.title || '' });
       }).catch(function () { if (++tries < 3) setTimeout(function () { ask(false); }, 2000); else done({ state: 'none', why: 'error' }); });
@@ -72,27 +78,27 @@ VT.LinkNode = (function () {
   L.info = function (url) {
     if (!L.safeUrl(url)) return { state: 'none', id: 0, why: 'bad url' };
     var e = L.cache[url];
-    if (e) return e;
+    if (e && !(e.state === 'none' && e.at && Date.now() - e.at > 30000)) return e; // (a 'none' is asked again after a while: the host may have changed its settings)
     e = L.cache[url] = { state: 'pending', id: ++L.uid, title: '', thumb: false };
     request(url, false);
     return e;
   };
+  function settled(entry, fn) { // call fn(entry) when the host's answer for this entry is in (at once when it already is)
+    if (entry.state !== 'pending') fn(entry); else (entry.waiters = entry.waiters || []).push(fn);
+  }
   L.refresh = function (nodeId) { // "サムネイルを更新": the host makes the picture again; the new version is written to the node so everybody reloads
     var app = VT.app, n = app.model.node(nodeId), c = n && app.model.doc.contents[n.contentId];
     if (!c || !L.safeUrl(c.url)) return;
     var e = L.cache[c.url] = { state: 'pending', id: ++L.uid, title: '', thumb: false };
     app.requestRender();
     request(c.url, true);
-    var tries = 0;
-    (function waitDone() {
-      var cur = L.cache[c.url];
-      if (cur !== e) return;
-      if (cur.state === 'pending' && ++tries < 120) { setTimeout(waitDone, 1000); return; }
-      if (cur.state === 'ok' && cur.v && String(cur.v) !== String(c.tv || '')) {
+    settled(e, function (cur) {
+      var now = app.model.doc.contents[n.contentId];
+      if (now && cur.state === 'ok' && cur.v && String(cur.v) !== String(now.tv || '')) {
         app.history.mark();
         app.model.apply({ type: 'updateContent', id: n.contentId, patch: { tv: String(cur.v) } });
       }
-    })();
+    });
   };
 
   // ---------- the node ----------
@@ -107,17 +113,14 @@ VT.LinkNode = (function () {
     app.sel.only('node', nid);
     app.requestRender();
     // the creator's client writes the page title once it is known (everybody else gets it through the sync)
-    var e = L.info(url), tries = 0;
-    (function waitTitle() {
-      var cur = L.cache[url] || e;
-      if (cur.state === 'pending' && ++tries < 90) { setTimeout(waitTitle, 1000); return; }
+    settled(L.info(url), function (cur) {
       var c = app.model.doc.contents[cid];
-      if (!c) return;
-      var patch = {};
-      if (cur.state === 'ok' && cur.v && String(cur.v) !== String(c.tv || '')) patch.tv = String(cur.v);
-      if (Object.keys(patch).length) { app.model.apply({ type: 'updateContent', id: cid, patch: patch }); }
-      if (cur.state === 'ok' && cur.title && !String(c.text || '').trim()) app.model.apply({ type: 'setText', contentId: cid, text: cur.title });
-    })();
+      if (!c || cur.state !== 'ok') return;
+      var ops = [];
+      if (cur.v && String(cur.v) !== String(c.tv || '')) ops.push({ type: 'updateContent', id: cid, patch: { tv: String(cur.v) } });
+      if (cur.title && !String(c.text || '').trim()) ops.push({ type: 'setText', contentId: cid, text: cur.title });
+      if (ops.length) app.model.apply({ type: 'batch', ops: ops });
+    });
     return nid;
   };
 
@@ -190,6 +193,8 @@ VT.LinkNode = (function () {
   // host settings (right-click the canvas > 表示)
   L.setCaps = function (c, hostPage) {
     if (!c) return;
+    var changed = L.caps.enabled !== !!c.enabled || L.caps.private !== !!c.private;
+    if (changed) Object.keys(L.cache).forEach(function (u) { if (L.cache[u].state === 'none') delete L.cache[u]; }); // the host switched something: 'no picture' answers are stale
     L.caps = { enabled: !!c.enabled, private: !!c.private, detected: c.detected !== false, browser: !!c.browser, hostPage: hostPage != null ? !!hostPage : L.caps.hostPage };
     if (VT.app) VT.app.requestRender();
   };
@@ -286,7 +291,7 @@ VT.LinkNode = (function () {
       if (e.detail > 1) return; // the second click of a double-click edits (interaction.js), it does not open again
       if (app.editor.isEditing() || e.shiftKey || e.altKey) return;
       var t = L.targetAt(e);
-      if (t && t.url) { e.preventDefault(); L.open(t.url); }
+      if (t && t.url) { e.preventDefault(); if (/^mailto:[^\s]+$/i.test(t.url)) window.open(t.url, '_self'); else L.open(t.url); } // (a Markdown link may be mailto:)
     });
     // pointing at something that opens: a hand
     svg.addEventListener('pointermove', function (e) {

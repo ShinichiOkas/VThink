@@ -260,6 +260,10 @@ function create(env) {
         if (url.searchParams.get('sheet') !== sh.sheet) { res.writeHead(403); res.end(); return; }
         if (env.handleThumb(req, res, p, url)) return;
       }
+      if (p === '/api/link' || p.startsWith('/linkthumb/')) { // link nodes (server/linkthumb.js): POST needs the header, the picture is cache-only; the picture must be asked for with this invitation's sheet
+        if (p !== '/api/link' && url.searchParams.get('sheet') !== sh.sheet) { res.writeHead(403); res.end(); return; }
+        if (env.handleLink(req, res, p, url)) return;
+      }
       const ms = /^\/s\/([^/]+)\/?$/.exec(p);
       if (ms) {
         if (ms[1] !== sh.sheet) { infoPage(res, 403, 'この招待では開けないシートです。'); return; }
