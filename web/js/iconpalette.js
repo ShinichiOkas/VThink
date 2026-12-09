@@ -50,15 +50,18 @@ VT.IconPalette = (function () {
     });
   };
 
+  // the label of a placed bundled icon: its name, a "A／B" name on two lines (narrower under the icon)
+  P.labelOf = function (name) { return String(name || '').replace(/／/g, '\n'); };
+
   P.placeDropped = function (d, wp) {
     var I = VT.Icons;
     if (d.kind === 'mine') { var m = I.mine().filter(function (x) { return x.id === d.id; })[0]; if (m) I.placeMine(m, wp.x, wp.y); }
-    else if (I.isId(d.id)) I.place(d.id, d.name, wp.x, wp.y);
+    else if (I.isId(d.id)) I.place(d.id, P.labelOf(d.name), wp.x, wp.y);
   };
   P.placeClicked = function (d) {
     var I = VT.Icons;
     if (d.kind === 'mine') { var m = I.mine().filter(function (x) { return x.id === d.id; })[0]; if (m) I.placeMine(m); }
-    else if (I.isId(d.id)) I.placeAtCenter(d.id, d.name);
+    else if (I.isId(d.id)) I.placeAtCenter(d.id, P.labelOf(d.name));
   };
 
   P.importFiles = function (files) {

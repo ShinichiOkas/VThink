@@ -103,12 +103,27 @@ VT.SvgSanitize = (function () {
       }
       return node;
     }
+    node.k = copyKids(el, ctx, depth + 1);
+    return node;
+  }
+
+  // <a> and <switch> only wrap other shapes: the wrapper goes (its href / handlers with it), its children are checked on their own
+  var UNWRAP = { a: 1, 'switch': 1 };
+
+  // the sanitized copies of el's element children (an unwrapped wrapper contributes its children)
+  function copyKids(el, ctx, depth) {
+    var out = [];
     for (var ch = el.firstChild; ch; ch = ch.nextSibling) {
       if (ch.nodeType !== 1) continue;
-      var kid = copy(ch, ctx, depth + 1);
-      if (kid) node.k.push(kid);
+      if (ch.namespaceURI === NS && UNWRAP[ch.localName.toLowerCase()]) {
+        if (depth > MAX_DEPTH) { ctx.over = true; continue; }
+        Array.prototype.push.apply(out, copyKids(ch, ctx, depth + 1));
+        continue;
+      }
+      var k = copy(ch, ctx, depth);
+      if (k) out.push(k);
     }
-    return node;
+    return out;
   }
 
   function parse(text) {
@@ -122,12 +137,7 @@ VT.SvgSanitize = (function () {
     }
     var vb = parseViewBox(root);
     if (!vb) return { ok: false, error: 'SVG の大きさ（viewBox）がありません' };
-    var ctx = { count: 0, over: false }, kids = [];
-    for (var ch = root.firstChild; ch; ch = ch.nextSibling) {
-      if (ch.nodeType !== 1) continue;
-      var k = copy(ch, ctx, 1);
-      if (k) kids.push(k);
-    }
+    var ctx = { count: 0, over: false }, kids = copyKids(root, ctx, 1);
     if (ctx.over) return { ok: false, error: 'SVG が複雑すぎます' };
     if (!kids.length) return { ok: false, error: '描ける図形がありません' };
     // the root's own paint attributes (fill="#000" on <svg>) are kept as an implicit group

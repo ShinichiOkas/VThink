@@ -111,15 +111,14 @@ VT.Icons = (function () {
     // right-click: "アイコン色" next to 背景色, and (imported icons) "マイアイコンに登録"
     menu: function (ctx, items, id) {
       var app = ctx.app, n = app.model.node(id), why = ctx.lockReason([id], false);
-      var cur = n.icolor == null ? '' : n.icolor, at = -1;
-      items.forEach(function (it, i) { if (it.key === 'bg') at = i; });
+      var cur = n.icolor == null ? '' : n.icolor, atBg = -1, atLink = -1;
+      items.forEach(function (it, i) { if (it.key === 'bg') atBg = i; if (it.key === 'link') atLink = i; });
       var color = ctx.gate(why, { key: 'icolor', label: 'アイコン色', submenu: ctx.colorItems('icolor', cur, function (v) { app.setNodeAttr([id], { icolor: v }); }, why) });
-      var extra = [color];
-      if (BLOB_RE.test(n.icon || '')) {
-        extra.push({ key: 'icon-register', label: 'マイアイコンに登録', action: function () { I.registerMineFromNode(id); } });
-      }
+      var extra = [];
+      if (BLOB_RE.test(n.icon || '')) extra.push({ key: 'icon-register', label: 'マイアイコンに登録', action: function () { I.registerMineFromNode(id); } });
       extra.push({ key: 'icon-palette', label: 'アイコンパレットを開く', action: function () { VT.IconPalette && VT.IconPalette.open(); } });
-      items.splice.apply(items, [at + 1, 0].concat(extra));
+      items.splice.apply(items, [atLink < 0 ? items.length : atLink + 1, 0].concat(extra)); // after 線を引く… (later index first, so atBg stays valid)
+      items.splice(atBg + 1, 0, color); // right after 背景色
     }
   });
 
@@ -144,8 +143,20 @@ VT.Icons = (function () {
   I.nextCenter = function () {
     var app = VT.app, r = app.svg.getBoundingClientRect(), cam = app.camera;
     var panel = document.getElementById('icon-panel'), pw = panel && panel.style.display !== 'none' ? panel.getBoundingClientRect().width : 0;
-    var cx = (r.width - pw) / 2, cy = r.height / 2, k = I.cascade = ((I.cascade || 0) + 1) % 8, off = (k - 1) * 28;
-    return { x: (cx - cam.x) / cam.k + off / cam.k, y: (cy - cam.y) / cam.k + off / cam.k };
+    var cx = ((r.width - pw) / 2 - cam.x) / cam.k, cy = (r.height / 2 - cam.y) / cam.k, N = VT.app.model.doc.nodes;
+    // slots of a 4-wide grid around the middle, in reading order: the first one no existing node (with its label) sits on
+    var D = I.DEFAULT_SIZE, pitchX = D + 96, pitchY = D + 56, pick = null;
+    for (var k = 0; k < 64 && !pick; k++) {
+      var p = { x: cx + ((k % 4) - 1.5) * pitchX, y: cy + (Math.floor(k / 4) - 1) * pitchY };
+      var hit = false;
+      for (var id in N) {
+        var n = N[id];
+        if (n.type === 'group' || n.type === 'table') continue;
+        if (p.x + D / 2 + 20 > n.x && p.x - D / 2 - 20 < n.x + n.w && p.y + D / 2 + 30 > n.y && p.y - D / 2 - 10 < n.y + n.h + 28) { hit = true; break; }
+      }
+      if (!hit) pick = p;
+    }
+    return pick || { x: cx, y: cy };
   };
   I.placeAtCenter = function (id, name) { var p = I.nextCenter(); return I.place(id, name, p.x, p.y); };
 
