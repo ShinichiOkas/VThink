@@ -57,6 +57,19 @@ html, body {
 .edge .hit { stroke: transparent; stroke-width: 10; fill: none; pointer-events: stroke; cursor: pointer; }
 .edge.selected .line { stroke: #2b7de9; stroke-width: 2.5; }
 
+/* stage 3: edge labels, arrowheads, fixed anchors */
+.edge .arrow { fill: #555; stroke: none; pointer-events: none; }
+.edge.selected .arrow { fill: #2b7de9; }
+.edge .edge-label { cursor: pointer; }
+.edge .label-bg { fill: #f7f7f4; stroke: #d0d0c8; stroke-width: 0.8; }
+.edge.selected .label-bg { stroke: #2b7de9; }
+.edge .label-text { font-size: 14px; fill: #222; pointer-events: none; }
+.edge.editing .edge-label { display: none; }
+.edge.locked .hit, .edge.locked .edge-label { cursor: not-allowed; }
+.editor.edge-label-editor { border-width: 1.5px; text-align: center; }
+.node.drop-target .handle { opacity: 1; }
+.node .handle.drop-anchor { fill: #e5484d; }
+
 .temp-line { stroke: #2b7de9; stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
 .marquee { fill: rgba(43, 125, 233, 0.08); stroke: #2b7de9; stroke-width: 1; stroke-dasharray: 4 3; pointer-events: none; }
 .guide { stroke: #e5484d; stroke-width: 1; stroke-dasharray: 4 3; pointer-events: none; }

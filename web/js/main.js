@@ -13,7 +13,7 @@ var VT = window.VT || (window.VT = {});
     ydoc: ydoc,
     model: new VT.Model(ydoc),
     camera: VT.Storage.loadCamera(sheet) || { x: 0, y: 0, k: 1 },
-    ui: { selection: { nodes: {}, edges: {} }, editingId: null, guides: [], tempLine: null, dropTargetId: null, marquee: null, locks: {}, peers: [] },
+    ui: { selection: { nodes: {}, edges: {} }, editingId: null, editingEdgeId: null, dropAnchor: null, guides: [], tempLine: null, dropTargetId: null, marquee: null, locks: {}, peers: [] },
     synced: false,
     status: 'connecting',
     user: VT.Storage.loadUser()
@@ -84,14 +84,24 @@ var VT = window.VT || (window.VT = {});
     return nid;
   };
 
-  app.connect = function (fromId, toId) {
+  // toAnchor: 'n'|'e'|'s'|'w' when the line was dropped on one of the target's handles
+  app.connect = function (fromId, toId, toAnchor) {
     if (fromId === toId) return null;
     var id = VT.newId('e');
     app.model.apply({
       type: 'addEdge',
-      edge: { id: id, from: { nodeId: fromId, anchor: 'auto' }, to: { nodeId: toId, anchor: 'auto' }, label: '' }
+      edge: { id: id, from: { nodeId: fromId, anchor: 'auto' }, to: { nodeId: toId, anchor: toAnchor || 'auto' }, label: '', dir: 'forward' }
     });
     return id;
+  };
+
+  // A on a selected edge: arrowheads forward -> both -> none -> forward (synced)
+  app.cycleEdgeDir = function (edgeId) {
+    var e = app.model.edge(edgeId);
+    if (!e || app.deniedByLock(edgeId)) return;
+    var next = { forward: 'both', both: 'none', none: 'forward' }[e.dir || 'forward'] || 'forward';
+    app.model.apply({ type: 'updateEdge', id: edgeId, patch: { dir: next } });
+    app.toast({ forward: '矢印: →', both: '矢印: ↔', none: '矢印: なし' }[next]);
   };
 
   app.editor = new VT.Editor(app, document.getElementById('editor'));
@@ -100,7 +110,7 @@ var VT = window.VT || (window.VT = {});
   // lost a simultaneous grab to someone with a lower clientID: stop what we were doing
   app.onLockLost = function (nodeId, winner) {
     app.interaction.dropFromGroup(nodeId); // that box stays with the winner; the rest of my group keeps moving
-    if (app.editor.nodeId === nodeId) app.editor.commit();
+    if (app.editor.nodeId === nodeId || app.editor.edgeId === nodeId) app.editor.commit();
     app.toast(winner.name + ' さんが先に掴みました');
   };
 

@@ -44,6 +44,23 @@ VT.Geo = {
     var p1 = VT.Geo.endPoint(a, e.from.anchor, VT.Geo.refPoint(b, e.to.anchor));
     var p2 = VT.Geo.endPoint(b, e.to.anchor, VT.Geo.refPoint(a, e.from.anchor));
     return { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y };
+  },
+
+  // Box (world units) of an edge label centered on the line's midpoint.
+  // Empty text still gets a small box (used by the editor and the lock tag).
+  labelBox: function (p, text) {
+    var T = VT.Text, m = T.measureLabel(text);
+    var cx = (p.x1 + p.x2) / 2, cy = (p.y1 + p.y2) / 2;
+    return { cx: cx, cy: cy, x: cx - m.w / 2, y: cy - m.h / 2, w: m.w, h: m.h, lines: m.lines };
+  },
+
+  // Filled triangle path with its tip at (x2,y2), pointing from (x1,y1).
+  arrowPath: function (x1, y1, x2, y2, size) {
+    var dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy);
+    if (len < 1e-6) return '';
+    var ux = dx / len, uy = dy / len, s = size, hw = size * 0.45;
+    var bx = x2 - ux * s, by = y2 - uy * s;
+    return 'M' + x2 + ',' + y2 + ' L' + (bx - uy * hw) + ',' + (by + ux * hw) + ' L' + (bx + uy * hw) + ',' + (by - ux * hw) + ' Z';
   }
 };
 
@@ -65,6 +82,21 @@ VT.Text = {
       this._ctxSmall.font = '12px ' + this.FONT_FAMILY;
     }
     return Math.ceil(this._ctxSmall.measureText(text || '').width);
+  },
+
+  // Size of an edge label (same font as boxes, tighter padding, no minimum box).
+  LABEL_PAD_X: 5,
+  LABEL_PAD_Y: 2,
+  measureLabel: function (text) {
+    if (!this._ctx) this.measure('');
+    var lines = (text || '').split('\n');
+    var maxW = 0;
+    for (var i = 0; i < lines.length; i++) maxW = Math.max(maxW, this._ctx.measureText(lines[i]).width);
+    return {
+      lines: lines,
+      w: Math.max(24, Math.ceil(maxW) + this.LABEL_PAD_X * 2),
+      h: lines.length * this.LINE_H + this.LABEL_PAD_Y * 2
+    };
   },
 
   measure: function (text) {

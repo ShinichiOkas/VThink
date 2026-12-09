@@ -48,7 +48,8 @@ VT.View.prototype.renderLocks = function (model, ui, cam, me) {
   var locks = ui.locks || {};
   for (var id in locks) {
     var l = locks[id], n = model.node(id);
-    if (!n || l.clientID === me) continue;
+    if (l.clientID === me) continue;
+    if (!n) { this.renderEdgeLock(model, id, l, cam); continue; }
     var pad = 3 / cam.k;
     this.el('rect', {
       'class': 'lock-outline', 'data-node-id': id, x: n.x - pad, y: n.y - pad, width: n.w + pad * 2, height: n.h + pad * 2,
@@ -62,6 +63,24 @@ VT.View.prototype.renderLocks = function (model, ui, cam, me) {
     var t = this.el('text', { 'class': 'lock-label', x: 6, y: -7 }, g);
     t.textContent = label;
   }
+};
+
+// Someone else is editing an edge's label: outline the label (even while still empty)
+// in the holder's color and put the name tag above it.
+VT.View.prototype.renderEdgeLock = function (model, id, l, cam) {
+  var e = model.edge(id), p = e && VT.Geo.edgePoints(model, e);
+  if (!p) return;
+  var L = this.layerLocks, b = VT.Geo.labelBox(p, e.label || ''), pad = 3 / cam.k;
+  this.el('rect', {
+    'class': 'lock-outline', 'data-edge-id': id, x: b.x - pad, y: b.y - pad, width: b.w + pad * 2, height: b.h + pad * 2,
+    rx: 4, ry: 4, stroke: l.color, 'stroke-width': 2.5 / cam.k
+  }, L);
+  var g = this.el('g', { 'class': 'lock-tag', 'data-edge-id': id, transform: 'translate(' + (b.x - pad) + ',' + (b.y - pad) + ') scale(' + (1 / cam.k) + ')' }, L);
+  var label = (l.name || '?') + ' 編集中';
+  var w = VT.Text.measureSmall(label) + 12;
+  this.el('rect', { x: 0, y: -20, width: w, height: 18, rx: 4, ry: 4, fill: l.color }, g);
+  var t = this.el('text', { 'class': 'lock-label', x: 6, y: -7 }, g);
+  t.textContent = label;
 };
 
 // Other people's cursors with their names (world coords -> each viewer's own camera).
@@ -125,6 +144,9 @@ VT.View.prototype.renderNodes = function (model, ui, cam) {
       var h = g.childNodes[3 + j];
       h.setAttribute('cx', hp[j][0]); h.setAttribute('cy', hp[j][1]); h.setAttribute('r', r);
       h.setAttribute('stroke-width', 1.5 / cam.k);
+      var onAnchor = ui.dropTargetId === id && ui.dropAnchor === h.getAttribute('data-anchor');
+      h.setAttribute('class', onAnchor ? 'handle drop-anchor' : 'handle');
+      if (onAnchor) h.setAttribute('r', r * 1.6);
     }
   }
   for (var oid in this.nodeEls) {
@@ -156,18 +178,66 @@ VT.View.prototype.renderEdges = function (model, ui) {
       g = this.el('g', { 'class': 'edge', 'data-edge-id': id }, this.layerEdges);
       this.el('line', { 'class': 'line' }, g);
       this.el('line', { 'class': 'hit', 'data-edge-id': id }, g);
+      this.el('path', { 'class': 'arrow' }, g);                       // [2] arrowheads
+      var lg = this.el('g', { 'class': 'edge-label', 'data-edge-id': id }, g); // [3] label
+      this.el('rect', { 'class': 'label-bg', rx: 3, ry: 3 }, lg);
+      this.el('text', { 'class': 'label-text', 'text-anchor': 'middle' }, lg);
+      this.el('title', null, g);                                       // [4] tooltip while locked
+      g._label = null;
       this.edgeEls[id] = g;
     }
-    g.setAttribute('class', 'edge' + (ui.selection.edges[id] ? ' selected' : ''));
+    var cls = 'edge';
+    if (ui.selection.edges[id]) cls += ' selected';
+    var lk = ui.locks && ui.locks[id];
+    if (lk && lk.clientID === ui.me) lk = null;
+    if (lk) cls += ' locked';
+    if (ui.editingEdgeId === id) cls += ' editing';
+    g.setAttribute('class', cls);
+    var tip = lk ? lk.name + ' さんがラベルを編集中（操作できません）' : '';
+    if (g.childNodes[4].textContent !== tip) g.childNodes[4].textContent = tip;
     for (var i = 0; i < 2; i++) {
       var l = g.childNodes[i];
       l.setAttribute('x1', p.x1); l.setAttribute('y1', p.y1);
       l.setAttribute('x2', p.x2); l.setAttribute('y2', p.y2);
     }
+    this.renderArrow(g.childNodes[2], p, e.dir || 'forward');
+    this.renderEdgeLabel(g, p, e.label || '');
   }
   for (var oid in this.edgeEls) {
     if (!seen[oid]) { this.layerEdges.removeChild(this.edgeEls[oid]); delete this.edgeEls[oid]; }
   }
+};
+
+VT.View.ARROW_SIZE = 11; // world units
+
+// dir: 'forward' = tip at the 'to' end, 'both' = both ends, 'none' = no arrowhead
+VT.View.prototype.renderArrow = function (path, p, dir) {
+  var s = VT.View.ARROW_SIZE, d = '';
+  if (dir === 'forward' || dir === 'both') d += VT.Geo.arrowPath(p.x1, p.y1, p.x2, p.y2, s);
+  if (dir === 'both') d += ' ' + VT.Geo.arrowPath(p.x2, p.y2, p.x1, p.y1, s);
+  path.setAttribute('d', d);
+  path.setAttribute('data-dir', dir);
+  path.style.display = d ? '' : 'none';
+};
+
+// Label at the line's midpoint, on a background so the line does not cross the text.
+VT.View.prototype.renderEdgeLabel = function (g, p, text) {
+  var lg = g.childNodes[3];
+  if (!text) { lg.style.display = 'none'; return; }
+  lg.style.display = '';
+  var b = VT.Geo.labelBox(p, text), T = VT.Text;
+  lg.setAttribute('transform', 'translate(' + b.x + ',' + b.y + ')');
+  var bg = lg.childNodes[0], t = lg.childNodes[1];
+  bg.setAttribute('width', b.w); bg.setAttribute('height', b.h);
+  if (g._label !== text) {
+    while (t.firstChild) t.removeChild(t.firstChild);
+    for (var i = 0; i < b.lines.length; i++) {
+      var ts = this.el('tspan', { x: b.w / 2, y: T.LABEL_PAD_Y + T.LINE_H * i + T.LINE_H * 0.75 }, t);
+      ts.textContent = b.lines[i] || '​';
+    }
+    g._label = text;
+  }
+  for (var j = 0; j < t.childNodes.length; j++) t.childNodes[j].setAttribute('x', b.w / 2);
 };
 
 VT.View.prototype.renderGuides = function (ui, cam) {

@@ -1,12 +1,15 @@
 // Text editing overlay: an HTML textarea placed over the node being edited.
 // Enter = commit, Shift+Enter = newline, Esc or clicking outside = commit.
 // A node created just now and left empty is removed on commit.
+// The same overlay edits an edge's label (beginEdge): it sits on the line's midpoint,
+// every keystroke is synced, and a blank label means "no label".
 var VT = window.VT || (window.VT = {});
 
 VT.Editor = function (app, textarea) {
   this.app = app;
   this.ta = textarea;
   this.nodeId = null;
+  this.edgeId = null; // set while editing an edge label instead of a box
   this.isNew = false;
   var self = this;
   textarea.addEventListener('input', function () { self.onInput(); });
@@ -17,10 +20,10 @@ VT.Editor = function (app, textarea) {
   textarea.addEventListener('wheel', function (e) { e.stopPropagation(); });
 };
 
-VT.Editor.prototype.isEditing = function () { return this.nodeId !== null; };
+VT.Editor.prototype.isEditing = function () { return this.nodeId !== null || !!this.edgeId; };
 
 VT.Editor.prototype.begin = function (nodeId, isNew) {
-  if (this.nodeId) this.commit();
+  if (this.isEditing()) this.commit();
   var n = this.app.model.node(nodeId);
   if (!n) return;
   if (this.app.deniedByLock(nodeId)) return; // someone else is moving/editing it
@@ -39,7 +42,63 @@ VT.Editor.prototype.begin = function (nodeId, isNew) {
   }, 0);
 };
 
+// ---------- edge labels (spec 3.1, Q5): same textarea, placed on the line's midpoint ----------
+VT.Editor.prototype.beginEdge = function (edgeId) {
+  if (this.isEditing()) this.commit();
+  var e = this.app.model.edge(edgeId);
+  if (!e) return;
+  if (this.app.deniedByLock(edgeId)) return; // someone else is editing this label
+  this.app.presence.acquire(edgeId, 'edit');
+  this.edgeId = edgeId;
+  this.app.ui.editingEdgeId = edgeId;
+  this.app.sel.only('edge', edgeId);
+  this.ta.value = e.label || '';
+  this.ta.classList.add('edge-label-editor');
+  this.ta.style.display = 'block';
+  this.position();
+  this.app.requestRender();
+  var ta = this.ta;
+  setTimeout(function () {
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  }, 0);
+};
+
+VT.Editor.prototype.positionEdge = function () {
+  var model = this.app.model, e = model.edge(this.edgeId);
+  var p = e && VT.Geo.edgePoints(model, e);
+  if (!p) return;
+  var cam = this.app.camera, T = VT.Text, s = this.ta.style;
+  var b = VT.Geo.labelBox(p, this.ta.value);
+  var w = b.w + 16, h = b.h + 6; // room for the caret and the border
+  s.left = ((b.cx - w / 2) * cam.k + cam.x) + 'px';
+  s.top = ((b.cy - h / 2) * cam.k + cam.y) + 'px';
+  s.width = (w * cam.k) + 'px';
+  s.height = (h * cam.k) + 'px';
+  s.fontSize = (T.FONT_SIZE * cam.k) + 'px';
+  s.lineHeight = (T.LINE_H * cam.k) + 'px';
+  s.padding = (1 * cam.k) + 'px ' + (4 * cam.k) + 'px';
+};
+
+VT.Editor.prototype.commitEdge = function () {
+  var id = this.edgeId;
+  this.edgeId = null;
+  this.app.ui.editingEdgeId = null;
+  this.app.presence.release(id);
+  this.ta.style.display = 'none';
+  this.ta.classList.remove('edge-label-editor');
+  if (document.activeElement === this.ta) this.ta.blur();
+  var e = this.app.model.edge(id);
+  if (e && (e.label || '').trim() === '' && e.label !== '') {
+    this.app.model.apply({ type: 'updateEdge', id: id, patch: { label: '' } }); // blank label = none
+  }
+  // keep the edge selected so A (arrowheads) / Delete work right after Enter
+  if (e) this.app.sel.only('edge', id); else this.app.sel.clear();
+  this.app.requestRender();
+};
+
 VT.Editor.prototype.position = function () {
+  if (this.edgeId) { this.positionEdge(); return; }
   if (!this.nodeId) return;
   var n = this.app.model.node(this.nodeId);
   if (!n) return;
@@ -57,6 +116,11 @@ VT.Editor.prototype.position = function () {
 };
 
 VT.Editor.prototype.onInput = function () {
+  if (this.edgeId) {
+    this.app.model.apply({ type: 'updateEdge', id: this.edgeId, patch: { label: this.ta.value } });
+    this.position();
+    return;
+  }
   if (!this.nodeId) return;
   var model = this.app.model;
   var n = model.node(this.nodeId);
@@ -79,6 +143,7 @@ VT.Editor.prototype.onKeyDown = function (e) {
 
 // Idempotent: safe to call from blur, pointerdown and keys.
 VT.Editor.prototype.commit = function () {
+  if (this.edgeId) { this.commitEdge(); return; }
   if (!this.nodeId) return;
   var id = this.nodeId, isNew = this.isNew;
   this.nodeId = null;

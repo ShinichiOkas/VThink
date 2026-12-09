@@ -178,10 +178,13 @@ VT.Interaction.prototype.onMove = function (e) {
     var src = app.model.node(d.sourceId);
     if (!src) return;
     if (Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) >= this.LINK_MIN_PX) d.moved = true;
-    var target = this.nodeAtClient(e.clientX, e.clientY, d.sourceId);
+    var lt = this.linkTarget(e, wp, d.sourceId), target = lt.id;
     app.ui.dropTargetId = target;
-    var p1 = VT.Geo.clipToBox(src, target ? VT.Geo.center(app.model.node(target)) : wp);
-    var p2 = target ? VT.Geo.clipToBox(app.model.node(target), VT.Geo.center(src)) : wp;
+    app.ui.dropAnchor = lt.anchor;
+    var tn = target && app.model.node(target);
+    var ref = tn ? VT.Geo.refPoint(tn, lt.anchor) : wp;
+    var p1 = VT.Geo.clipToBox(src, ref);
+    var p2 = tn ? VT.Geo.endPoint(tn, lt.anchor, VT.Geo.center(src)) : wp;
     app.ui.tempLine = { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y };
     app.requestRender();
   }
@@ -208,11 +211,12 @@ VT.Interaction.prototype.onUp = function (e) {
   } else if (mode === 'marquee') {
     app.ui.marquee = null;
   } else if (mode === 'link') {
-    var target = this.nodeAtClient(e.clientX, e.clientY, d.sourceId);
+    var lt = this.linkTarget(e, this.toWorld(this.screenPt(e)), d.sourceId), target = lt.id;
     app.ui.tempLine = null;
     app.ui.dropTargetId = null;
+    app.ui.dropAnchor = null;
     if (target) {
-      app.connect(d.sourceId, target);
+      app.connect(d.sourceId, target, lt.anchor); // dropped on a handle -> fixed anchor, else 'auto'
     } else if (d.moved) {
       var wp = this.toWorld(this.screenPt(e));
       var nid = app.createNodeAt(wp.x, wp.y);
@@ -234,6 +238,7 @@ VT.Interaction.prototype.cancel = function () {
   this.app.ui.tempLine = null;
   this.app.ui.dropTargetId = null;
   this.app.ui.marquee = null;
+  this.app.ui.dropAnchor = null;
   if (mode === 'move' && d) this.app.presence.release();
   this.app.requestRender();
 };
@@ -305,6 +310,8 @@ VT.Interaction.prototype.onDblClick = function (e) {
   var h = this.hit(document.elementFromPoint(e.clientX, e.clientY));
   if (h.kind === 'node' || h.kind === 'band' || h.kind === 'handle') {
     app.editor.begin(h.nodeId, false); // refuses (with a toast) if someone else holds the box
+  } else if (h.kind === 'edge') {
+    app.editor.beginEdge(h.edgeId); // edge label; refuses if someone else is editing it
   } else if (h.kind === 'empty') {
     var wp = this.toWorld(this.screenPt(e));
     var id = app.createNodeAt(wp.x, wp.y);
@@ -347,7 +354,10 @@ VT.Interaction.prototype.onKeyDown = function (e) {
     if (!nids.length && !eids.length) return;
     e.preventDefault();
     var ops = [], blocked = null;
-    eids.forEach(function (id) { ops.push({ type: 'removeEdge', id: id }); });
+    eids.forEach(function (id) {
+      if (app.presence.lockedByOther(id)) { blocked = blocked || id; return; } // label being edited: keep it
+      ops.push({ type: 'removeEdge', id: id });
+    });
     nids.forEach(function (id) {
       if (app.presence.lockedByOther(id)) { blocked = blocked || id; return; } // someone holds it: keep it
       ops.push({ type: 'removeNode', id: id }); // also removes its lines
@@ -359,7 +369,47 @@ VT.Interaction.prototype.onKeyDown = function (e) {
   } else if ((e.key === 'Enter' || e.key === 'F2') && app.sel.nodeIds().length === 1) {
     e.preventDefault();
     app.editor.begin(app.sel.nodeIds()[0], false);
+  } else if (this.onEdgeKey(e)) {
+    e.preventDefault();
   }
+};
+
+// Keys when exactly one line (and no box) is selected: A = cycle arrowheads,
+// Enter/F2 = edit its label. Returns true if handled.
+VT.Interaction.prototype.onEdgeKey = function (e) {
+  var app = this.app, eids = app.sel.edgeIds();
+  if (eids.length !== 1 || app.sel.nodeIds().length || e.ctrlKey || e.metaKey || e.altKey) return false;
+  if (e.code === 'KeyA') { app.cycleEdgeDir(eids[0]); return true; }
+  if (e.key === 'Enter' || e.key === 'F2') { app.editor.beginEdge(eids[0]); return true; }
+  return false;
+};
+
+// While drawing a line: the box under the pointer and, if the pointer is on one of its
+// midpoint handles, that anchor. A handle sticks out of its box, so a pointer just
+// outside the border but on a handle still counts.
+VT.Interaction.prototype.linkTarget = function (e, wp, sourceId) {
+  var id = this.nodeAtClient(e.clientX, e.clientY, sourceId);
+  if (id) return { id: id, anchor: this.dropAnchor(id, wp) };
+  var nodes = this.app.model.doc.nodes;
+  for (var nid in nodes) {
+    if (nid === sourceId) continue;
+    var a = this.dropAnchor(nid, wp);
+    if (a) return { id: nid, anchor: a };
+  }
+  return { id: null, anchor: null };
+};
+
+// While drawing a line: the target box's midpoint handle (n/e/s/w) under the pointer,
+// within a few screen pixels, or null (= drop on the body -> 'auto').
+VT.Interaction.prototype.dropAnchor = function (targetId, wp) {
+  var app = this.app, n = targetId && app.model.node(targetId);
+  if (!n) return null;
+  var tol = 10 / app.camera.k, best = null, bestD = Infinity, as = ['n', 'e', 's', 'w'];
+  for (var i = 0; i < 4; i++) {
+    var p = VT.Geo.anchorPoint(n, as[i]), d = Math.hypot(p.x - wp.x, p.y - wp.y);
+    if (d <= tol && d < bestD) { best = as[i]; bestD = d; }
+  }
+  return best;
 };
 
 VT.Interaction.prototype.onKeyUp = function (e) {

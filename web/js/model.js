@@ -7,8 +7,10 @@
 // Y.Doc shape (top-level maps):
 //   nodes:    Y.Map<id, Y.Map{id, type:'text', parentId:'root', contentId, x, y, w, h}>  (x,y = top-left, world units)
 //   contents: Y.Map<id, Y.Map{id, text}>   (shared by avatar nodes in later stages)
-//   edges:    Y.Map<id, Y.Map{id, from:{nodeId, anchor}, to:{nodeId, anchor}, label}>
+//   edges:    Y.Map<id, Y.Map{id, from:{nodeId, anchor}, to:{nodeId, anchor}, label, dir}>
 //             anchor: 'auto' | 'n' | 'e' | 's' | 'w'
+//             label:  text drawn at the line's midpoint ('' = none)
+//             dir:    'forward' (arrowhead at the 'to' end; missing = forward) | 'none' | 'both'
 // Attributes are separate Y.Map keys, so concurrent edits of different attributes
 // merge and the same attribute is last-writer-wins (spec 6).
 var VT = window.VT || (window.VT = {});
@@ -79,6 +81,7 @@ function toYMap(obj) {
 //   {type:'setText', contentId, text}
 //   {type:'removeNode', id}                also removes its edges and orphaned content
 //   {type:'addEdge', edge}
+//   {type:'updateEdge', id, patch}         patch: any of label, dir, from, to
 //   {type:'removeEdge', id}
 //   {type:'batch', ops}                    several ops in one transaction
 //   {type:'clear'}
@@ -120,8 +123,14 @@ VT.Model.prototype.apply = function (op) {
       }
       case 'addEdge':
         if (!N.has(op.edge.from.nodeId) || !N.has(op.edge.to.nodeId)) return;
-        E.set(op.edge.id, toYMap(Object.assign({ label: '' }, op.edge)));
+        E.set(op.edge.id, toYMap(Object.assign({ label: '', dir: 'forward' }, op.edge)));
         break;
+      case 'updateEdge': {
+        var ye = E.get(op.id);
+        if (!ye) return;
+        for (var ek in op.patch) if (ye.get(ek) !== op.patch[ek]) ye.set(ek, op.patch[ek]);
+        break;
+      }
       case 'removeEdge':
         if (!E.has(op.id)) return;
         E.delete(op.id);
