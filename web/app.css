@@ -344,3 +344,4 @@ body.has-banner .toolbar { top: 44px; }
 .style-bar .sb-sw { display: inline-block; width: 12px; height: 12px; margin-left: 4px; border: 1px solid #9aa4b2; border-radius: 3px; vertical-align: -2px; background: #fff; }
 .style-bar .sb-sw.mixed { background: repeating-linear-gradient(45deg, #ddd, #ddd 3px, #fff 3px, #fff 6px); }
 .style-bar .sb-sep { width: 1px; align-self: stretch; margin: 2px 3px; background: #d5dbe4; }
+@media (max-width: 1240px) { .style-bar { top: 46px; } } /* below the sheet toolbar when the window is narrow */

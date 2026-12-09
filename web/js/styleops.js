@@ -329,6 +329,12 @@ VT.installStyleOps = function (app) {
       }
       var node = Object.assign({}, raw, { id: idMap[id], contentId: cidMap[cid], x: raw.x + S.DUP_DX, y: raw.y + S.DUP_DY });
       if (inSet[raw.parentId]) node.parentId = idMap[raw.parentId]; else newRoots.push(idMap[id]);
+      if (raw.layout) { // a live layout (mind map / tree) names its centre / root box: point at the copy of it
+        var lay = JSON.parse(JSON.stringify(raw.layout));
+        if (lay.radial && idMap[lay.radial.centerNodeId]) lay.radial.centerNodeId = idMap[lay.radial.centerNodeId];
+        if (lay.tree && idMap[lay.tree.rootNodeId]) lay.tree.rootNodeId = idMap[lay.tree.rootNodeId];
+        node.layout = lay;
+      }
       ops.push({ type: 'addNode', node: node });
     });
     var E = app.model.yedges, n = 0;
@@ -414,8 +420,9 @@ VT.installStyleOps = function (app) {
     if (c.eids.length) app.setEdgeAttr(c.eids, { style: v || 'solid' });
   }
   function widthItems() {
-    var c = ctxNow();
-    return [[1, '細（1）', '1'], [null, '標準', 'std'], [4, '太（4）', '4'], [6, '極太（6）', '6']].map(function (o) {
+    var c = ctxNow(), opts = [[1, '細（1）', '1'], [null, '標準', 'std'], [4, '太（4）', '4'], [6, '極太（6）', '6']];
+    if (c.nids.length && !c.eids.length) opts.unshift([0, 'なし（0）', '0']); // no frame (boxes only)
+    return opts.map(function (o) {
       return { key: 'sbw-' + o[2], label: o[1], action: function () {
         if (c.nids.length) app.setNodeAttr(c.nids, { bwidth: o[0] });
         if (c.eids.length) app.setEdgeAttr(c.eids, { width: o[0] == null ? 2 : o[0] });

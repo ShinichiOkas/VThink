@@ -102,6 +102,7 @@ VT.ContextMenu.prototype.build = function (items, depth) {
         if (c.key) cell.setAttribute('data-key', c.key);
         cell.title = c.disabled && c.reason ? c.reason : (c.label || '');
         cell.style.background = c.swatch || '#fff';
+        if (c.swatch) cell.setAttribute('data-color', c.swatch);
         var ck = document.createElement('span');
         ck.className = 'ctx-check';
         ck.textContent = c.checked ? '✓' : '';

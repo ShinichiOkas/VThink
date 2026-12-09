@@ -297,6 +297,27 @@ def run():
             check(abs(after[0] - before[0]) < 0.5 and abs(after[1] - before[1]) < 0.5, "relative position of the copies is kept")
             pa.keyboard.press("Control+z")
             click_empty(pa)
+            # a frame with a live layout: the copy's layout names the COPIED centre box, not the original's
+            P1 = make_box(pa, 1100, 200, "P1"); click_empty(pa)
+            P2 = make_box(pa, 1100, 330, "P2"); click_empty(pa)
+            drag(pa, 1000, 150, 1250, 400, steps=10)
+            pa.keyboard.press("Control+g")
+            pg = pa.evaluate("() => VT.app.selectedNodeIds()[0]")
+            pa.click('#layout-bar button[data-layout="radial"]')
+            wait_js(pa, "g => VT.app.model.node(g).layout && VT.app.model.node(g).layout.active === 'radial'", pg)
+            idsp = set(pa.evaluate("() => Object.keys(VT.app.model.doc.nodes)"))
+            click_empty(pa)
+            pa.mouse.click(box(pa, pg)["x"] + 2, box(pa, pg)["y"] + 2)  # the frame's outline corner = select the frame
+            if pa.evaluate("() => VT.app.selectedNodeIds().join()") != pg:
+                tp = pa.evaluate("id => { const r = document.querySelector(`.group[data-node-id=\"${id}\"] .group-title-bg`).getBoundingClientRect(); return [r.x + 8, r.y + r.height / 2]; }", pg)
+                pa.mouse.click(tp[0], tp[1])
+            pa.keyboard.press("Control+Shift+Enter")
+            newp = [i for i in pa.evaluate("() => Object.keys(VT.app.model.doc.nodes)") if i not in idsp]
+            ng = [i for i in newp if pa.evaluate("id => VT.app.model.node(id).type", i) == "group"][0]
+            cen = pa.evaluate("g => VT.app.model.node(g).layout.radial.centerNodeId", ng)
+            check(cen in newp and cen not in (P1, P2), f"the copied mind-map frame's centre {cen} is one of the copied boxes")
+            pa.keyboard.press("Control+z")
+            click_empty(pa)
 
             # ---------------------------------------------------------------- 6. submenu position
             step("6. submenu position near the bottom / right edge of the window")

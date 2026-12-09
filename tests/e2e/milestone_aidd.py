@@ -220,7 +220,7 @@ def new_ids(page, before, kind="nodes"):
 # ---------------------------------------------------------------- the build steps (each returns facts for the report)
 class Build:
     def __init__(self, page, ops):
-        self.page, self.ops, self.warn = page, ops, []
+        self.page, self.ops, self.warn, self.miss = page, ops, [], []
 
     def commit_pending(self):
         """A box or label being typed is committed by the next click anywhere: one counted click on empty canvas."""
@@ -428,6 +428,179 @@ class Build:
         self.click_empty()
         return len(colors)
 
+    def verify(self, cards, labels, frames):
+        """Every look must be the one asked for, whatever way it was applied (legacy / bar / preset): a lower operation count must not come from skipped work."""
+        bad = []
+        n = lambda i: self.page.evaluate("id => { const x = VT.app.model.doc.nodes[id]; return x ? {bg: x.bg ?? null, bc: x.bcolor ?? null, bw: x.bwidth ?? null, bs: x.bstyle ?? null, col: x.color ?? null} : null; }", i)
+        c_ = lambda i: self.page.evaluate("id => { const n = VT.app.model.doc.nodes[id]; const c = n && VT.app.model.doc.contents[n.contentId]; return c ? {fs: c.fsize ?? null, bold: c.bold ?? null} : null; }", i)
+        for gi, (bg, bc, bw, fs, bold, dashed) in enumerate(CARD_STYLES):
+            for t in [c for i, c in enumerate(cards) if i % len(CARD_STYLES) == gi]:
+                a, c = n(t.id), c_(t.id)
+                got = (a["bg"], a["bc"], a["bw"], a["bs"] == "dashed", c["fs"], c["bold"] is True)
+                want = (bg, bc, bw, dashed, fs, bool(bold))
+                if got != want:
+                    bad.append(f"card {t.name}: look {got} != {want}")
+        for t in labels:
+            a = n(t.id)
+            if (a["bg"], a["bw"]) != ("transparent", 0):
+                bad.append(f"label {t.name}: bg/bwidth {(a['bg'], a['bw'])}")
+        for i, t in enumerate(frames):
+            a = n(t.id)
+            if a["col"] != FRAME_COLORS[i % len(FRAME_COLORS)] or (a["bs"] == "dashed") != (i % 3 == 0):
+                bad.append(f"frame {t.name}: tint/dash {(a['col'], a['bs'])}")
+        return bad[:10]
+
+    def style_frames_ms_legacy(self, frames):
+        """Legacy menus (OS colour dialog) but the frames are multi-selected by colour, like the bar way does: isolates what the bar / colour book adds."""
+        o, page = self.ops, self.page
+        by_col = {}
+        for i, t in enumerate(frames):
+            by_col.setdefault(i % len(FRAME_COLORS), []).append(t)
+
+        def sel_titles(ts):
+            first = None
+            for j, t in enumerate(ts):
+                tc = title_point(page, t.id)
+                if tc:
+                    o.click(tc["x"], tc["y"], shift=j > 0)
+                    first = first or tc
+            return first
+        for k, ts in sorted(by_col.items()):
+            tc = sel_titles(ts)
+            if tc:
+                o.rclick(tc["x"], tc["y"]); o.menu("bg", "bg-custom"); o.pick_color(FRAME_COLORS[k])
+            self.click_empty()
+        tc = sel_titles([t for i, t in enumerate(frames) if i % 3 == 0])
+        if tc:
+            o.rclick(tc["x"], tc["y"]); o.menu("border", "border-style", "bstyle-dashed")
+        self.click_empty()
+
+    # -- styles, S1 way (style bar + colour book + built-in looks). The looks are IDENTICAL to the legacy way (same colours, widths, dashes, sizes);
+    #    only the way of getting there changes. mode: "bar" (bar + colour book) | "preset" (also the built-in meaning looks where a card look is one)
+    def bar_click(self, key):
+        r = self.page.evaluate("k => { const e = document.querySelector(`#style-bar [data-key=\"${k}\"]`); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }", key)
+        if r is None:
+            self.miss.append(f"style bar button {key} not visible")
+            return False
+        self.ops.click(r[0], r[1])
+        return True
+
+    def cell_click(self, key):
+        r = self.page.evaluate("k => { const e = document.querySelector(`.ctx-root .ctx-item[data-key=\"${k}\"]`); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }", key)
+        if r is None:
+            self.miss.append(f"menu item {key} not found")
+            return False
+        self.ops.click(r[0], r[1])
+        return True
+
+    def bar_color(self, btn, prefix, hexcolor):
+        """bar button -> the colour from the book if it is there (recent / sheet / standard), else その他の色… + the OS dialog (2)."""
+        if not self.bar_click(btn):
+            return
+        key = self.page.evaluate("h => { const e = Array.from(document.querySelectorAll('.ctx-root .ctx-item')).find(x => (x.dataset.color || '').toLowerCase() === h); return e ? e.dataset.key : null; }", hexcolor.lower())
+        if key:
+            self.cell_click(key)
+        else:
+            self.cell_click(f"{prefix}-custom")
+            self.ops.pick_color(hexcolor)
+
+    PRESET_OF = {0: "std-done", 1: "std-wip", 2: "std-other", 4: "std-plan", 5: "std-warn"}  # card look index -> the built-in look with the same colours
+    PRESET_DASHED = {"std-plan"}
+
+    def style_cards_new(self, cards, mode):
+        o, page = self.ops, self.page
+        for gi, st in enumerate(CARD_STYLES):
+            grp = [c for i, c in enumerate(cards) if i % len(CARD_STYLES) == gi]
+            if not grp:
+                continue
+            bg, bc, bw, fs, bold, dashed = st
+            self.select([c.id for c in grp])
+            b = box(page, grp[0].id)
+            pid = self.PRESET_OF.get(gi) if mode == "preset" else None
+            if pid:
+                self.bar_click("sb-style")
+                self.cell_click(f"preset-{pid}")
+            else:
+                self.bar_color("sb-bg", "sbbg", bg)
+                self.bar_color("sb-line", "sbline", bc)
+            self.bar_click("sb-width")
+            self.cell_click(f"sbw-{bw}")
+            if fs:
+                o.rclick(b["cx"], b["cy"]); o.menu("font", "font-size", f"fsize-{fs}")
+            if bold:
+                o.rclick(b["cx"], b["cy"]); o.menu("font", "deco-bold")
+            if dashed and pid not in self.PRESET_DASHED:
+                self.bar_click("sb-dashed")
+        self.click_empty()
+
+    def style_labels_new(self, labels):
+        if not labels:
+            return
+        self.select([c.id for c in labels])
+        self.bar_click("sb-bg"); self.cell_click("sbbg-transparent")
+        self.bar_click("sb-width"); self.cell_click("sbw-0")
+        self.click_empty()
+
+    def style_frames_new(self, frames):
+        o, page = self.ops, self.page
+        by_col = {}
+        for i, t in enumerate(frames):
+            by_col.setdefault(i % len(FRAME_COLORS), []).append(t)
+        for k, ts in sorted(by_col.items()):  # one multi-selection per colour: select the frames by their titles, then ONE colour
+            for j, t in enumerate(ts):
+                tc = title_point(page, t.id)
+                if not tc:
+                    self.warn.append(f"{t.name}: no free point on its title strip (covered by lines)")
+                    continue
+                o.click(tc["x"], tc["y"], shift=j > 0)
+            self.bar_color("sb-bg", "sbbg", FRAME_COLORS[k])
+            self.click_empty()
+        dashed = [t for i, t in enumerate(frames) if i % 3 == 0]  # roughly a third of the reference frames are dashed
+        for j, t in enumerate(dashed):
+            tc = title_point(page, t.id)
+            if tc:
+                o.click(tc["x"], tc["y"], shift=j > 0)
+        self.bar_click("sb-dashed")
+        self.click_empty()
+
+    def style_edges_new(self, made):
+        o, page = self.ops, self.page
+        if not made:
+            return 0
+        colors = set()
+        o.key("Control+a")  # nodes + lines: the line menu (right-click on a line) changes the lines only, the bar would change the boxes too
+        p0 = None
+        for e in made:
+            p0 = click_point_of_edge(page, e["id"])
+            if p0:
+                break
+        if p0:
+            o.rclick(p0["x"], p0["y"]); o.menu("ecolor", "ecolor-custom"); o.pick_color(EDGE_BASE); colors.add(EDGE_BASE)
+        self.click_empty()
+        pool = made[:]
+        for gi, col in enumerate(EDGE_GROUPS):
+            grp = pool[gi * 4: gi * 4 + 4]
+            pts = [(e, click_point_of_edge(page, e["id"])) for e in grp]
+            pts = [(e, p) for e, p in pts if p]
+            for i, (e, p) in enumerate(pts):
+                o.click(p["x"], p["y"], shift=i > 0)
+            if pts:
+                self.bar_color("sb-line", "sbline", col); colors.add(col)
+                if gi == 0:
+                    self.bar_click("sb-dashed")
+                if gi == 1:
+                    self.bar_click("sb-width"); self.cell_click("sbw-4")
+            self.click_empty()
+        for i, col in enumerate(EDGE_SINGLES):
+            e = pool[20 + i] if 20 + i < len(pool) else None
+            p = e and click_point_of_edge(page, e["id"])
+            if not p:
+                continue
+            o.click(p["x"], p["y"])
+            self.bar_color("sb-line", "sbline", col); colors.add(col)
+        self.click_empty()
+        return len(colors)
+
     def click_empty(self):
         o = self.ops
         for (x, y) in self.empty_spots:
@@ -528,6 +701,15 @@ def run_probes(page):
     page.mouse.click(a["cx"], a["cy"]); page.keyboard.press("Control+c"); page.mouse.move(800, 700); page.keyboard.press("Control+v")
     time.sleep(0.3)
     P["C1"] = (len(node_ids(page)) > n1, "Ctrl+C / Ctrl+V on a box adds a node")
+    page.mouse.click(1250, 800)
+    page.mouse.dblclick(1100, 700); wait_editor(page); page.keyboard.type("Dup"); page.keyboard.press("Enter")
+    page.mouse.click(1250, 800)
+    dup = [i for i in node_ids(page) if page.evaluate("id => VT.app.model.textOf(id)", i) == "Dup"]
+    n1d = len(node_ids(page))
+    if dup:
+        db = box(page, dup[0]); page.mouse.click(db["cx"], db["cy"]); page.keyboard.press("Control+Shift+Enter")
+    time.sleep(0.3)
+    P["C1d"] = (len(node_ids(page)) > n1d, "Ctrl+Shift+Enter on a selected box adds a node (duplicate)")
     n2 = len(node_ids(page))
     page.mouse.click(a["cx"], a["cy"]); page.keyboard.press("Tab")
     time.sleep(0.2)
@@ -614,16 +796,16 @@ def run(args):
                 n_lab = B.label_edges(made, n_elabels)
             step("card styles (6 looks, applied to multi-selections)")
             with ops.section("cards style"):
-                B.style_cards(cards)
+                B.style_cards(cards) if args.style in ("legacy", "legacy-ms") else B.style_cards_new(cards, args.style)
             step("label styles (transparent, no border)")
             with ops.section("labels style"):
-                B.style_labels(labels)
+                B.style_labels(labels) if args.style in ("legacy", "legacy-ms") else B.style_labels_new(labels)
             step("frame colours / dashes")
             with ops.section("frames style"):
-                B.style_frames(frames)
+                B.style_frames(frames) if args.style == "legacy" else B.style_frames_ms_legacy(frames) if args.style == "legacy-ms" else B.style_frames_new(frames)
             step("line colours / dashes / widths")
             with ops.section("edges style"):
-                n_ecol = B.style_edges(made)
+                n_ecol = B.style_edges(made) if args.style in ("legacy", "legacy-ms") else B.style_edges_new(made)
             B.click_empty()
             time.sleep(0.5)
 
@@ -653,6 +835,8 @@ def run(args):
                 hard.append(f"Bob differs {cB} vs {cA}")
             if cR != cA:
                 hard.append(f"after reload differs {cR} vs {cA}")
+            hard += B.miss  # a menu item / bar button the driver could not find must not silently lower the count
+            hard += B.verify(cards, labels, frames)
             if errors:
                 hard.append(f"page errors: {errors[:3]}")
 
@@ -680,10 +864,11 @@ def run(args):
             row("line ends off the side midpoint", TARGET["edge_offmid"], 0, "E1", False)
             row("line labels (midpoint, 14px)", TARGET["edge_labels"], cA["edge_labels"], "E1", cA["edge_labels"] >= n_elabels, "position 0-1 and size 11 need E1")
             row("line colours (hex), dashed, width 1/2/4/6", 11, n_ecol, "S1", n_ecol >= (10 if args.scale == "full" else 3), "widths 1.5/2 and arbitrary dash patterns need S1")
-            row("[ops saver] copy/paste of nodes", None, 0, "C1", False)
-            row("[ops saver] style presets / format copy", None, 0, "S1", False)
+            row("[ops saver] copy/paste of nodes (Ctrl+C / Ctrl+V)", None, 0, "C1", False)
+            row("[ops saver] duplicate (Ctrl+Shift+Enter, right-click 複製)", None, 1 if probes["C1d"][0] else 0, "C1", probes["C1d"][0])
+            row("[ops saver] style presets / format copy / colour book / style bar", None, 1 if probes["S1"][0] else 0, "S1", probes["S1"][0] and args.style != "legacy")
             row("[ops saver] Tab = child node", None, 0, "Kb1", False)
-            for r in rows[-3:]:
+            for r in rows[-4:]:
                 r["info_only"] = True
 
             ok_rows = [r for r in rows if r["status"] == "OK" and not r.get("info_only")]
@@ -694,7 +879,8 @@ def run(args):
             def cat(prefix):
                 return sum(v for k, v in by.items() if k.startswith(prefix))
             plan_extra = PLAN_GOAL_TOTAL["pills"] + PLAN_GOAL_TOTAL["icons"] + PLAN_GOAL_TOTAL["bands_branch"]
-            report.update({"counts": cA, "rows": rows, "ops": opsum, "budget": args.budget, "probes": {k: v[0] for k, v in probes.items()},
+            appearance = sum(by.get(k, 0) for k in ("cards style", "labels style", "frames style", "edges style"))
+            report.update({"style_mode": args.style, "appearance_ops": appearance, "counts": cA, "rows": rows, "ops": opsum, "budget": args.budget, "probes": {k: v[0] for k, v in probes.items()},
                            "hard_failures": hard, "elapsed_s": round(time.time() - t0)})
             # ---------------- print
             print("\n=== MILESTONE M1 REPORT ===")
@@ -730,9 +916,12 @@ def run(args):
                 for h in hard:
                     print("  -", h)
             n_ok_kinds = len(ok_rows)
-            first = f"緑 {n_ok_kinds} 種別 / 赤 {len(red_rows)} / 実測 {total} 操作 (予算 {args.budget}・今ある範囲のみ・未実装分の見込み +{plan_extra})"
+            first = (f"見た目の操作 {appearance} / 全体 {total} 操作 (style={args.style}・予算 {args.budget}・今ある範囲のみ・未実装分の見込み +{plan_extra}) / "
+                     f"緑 {n_ok_kinds} 種別・赤 {len(red_rows)}")
+            print(f"appearance operations (cards + labels + frames + lines styling): {appearance} of {total} ({100 * appearance / max(1, total):.0f} %), style mode '{args.style}'")
             report["headline"] = first
-            Path(OUT / "milestone_aidd_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+            for nm in (f"milestone_aidd_report_{args.style}_{args.scale}.json", "milestone_aidd_report.json"):
+                Path(OUT / nm).write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
             print("\nHEADLINE:", first)
             return 1 if hard else 0
         finally:
@@ -747,5 +936,7 @@ if __name__ == "__main__":
     ap.add_argument("--scale", choices=["full", "small"], default="full")
     ap.add_argument("--ref-svg", help="local reference SVG (internal; never committed). Real mode: numbers only")
     ap.add_argument("--budget", type=int, default=700)
+    ap.add_argument("--style", choices=["legacy", "legacy-ms", "bar", "preset"], default="preset",
+                    help="how the looks are applied: legacy = right-click menus + OS colour dialog (the M0 baseline); bar = style bar + colour book; preset = also the built-in meaning looks")
     a = ap.parse_args()
     sys.exit(run(a))
