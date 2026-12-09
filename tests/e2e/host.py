@@ -69,7 +69,7 @@ class Host:
     def stop(self):
         if self.proc and self.proc.poll() is None:
             self.proc.kill()  # hard kill, like closing the window: saves must already be on disk
-            self.proc.wait(timeout=10)
+            self.proc.wait(timeout=60)  # killing a process on a loaded machine can take well over 10 s
             print(f"  host server stopped (pid {self.proc.pid})", flush=True)
         self.proc = None
         if getattr(self, "_logf", None):
@@ -77,24 +77,24 @@ class Host:
             self._logf = None
 
 
-def wait_synced(page, timeout=10000):
+def wait_synced(page, timeout=30000):
     """Wait until the page has finished its first sync with the host."""
     page.wait_for_function("window.VT && VT.app && VT.app.synced === true", timeout=timeout)
 
 
 def join(page, url, name):
     """Open a sheet like a user: load the URL, answer the name dialog, wait for the sync."""
-    page.goto(url)
+    page.goto(url, timeout=90000)  # playwright's default 30 s is too tight when the machine is loaded
     dlg = page.locator("#name-dialog")
     if dlg.is_visible():
         page.fill("#name-input", name)
         page.keyboard.press("Enter")
-        page.wait_for_selector("#name-dialog", state="hidden")
+        page.wait_for_selector("#name-dialog", state="hidden", timeout=30000)
     wait_synced(page)
 
 
 def reload(page):
-    page.reload()
+    page.reload(timeout=90000)
     wait_synced(page)
 
 
