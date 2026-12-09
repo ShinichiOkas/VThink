@@ -220,7 +220,7 @@ def run():
 
             step("right-click the line -> menu with ラベルを編集 / 矢印 / 削除")
             de3 = dom_edge(pa, ge)
-            rclick(pa, de3["mx"] + 30 if False else de3["x1"] + (de3["x2"] - de3["x1"]) * 0.3, de3["y1"] + (de3["y2"] - de3["y1"]) * 0.3)
+            rclick(pa, de3["x1"] + (de3["x2"] - de3["x1"]) * 0.3, de3["y1"] + (de3["y2"] - de3["y1"]) * 0.3)
             labels = pa.evaluate("Array.from(document.querySelectorAll('.ctx-root > .ctx-menu > .ctx-item')).map(i => i.querySelector('.ctx-label').textContent)")
             check(labels == ["ラベルを編集", "矢印", "削除"], f"line menu {labels}")
             item(pa, "arrow").hover()
@@ -244,7 +244,6 @@ def run():
             check(on_border(box(pa, g), de4["x2"], de4["y2"]) and on_border(box(pa, ids["A"]), de4["x1"], de4["y1"]), "it runs from A's border straight out to the group's outline")
             wait_js(pb, "id => !!VT.app.model.doc.edges[id]", own[0])
             shot(pa, "inner_to_group_line")
-            pa.keyboard.press("Delete") if False else None
 
             step("marquee: the group + a box Y together are selected and move as one")
             gb = box(pa, g)
