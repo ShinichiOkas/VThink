@@ -47,6 +47,10 @@ def make(page, key, x, y):
     page.locator(f'.ctx-menu .ctx-item[data-key="{key}"]').click()
     new = [i for i in node_ids(page) if i not in before]
     check(len(new) == 1, f"menu item {key} made exactly one node")
+    try:  # the new box opens its editor: type only once it has the focus (else the first character can be lost under load)
+        page.wait_for_function("document.activeElement && document.activeElement.id === 'editor'", timeout=2000)
+    except Exception:  # noqa: BLE001 - not every kind opens an editor
+        pass
     return new[0]
 
 

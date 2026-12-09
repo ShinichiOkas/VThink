@@ -383,3 +383,6 @@ body.has-banner .toolbar { top: 44px; }
 .style-bar .sb-sw.mixed { background: repeating-linear-gradient(45deg, #ddd, #ddd 3px, #fff 3px, #fff 6px); }
 .style-bar .sb-sep { width: 1px; align-self: stretch; margin: 2px 3px; background: #d5dbe4; }
 @media (max-width: 1240px) { .style-bar { top: 46px; } } /* below the sheet toolbar when the window is narrow */
+
+.style-bar { transition: none; }
+body:has(#icon-panel[style*="flex"]) .style-bar { right: 328px; } /* the icon palette (right side, full height) must not be covered by the style bar */
