@@ -197,3 +197,18 @@ html, body {
 .avatar-mark text { font-size: 11px; font-weight: 700; fill: #fff; pointer-events: none; }
 .node.avatar .box { stroke: #8e4ec6; }
 .node.avatar.selected .box { stroke: #2b7de9; }
+
+/* ---------- stage 4: layout rules per group (web/js/layoutbar.js, layout.js) ---------- */
+.layout-bar {
+  position: absolute; z-index: 15; display: flex; gap: 2px; padding: 2px;
+  background: #fff; border: 1px solid #b8c2d0; border-radius: 6px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  font-size: 12px;
+}
+.layout-bar button { font: inherit; padding: 2px 8px; cursor: pointer; border: 1px solid transparent; background: #f3f5f8; border-radius: 4px; }
+.layout-bar button:hover { background: #e4ebf5; }
+.layout-bar button.active { background: #2b7de9; color: #fff; }
+.layout-bar button:disabled { opacity: 0.4; cursor: default; }
+.group-layout-tag { font-size: 11px; fill: #2b7de9; font-weight: 600; pointer-events: none; }
+.group.editing .group-layout-tag { display: none; }
+.node.layout-center .box { stroke-width: 3.6; stroke: #1f4f99; }
+.node.layout-center.selected .box { stroke: #2b7de9; stroke-width: 3.6; }

@@ -48,6 +48,7 @@ var VT = window.VT || (window.VT = {});
   app.requestRender = function () {
     view.render(app);
     app.editor.position();
+    if (app.layoutBar) app.layoutBar.update();
   };
   // presence (cursors of others) can change at a high rate: coalesce into one frame
   app.requestRenderSoon = function () {
@@ -73,14 +74,14 @@ var VT = window.VT || (window.VT = {});
     return true;
   };
 
-  app.createNodeAt = function (wx, wy) {
+  app.createNodeAt = function (wx, wy, parentId) {
     var mm = VT.Text.measure('');
     var cid = VT.newId('c'), nid = VT.newId('n');
     app.model.apply({
       type: 'addNode',
       content: { id: cid, text: '' },
       // inside a group's outline = a new box of that group
-      node: { id: nid, type: 'text', parentId: app.groupAt ? app.groupAt({ x: wx, y: wy }) : 'root', contentId: cid, x: wx - mm.w / 2, y: wy - mm.h / 2, w: mm.w, h: mm.h }
+      node: { id: nid, type: 'text', parentId: parentId || (app.groupAt ? app.groupAt({ x: wx, y: wy }) : 'root'), contentId: cid, x: wx - mm.w / 2, y: wy - mm.h / 2, w: mm.w, h: mm.h }
     });
     return nid;
   };
@@ -106,6 +107,7 @@ var VT = window.VT || (window.VT = {});
   };
 
   VT.installGroups(app); // groups (囲み) and avatars (化身): stage 3
+  VT.installLayouts(app); // layout toolbar of a group: stage 4
   app.editor = new VT.Editor(app, document.getElementById('editor'));
   app.interaction = new VT.Interaction(app);
 

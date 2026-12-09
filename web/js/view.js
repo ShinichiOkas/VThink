@@ -139,6 +139,7 @@ VT.View.prototype.renderNodes = function (model, ui, cam) {
     if (ui.selection.nodes[id]) cls += ' selected';
     if (ui.editingId === id) cls += ' editing';
     if (ui.dropTargetId === id) cls += ' drop-target';
+    if (n.layoutRole) cls += ' layout-center'; // the center / root of a mind map / tree
     g.setAttribute('class', cls);
     g.setAttribute('transform', 'translate(' + n.x + ',' + n.y + ')');
     var box = g.childNodes[0], label = g.childNodes[1], band = g.childNodes[2];
@@ -199,6 +200,7 @@ VT.View.prototype.renderGroups = function (model, ui, cam) {
       this.el('text', { 'class': 'group-title' }, g);                                // 2
       this.el('rect', { 'class': 'group-hit group-grab', rx: 10, ry: 10, 'data-node-id': gid }, g); // 3
       this.el('title', null, g);                                                     // 4
+      this.el('text', { 'class': 'group-layout-tag' }, g);                           // 5 active layout name
       this.groupEls[gid] = g;
     }
     // keep depth order, but never re-insert an element that is already in place (that would
@@ -223,9 +225,14 @@ VT.View.prototype.renderGroups = function (model, ui, cam) {
     hit.setAttribute('stroke-width', 10 / cam.k);
     var title = model.textOf(gid) || '';
     if (tt.textContent !== title) tt.textContent = title;
-    var tw = Math.min(n.w, Math.max(60, VT.Text.measureSmall(title) * 13 / 12 + 20));
+    var tag = g.childNodes[5], tagText = '〔' + (n.layoutName || '自由') + '〕';
+    if (tag.textContent !== tagText) tag.textContent = tagText;
+    g.setAttribute('data-layout', n.layoutActive || 'free');
+    var tw0 = Math.max(60, VT.Text.measureSmall(title) * 13 / 12 + 20), tagW = VT.Text.measureSmall(tagText) * 11 / 12 + 8;
+    var tw = Math.min(n.w, tw0 + tagW);
     tb.setAttribute('x', n.x); tb.setAttribute('y', n.y); tb.setAttribute('width', tw); tb.setAttribute('height', TH);
     tt.setAttribute('x', n.x + 10); tt.setAttribute('y', n.y + TH - 7);
+    tag.setAttribute('x', n.x + tw0 - 6); tag.setAttribute('y', n.y + TH - 7);
   }
   for (var oid in this.groupEls) {
     if (!seen[oid]) { this.layerGroups.removeChild(this.groupEls[oid]); delete this.groupEls[oid]; }

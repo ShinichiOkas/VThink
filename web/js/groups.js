@@ -33,63 +33,136 @@ VT.Groups = {
     return eff;
   },
 
-  // Writes the derived outline of each group into nodes[id].{x,y,w,h} (the stored values
-  // move to sx/sy/sw/sh) plus depth and the effective parent. Returns the new rect cache.
-  layout: function (nodes, excluded, cache) {
+  // Derives the geometry of the whole tree into the plain mirror `nodes` (x/y/w/h) and returns
+  // the group rect cache. Stored values move to sx/sy (every node) and sw/sh (groups).
+  //  - free group (default): outline = children's bounds + padding + title strip (auto-fit)
+  //  - radial / tree / grid group (stage 4): the children's positions are DERIVED by
+  //    VT.Layout from the group's lines; the outline top-left is the group's own stored x/y
+  //    (the anchor, so dragging the group moves the whole thing). A child group is one box
+  //    in its parent's layout: its subtree is translated to the slot.
+  // `edges` = the doc's lines (only lines between two direct children matter for a layout).
+  layout: function (nodes, excluded, cache, edges) {
     var G = VT.Groups, eff = G.parents(nodes), kids = {}, id;
-    for (id in nodes) {
+    var ids = Object.keys(nodes).sort();
+    for (var ii = 0; ii < ids.length; ii++) {
+      id = ids[ii];
       nodes[id].parent = eff[id];
       (kids[eff[id]] || (kids[eff[id]] = [])).push(id);
+      nodes[id].sx = nodes[id].x; nodes[id].sy = nodes[id].y; // stored position
     }
-    var rects = {}, out = {};
+    var rects = {}, pos = {}, role = {}, out = {};
+    var pairs = [];
+    for (var eid in (edges || {})) {
+      var e = edges[eid];
+      if (e && e.from && e.to) pairs.push([e.from.nodeId, e.to.nodeId]);
+    }
+    function translate(gid, dx, dy) {
+      var ks = kids[gid] || [];
+      for (var i = 0; i < ks.length; i++) {
+        var c = ks[i];
+        if (nodes[c].type === 'group') {
+          translate(c, dx, dy);
+          rects[c] = { x: rects[c].x + dx, y: rects[c].y + dy, w: rects[c].w, h: rects[c].h };
+        } else {
+          pos[c] = { x: pos[c].x + dx, y: pos[c].y + dy };
+        }
+      }
+    }
+    function layoutSpec(n) {
+      var l = n.layout, a = l && l.active;
+      if (a === 'radial') return { kind: 'radial', centerNodeId: l.radial && l.radial.centerNodeId };
+      if (a === 'tree') return { kind: 'tree', rootNodeId: l.tree && l.tree.rootNodeId, direction: (l.tree && l.tree.direction) === 'down' ? 'down' : 'right' };
+      if (a === 'grid') return { kind: 'grid', cols: l.grid && l.grid.cols };
+      return null;
+    }
     function rectOf(nid) {
       var n = nodes[nid];
-      if (n.type !== 'group') return { x: n.x, y: n.y, w: n.w, h: n.h };
+      if (n.type !== 'group') { pos[nid] = { x: n.sx, y: n.sy }; return { x: n.sx, y: n.sy, w: n.w, h: n.h }; }
       if (rects[nid]) return rects[nid];
-      var ks = kids[nid] || [], minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, any = false, out1 = false;
-      for (var i = 0; i < ks.length; i++) {
+      var ks = kids[nid] || [], i;
+      var spec = layoutSpec(n);
+      if (spec && ks.length) {
+        var items = [], natural = {};
+        for (i = 0; i < ks.length; i++) {
+          var r0 = rectOf(ks[i]);
+          natural[ks[i]] = r0;
+          items.push({ id: ks[i], w: r0.w, h: r0.h, x: r0.x, y: r0.y });
+        }
+        var res = VT.Layout.compute(spec, items, pairs);
+        var ox = typeof n.sx === 'number' ? n.sx : 0, oy = typeof n.sy === 'number' ? n.sy : 0;
+        for (i = 0; i < ks.length; i++) {
+          var k = ks[i], p = res.pos[k];
+          // a child this client drags out of the (not moving) group follows the pointer
+          if (excluded && excluded[k] && !excluded[nid]) continue;
+          var ax = ox + G.PAD + p.x, ay = oy + G.PAD + G.TITLE_H + p.y;
+          if (nodes[k].type === 'group') {
+            translate(k, ax - natural[k].x, ay - natural[k].y);
+            rects[k] = { x: ax, y: ay, w: natural[k].w, h: natural[k].h };
+          } else {
+            pos[k] = { x: ax, y: ay };
+          }
+        }
+        for (var rid in res.role) role[rid] = res.role[rid];
+        rects[nid] = { x: ox, y: oy, w: res.w + G.PAD * 2, h: res.h + G.PAD * 2 + G.TITLE_H };
+        return rects[nid];
+      }
+      var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, any = false, out1 = false;
+      for (i = 0; i < ks.length; i++) {
         // a child being dragged out of this group (the group itself stays) does not count
-        if (excluded && excluded[ks[i]] && !excluded[nid]) { out1 = true; continue; }
+        if (excluded && excluded[ks[i]] && !excluded[nid]) { out1 = true; rectOf(ks[i]); continue; }
         var r = rectOf(ks[i]);
         any = true;
         minX = Math.min(minX, r.x); minY = Math.min(minY, r.y);
         maxX = Math.max(maxX, r.x + r.w); maxY = Math.max(maxY, r.y + r.h);
       }
-      var res;
+      var res2;
       if (any) {
-        res = { x: minX - G.PAD, y: minY - G.PAD - G.TITLE_H, w: maxX - minX + G.PAD * 2, h: maxY - minY + G.PAD * 2 + G.TITLE_H };
+        res2 = { x: minX - G.PAD, y: minY - G.PAD - G.TITLE_H, w: maxX - minX + G.PAD * 2, h: maxY - minY + G.PAD * 2 + G.TITLE_H };
       }
       if (out1 && cache[nid]) {
         // something inside is being dragged by this client: the outline stays where it was
         // when the drag started (dropping inside it = stays, outside = leaves the group)
         var f = cache[nid];
-        if (res) {
-          var x0 = Math.min(f.x, res.x), y0 = Math.min(f.y, res.y);
-          res = { x: x0, y: y0, w: Math.max(f.x + f.w, res.x + res.w) - x0, h: Math.max(f.y + f.h, res.y + res.h) - y0 };
-        } else res = f;
-      } else if (res) {
+        if (res2) {
+          var x0 = Math.min(f.x, res2.x), y0 = Math.min(f.y, res2.y);
+          res2 = { x: x0, y: y0, w: Math.max(f.x + f.w, res2.x + res2.w) - x0, h: Math.max(f.y + f.h, res2.y + res2.h) - y0 };
+        } else res2 = f;
+      } else if (res2) {
         // fitted to the children
       } else if (cache[nid]) {
-        res = cache[nid];
+        res2 = cache[nid];
       } else {
-        res = { x: n.x || 0, y: n.y || 0, w: n.w || 120, h: n.h || 80 };
+        res2 = { x: n.x || 0, y: n.y || 0, w: n.w || 120, h: n.h || 80 };
       }
-      rects[nid] = res;
-      return res;
+      rects[nid] = res2;
+      return res2;
     }
-    for (id in nodes) {
-      var n = nodes[id];
-      var d = 0, c = eff[id];
+    // everything hangs off the sheet root (always free): plain boxes keep their position
+    var rk = kids.root || [];
+    for (var ri = 0; ri < rk.length; ri++) rectOf(rk[ri]);
+    for (var ai = 0; ai < ids.length; ai++) if (nodes[ids[ai]].type === 'group') rectOf(ids[ai]);
+    for (var bi = 0; bi < ids.length; bi++) {
+      id = ids[bi];
+      var nd = nodes[id], d = 0, c = eff[id];
       while (c !== 'root' && d < 64) { d++; c = eff[c]; }
-      n.depth = d;
-      if (n.type !== 'group') continue;
-      var r = rectOf(id);
-      n.sx = n.x; n.sy = n.y; n.sw = n.w; n.sh = n.h;
-      n.x = r.x; n.y = r.y; n.w = r.w; n.h = r.h;
-      out[id] = r;
+      nd.depth = d;
+      if (nd.type === 'group') {
+        var r1 = rects[id];
+        nd.sw = nd.w; nd.sh = nd.h;
+        nd.x = r1.x; nd.y = r1.y; nd.w = r1.w; nd.h = r1.h;
+        nd.layoutActive = (nd.layout && nd.layout.active) || 'free';
+        nd.layoutName = VT.Layout.nameOf(nd.layout);
+        out[id] = r1;
+      } else {
+        if (pos[id]) { nd.x = pos[id].x; nd.y = pos[id].y; }
+        if (role[id]) nd.layoutRole = role[id];
+      }
     }
     return out;
   },
+
+  // A group whose children are placed by a layout rule (not free).
+  isLive: function (g) { return !!(g && g.type === 'group' && g.layout && g.layout.active && g.layout.active !== 'free'); },
 
   childrenOf: function (nodes, gid) {
     var r = [];
@@ -341,7 +414,7 @@ VT.installGroups = function (app) {
   // remember where everything was (a group's own stored x/y too), and exclude it all from
   // the auto-fit, so the outline of a group it is leaving stays put while dragging.
   app.beginMove = function (ids) {
-    var N = nodes(), seen = {}, moving = [], starts = {};
+    var N = nodes(), seen = {}, moving = [], starts = {}, restore = {};
     ids.forEach(function (id) {
       if (!N[id]) return;
       var all = [id].concat(N[id].type === 'group' ? G.descendants(N, id) : []);
@@ -351,11 +424,17 @@ VT.installGroups = function (app) {
     var top = moving.filter(function (m) { return !seen[N[m].parent]; });
     moving.forEach(function (m) {
       var o = N[m];
-      starts[m] = o.type === 'group' ? { x: o.sx, y: o.sy } : { x: o.x, y: o.y };
+      starts[m] = { x: o.sx, y: o.sy }; // the stored position (for a group: its anchor)
+      // a box of a radial/tree/grid group follows the pointer from where it is DRAWN; if it
+      // is dropped back into the same group its stored (free) position is put back
+      if (o.type !== 'group' && !seen[o.parent] && VT.Groups.isLive(N[o.parent])) {
+        starts[m] = { x: o.x, y: o.y };
+        restore[m] = { x: o.sx, y: o.sy };
+      }
     });
     app.model.excluded = seen;
     app.model.relayout();
-    return { moving: moving, top: top, starts: starts, skip: seen };
+    return { moving: moving, top: top, starts: starts, skip: seen, restore: restore };
   };
 
   // Move everything by (dx, dy) from where it started (one transaction).
@@ -378,10 +457,20 @@ VT.installGroups = function (app) {
   // End of a move: each moved box/group goes into the group its center was dropped in
   // (dropped outside its group = leaves it; onto another group = joins it).
   app.endMove = function (mv) {
-    var moves = mv.top.filter(function (id) { return nodes()[id]; })
+    var N = nodes();
+    var moves = mv.top.filter(function (id) { return N[id]; })
       .map(function (id) { return { id: id, target: app.dropTarget(mv, id) }; });
+    // boxes of a radial/tree/grid group dropped back into the same group do not move: their
+    // stored free position is put back (positions there are derived, spec stage 4)
+    var back = [];
+    moves.forEach(function (m) {
+      if (mv.restore && mv.restore[m.id] && N[m.id].parent === m.target) {
+        back.push({ type: 'updateNode', id: m.id, patch: { x: mv.restore[m.id].x, y: mv.restore[m.id].y } });
+      }
+    });
     app.model.excluded = null;
     app.ui.dropGroupId = null;
+    if (back.length) app.model.apply({ type: 'batch', ops: back });
     var changed = app.reparentEach(moves);
     if (!changed) app.model.relayout();
     app.requestRender();

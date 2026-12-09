@@ -58,7 +58,46 @@ VT.Model.prototype.rebuild = function () {
   // groups (stage 3): their outline is derived from their children (auto-fit), written into
   // the plain mirror so edges, locks and the editor read a group like any other node.
   // `excluded` = nodes this client is dragging right now (local UI state, see groups.js).
-  if (VT.Groups) this.groupCache = VT.Groups.layout(this.doc.nodes, this.excluded || null, this.groupCache || {});
+  // Stage 4: a group with a radial/tree/grid layout also derives its children's positions.
+  if (VT.Groups) this.groupCache = VT.Groups.layout(this.doc.nodes, this.excluded || null, this.groupCache || {}, this.doc.edges);
+  this.animate();
+};
+
+// Smooth switch (stage 4): when a group's layout kind/params change (here or by someone
+// else) the boxes slide from where they were drawn to the new place in ~200 ms. Purely local
+// drawing: the mirror gets interpolated positions while `anim` runs; the document is untouched.
+VT.Model.ANIM_MS = 200;
+VT.Model.prototype.animate = function () {
+  var nodes = this.doc.nodes, now = performance.now(), id, sig = {};
+  for (id in nodes) if (nodes[id].type === 'group') sig[id] = JSON.stringify(nodes[id].layout || null);
+  var sigStr = JSON.stringify(Object.keys(sig).sort().map(function (k) { return [k, sig[k]]; }));
+  var changed = this.layoutSig !== undefined && this.layoutSig !== sigStr;
+  this.layoutSig = sigStr;
+  if (changed && this.prevRects) this.anim = { t0: now, from: this.prevRects };
+  if (this.anim) {
+    var t = (now - this.anim.t0) / VT.Model.ANIM_MS;
+    if (t >= 1) this.anim = null;
+    else {
+      var e = t * t * (3 - 2 * t), from = this.anim.from;
+      for (id in nodes) {
+        var f = from[id], n = nodes[id];
+        if (!f) continue;
+        n.x = f.x + (n.x - f.x) * e; n.y = f.y + (n.y - f.y) * e;
+        n.w = f.w + (n.w - f.w) * e; n.h = f.h + (n.h - f.h) * e;
+      }
+      if (!this.animTimer) {
+        var self = this;
+        this.animTimer = requestAnimationFrame(function () {
+          self.animTimer = 0;
+          self.rebuild();
+          self.emit({ type: 'anim' });
+        });
+      }
+    }
+  }
+  var rects = {};
+  for (id in nodes) rects[id] = { x: nodes[id].x, y: nodes[id].y, w: nodes[id].w, h: nodes[id].h };
+  this.prevRects = rects;
 };
 
 // Re-derive the mirror without a document change (e.g. the local drag exclusion changed).

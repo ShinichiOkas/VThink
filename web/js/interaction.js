@@ -180,6 +180,12 @@ VT.Interaction.prototype.onMove = function (e) {
     // snap the grabbed box (never to boxes travelling with it); the rest of the group keeps its offsets
     var snapped = this.snap(n, x, y, exclude);
     var dx = snapped.x - d.ox, dy = snapped.y - d.oy;
+    if (!d.moved && d.mv.restore) { // first movement: a box of a non-free group can only leave it
+      for (var rk in d.mv.restore) {
+        var rp = app.model.node(rk) && app.model.node(app.model.node(rk).parent);
+        if (rp) { app.toast('このグループは ' + rp.layoutName + ' レイアウトです。自由配置に戻すと動かせます'); break; }
+      }
+    }
     d.moved = true;
     app.ui.guides = snapped.guides;
     var ops = d.group.map(function (g) { return { type: 'updateNode', id: g.id, patch: { x: g.ox + dx, y: g.oy + dy } }; });
@@ -248,7 +254,9 @@ VT.Interaction.prototype.onUp = function (e) {
       app.connect(d.sourceId, target, lt.anchor); // dropped on a handle -> fixed anchor, else 'auto'
     } else if (d.moved) {
       var wp = this.toWorld(this.screenPt(e));
-      var nid = app.createNodeAt(wp.x, wp.y);
+      // a box pulled out of a box of a radial/tree/grid group joins that group (the layout places it)
+      var sn = app.model.node(d.sourceId), sp0 = sn && app.model.node(sn.parent);
+      var nid = app.createNodeAt(wp.x, wp.y, VT.Groups.isLive(sp0) ? sn.parent : undefined);
       app.connect(d.sourceId, nid);
       app.editor.begin(nid, true);
     }
