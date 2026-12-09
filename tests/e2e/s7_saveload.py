@@ -25,6 +25,12 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+for _s in (sys.stdout, sys.stderr):  # Japanese messages on a cp932 console
+    try:
+        _s.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 from host import Host, join, restart_noise
 from stage1_smoke import OUT, check, step
 from stage3_groups import box, click_empty, make_box, tiny_png, wait_js, watch_errors, errors
@@ -379,6 +385,8 @@ def run():
             pick(pb, "file-import", f1)
             wait_js(pb, "n => Object.keys(VT.app.model.doc.nodes).length === n", 2 + n_nodes)
             wait_js(pa, "n => Object.keys(VT.app.model.doc.nodes).length === n", 2 + n_nodes)
+            pb.wait_for_function("() => document.querySelector('.att-img[data-loaded]') !== null", timeout=8000)
+            check(not pb.locator(".att-img[data-error]").count() and "送れませんでした" not in toast(pb), "the embedded picture went through the share listener: Bob sees it")
             check(True, "Bob's import appears on Alice's screen")
             shot(pa, "09_alice_sees_bobs_import")
             pb.keyboard.press("Control+z")
