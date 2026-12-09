@@ -1,0 +1,1004 @@
+{
+    "version":  1,
+    "viewBox":  "0 0 96 96",
+    "categories":  [
+                       {
+                           "id":  "ai",
+                           "label":  "AI"
+                       },
+                       {
+                           "id":  "biz",
+                           "label":  "ビジネス"
+                       },
+                       {
+                           "id":  "device",
+                           "label":  "デバイス"
+                       },
+                       {
+                           "id":  "domain",
+                           "label":  "事業領域"
+                       },
+                       {
+                           "id":  "life",
+                           "label":  "生活"
+                       },
+                       {
+                           "id":  "people",
+                           "label":  "人物"
+                       }
+                   ],
+    "icons":  [
+                  {
+                      "id":  "ai_agent-task",
+                      "category":  "ai",
+                      "name":  "agent-task",
+                      "file":  "ai_agent-task.svg"
+                  },
+                  {
+                      "id":  "ai_ai-agent",
+                      "category":  "ai",
+                      "name":  "ai-agent",
+                      "file":  "ai_ai-agent.svg"
+                  },
+                  {
+                      "id":  "ai_ai-chip",
+                      "category":  "ai",
+                      "name":  "ai-chip",
+                      "file":  "ai_ai-chip.svg"
+                  },
+                  {
+                      "id":  "ai_analytics",
+                      "category":  "ai",
+                      "name":  "analytics",
+                      "file":  "ai_analytics.svg"
+                  },
+                  {
+                      "id":  "ai_api",
+                      "category":  "ai",
+                      "name":  "api",
+                      "file":  "ai_api.svg"
+                  },
+                  {
+                      "id":  "ai_chat-ai",
+                      "category":  "ai",
+                      "name":  "chat-ai",
+                      "file":  "ai_chat-ai.svg"
+                  },
+                  {
+                      "id":  "ai_cloud",
+                      "category":  "ai",
+                      "name":  "cloud",
+                      "file":  "ai_cloud.svg"
+                  },
+                  {
+                      "id":  "ai_cloud-ai",
+                      "category":  "ai",
+                      "name":  "cloud-ai",
+                      "file":  "ai_cloud-ai.svg"
+                  },
+                  {
+                      "id":  "ai_data-security",
+                      "category":  "ai",
+                      "name":  "data-security",
+                      "file":  "ai_data-security.svg"
+                  },
+                  {
+                      "id":  "ai_dataset",
+                      "category":  "ai",
+                      "name":  "dataset",
+                      "file":  "ai_dataset.svg"
+                  },
+                  {
+                      "id":  "ai_doc-search",
+                      "category":  "ai",
+                      "name":  "doc-search",
+                      "file":  "ai_doc-search.svg"
+                  },
+                  {
+                      "id":  "ai_edge-ai",
+                      "category":  "ai",
+                      "name":  "edge-ai",
+                      "file":  "ai_edge-ai.svg"
+                  },
+                  {
+                      "id":  "ai_embedding",
+                      "category":  "ai",
+                      "name":  "embedding",
+                      "file":  "ai_embedding.svg"
+                  },
+                  {
+                      "id":  "ai_foundation-model",
+                      "category":  "ai",
+                      "name":  "foundation-model",
+                      "file":  "ai_foundation-model.svg"
+                  },
+                  {
+                      "id":  "ai_generative-ai",
+                      "category":  "ai",
+                      "name":  "generative-ai",
+                      "file":  "ai_generative-ai.svg"
+                  },
+                  {
+                      "id":  "ai_knowledge-graph",
+                      "category":  "ai",
+                      "name":  "knowledge-graph",
+                      "file":  "ai_knowledge-graph.svg"
+                  },
+                  {
+                      "id":  "ai_neural-network",
+                      "category":  "ai",
+                      "name":  "neural-network",
+                      "file":  "ai_neural-network.svg"
+                  },
+                  {
+                      "id":  "ai_prompt",
+                      "category":  "ai",
+                      "name":  "prompt",
+                      "file":  "ai_prompt.svg"
+                  },
+                  {
+                      "id":  "ai_responsible-ai",
+                      "category":  "ai",
+                      "name":  "responsible-ai",
+                      "file":  "ai_responsible-ai.svg"
+                  },
+                  {
+                      "id":  "ai_robot-arm",
+                      "category":  "ai",
+                      "name":  "robot-arm",
+                      "file":  "ai_robot-arm.svg"
+                  },
+                  {
+                      "id":  "ai_server",
+                      "category":  "ai",
+                      "name":  "server",
+                      "file":  "ai_server.svg"
+                  },
+                  {
+                      "id":  "ai_vision-ai",
+                      "category":  "ai",
+                      "name":  "vision-ai",
+                      "file":  "ai_vision-ai.svg"
+                  },
+                  {
+                      "id":  "ai_voice-ai",
+                      "category":  "ai",
+                      "name":  "voice-ai",
+                      "file":  "ai_voice-ai.svg"
+                  },
+                  {
+                      "id":  "ai_workflow",
+                      "category":  "ai",
+                      "name":  "workflow",
+                      "file":  "ai_workflow.svg"
+                  },
+                  {
+                      "id":  "biz_alliance",
+                      "category":  "biz",
+                      "name":  "alliance",
+                      "file":  "biz_alliance.svg"
+                  },
+                  {
+                      "id":  "biz_compliance",
+                      "category":  "biz",
+                      "name":  "compliance",
+                      "file":  "biz_compliance.svg"
+                  },
+                  {
+                      "id":  "biz_cycle",
+                      "category":  "biz",
+                      "name":  "cycle",
+                      "file":  "biz_cycle.svg"
+                  },
+                  {
+                      "id":  "biz_decision",
+                      "category":  "biz",
+                      "name":  "decision",
+                      "file":  "biz_decision.svg"
+                  },
+                  {
+                      "id":  "biz_ecosystem",
+                      "category":  "biz",
+                      "name":  "ecosystem",
+                      "file":  "biz_ecosystem.svg"
+                  },
+                  {
+                      "id":  "biz_enterprise",
+                      "category":  "biz",
+                      "name":  "enterprise",
+                      "file":  "biz_enterprise.svg"
+                  },
+                  {
+                      "id":  "biz_exchange",
+                      "category":  "biz",
+                      "name":  "exchange",
+                      "file":  "biz_exchange.svg"
+                  },
+                  {
+                      "id":  "biz_factory",
+                      "category":  "biz",
+                      "name":  "factory",
+                      "file":  "biz_factory.svg"
+                  },
+                  {
+                      "id":  "biz_flag",
+                      "category":  "biz",
+                      "name":  "flag",
+                      "file":  "biz_flag.svg"
+                  },
+                  {
+                      "id":  "biz_global",
+                      "category":  "biz",
+                      "name":  "global",
+                      "file":  "biz_global.svg"
+                  },
+                  {
+                      "id":  "biz_government",
+                      "category":  "biz",
+                      "name":  "government",
+                      "file":  "biz_government.svg"
+                  },
+                  {
+                      "id":  "biz_idea",
+                      "category":  "biz",
+                      "name":  "idea",
+                      "file":  "biz_idea.svg"
+                  },
+                  {
+                      "id":  "biz_integration",
+                      "category":  "biz",
+                      "name":  "integration",
+                      "file":  "biz_integration.svg"
+                  },
+                  {
+                      "id":  "biz_investment",
+                      "category":  "biz",
+                      "name":  "investment",
+                      "file":  "biz_investment.svg"
+                  },
+                  {
+                      "id":  "biz_kpi",
+                      "category":  "biz",
+                      "name":  "kpi",
+                      "file":  "biz_kpi.svg"
+                  },
+                  {
+                      "id":  "biz_launch",
+                      "category":  "biz",
+                      "name":  "launch",
+                      "file":  "biz_launch.svg"
+                  },
+                  {
+                      "id":  "biz_location",
+                      "category":  "biz",
+                      "name":  "location",
+                      "file":  "biz_location.svg"
+                  },
+                  {
+                      "id":  "biz_logistics",
+                      "category":  "biz",
+                      "name":  "logistics",
+                      "file":  "biz_logistics.svg"
+                  },
+                  {
+                      "id":  "biz_milestone",
+                      "category":  "biz",
+                      "name":  "milestone",
+                      "file":  "biz_milestone.svg"
+                  },
+                  {
+                      "id":  "biz_presentation",
+                      "category":  "biz",
+                      "name":  "presentation",
+                      "file":  "biz_presentation.svg"
+                  },
+                  {
+                      "id":  "biz_product",
+                      "category":  "biz",
+                      "name":  "product",
+                      "file":  "biz_product.svg"
+                  },
+                  {
+                      "id":  "biz_report",
+                      "category":  "biz",
+                      "name":  "report",
+                      "file":  "biz_report.svg"
+                  },
+                  {
+                      "id":  "biz_risk",
+                      "category":  "biz",
+                      "name":  "risk",
+                      "file":  "biz_risk.svg"
+                  },
+                  {
+                      "id":  "biz_roadmap",
+                      "category":  "biz",
+                      "name":  "roadmap",
+                      "file":  "biz_roadmap.svg"
+                  },
+                  {
+                      "id":  "biz_schedule",
+                      "category":  "biz",
+                      "name":  "schedule",
+                      "file":  "biz_schedule.svg"
+                  },
+                  {
+                      "id":  "biz_security",
+                      "category":  "biz",
+                      "name":  "security",
+                      "file":  "biz_security.svg"
+                  },
+                  {
+                      "id":  "biz_store",
+                      "category":  "biz",
+                      "name":  "store",
+                      "file":  "biz_store.svg"
+                  },
+                  {
+                      "id":  "biz_target",
+                      "category":  "biz",
+                      "name":  "target",
+                      "file":  "biz_target.svg"
+                  },
+                  {
+                      "id":  "device_antenna",
+                      "category":  "device",
+                      "name":  "antenna",
+                      "file":  "device_antenna.svg"
+                  },
+                  {
+                      "id":  "device_battery",
+                      "category":  "device",
+                      "name":  "battery",
+                      "file":  "device_battery.svg"
+                  },
+                  {
+                      "id":  "device_camera",
+                      "category":  "device",
+                      "name":  "camera",
+                      "file":  "device_camera.svg"
+                  },
+                  {
+                      "id":  "device_car",
+                      "category":  "device",
+                      "name":  "car",
+                      "file":  "device_car.svg"
+                  },
+                  {
+                      "id":  "device_drone",
+                      "category":  "device",
+                      "name":  "drone",
+                      "file":  "device_drone.svg"
+                  },
+                  {
+                      "id":  "device_earbuds",
+                      "category":  "device",
+                      "name":  "earbuds",
+                      "file":  "device_earbuds.svg"
+                  },
+                  {
+                      "id":  "device_film",
+                      "category":  "device",
+                      "name":  "film",
+                      "file":  "device_film.svg"
+                  },
+                  {
+                      "id":  "device_gamepad",
+                      "category":  "device",
+                      "name":  "gamepad",
+                      "file":  "device_gamepad.svg"
+                  },
+                  {
+                      "id":  "device_image-sensor",
+                      "category":  "device",
+                      "name":  "image-sensor",
+                      "file":  "device_image-sensor.svg"
+                  },
+                  {
+                      "id":  "device_lens",
+                      "category":  "device",
+                      "name":  "lens",
+                      "file":  "device_lens.svg"
+                  },
+                  {
+                      "id":  "device_microphone",
+                      "category":  "device",
+                      "name":  "microphone",
+                      "file":  "device_microphone.svg"
+                  },
+                  {
+                      "id":  "device_monitor",
+                      "category":  "device",
+                      "name":  "monitor",
+                      "file":  "device_monitor.svg"
+                  },
+                  {
+                      "id":  "device_music",
+                      "category":  "device",
+                      "name":  "music",
+                      "file":  "device_music.svg"
+                  },
+                  {
+                      "id":  "device_projector",
+                      "category":  "device",
+                      "name":  "projector",
+                      "file":  "device_projector.svg"
+                  },
+                  {
+                      "id":  "device_smartphone",
+                      "category":  "device",
+                      "name":  "smartphone",
+                      "file":  "device_smartphone.svg"
+                  },
+                  {
+                      "id":  "device_smartwatch",
+                      "category":  "device",
+                      "name":  "smartwatch",
+                      "file":  "device_smartwatch.svg"
+                  },
+                  {
+                      "id":  "device_speaker",
+                      "category":  "device",
+                      "name":  "speaker",
+                      "file":  "device_speaker.svg"
+                  },
+                  {
+                      "id":  "device_tv",
+                      "category":  "device",
+                      "name":  "tv",
+                      "file":  "device_tv.svg"
+                  },
+                  {
+                      "id":  "device_video-camera",
+                      "category":  "device",
+                      "name":  "video-camera",
+                      "file":  "device_video-camera.svg"
+                  },
+                  {
+                      "id":  "device_wafer",
+                      "category":  "device",
+                      "name":  "wafer",
+                      "file":  "device_wafer.svg"
+                  },
+                  {
+                      "id":  "device_wireless",
+                      "category":  "device",
+                      "name":  "wireless",
+                      "file":  "device_wireless.svg"
+                  },
+                  {
+                      "id":  "device_xr-headset",
+                      "category":  "device",
+                      "name":  "xr-headset",
+                      "file":  "device_xr-headset.svg"
+                  },
+                  {
+                      "id":  "domain_animation",
+                      "category":  "domain",
+                      "name":  "animation",
+                      "file":  "domain_animation.svg"
+                  },
+                  {
+                      "id":  "domain_asset-management",
+                      "category":  "domain",
+                      "name":  "asset-management",
+                      "file":  "domain_asset-management.svg"
+                  },
+                  {
+                      "id":  "domain_automotive-sensing",
+                      "category":  "domain",
+                      "name":  "automotive-sensing",
+                      "file":  "domain_automotive-sensing.svg"
+                  },
+                  {
+                      "id":  "domain_banking",
+                      "category":  "domain",
+                      "name":  "banking",
+                      "file":  "domain_banking.svg"
+                  },
+                  {
+                      "id":  "domain_broadcast",
+                      "category":  "domain",
+                      "name":  "broadcast",
+                      "file":  "domain_broadcast.svg"
+                  },
+                  {
+                      "id":  "domain_cloud-gaming",
+                      "category":  "domain",
+                      "name":  "cloud-gaming",
+                      "file":  "domain_cloud-gaming.svg"
+                  },
+                  {
+                      "id":  "domain_game",
+                      "category":  "domain",
+                      "name":  "game",
+                      "file":  "domain_game.svg"
+                  },
+                  {
+                      "id":  "domain_headphones",
+                      "category":  "domain",
+                      "name":  "headphones",
+                      "file":  "domain_headphones.svg"
+                  },
+                  {
+                      "id":  "domain_imaging",
+                      "category":  "domain",
+                      "name":  "imaging",
+                      "file":  "domain_imaging.svg"
+                  },
+                  {
+                      "id":  "domain_immersive-audio",
+                      "category":  "domain",
+                      "name":  "immersive-audio",
+                      "file":  "domain_immersive-audio.svg"
+                  },
+                  {
+                      "id":  "domain_insurance",
+                      "category":  "domain",
+                      "name":  "insurance",
+                      "file":  "domain_insurance.svg"
+                  },
+                  {
+                      "id":  "domain_live-entertainment",
+                      "category":  "domain",
+                      "name":  "live-entertainment",
+                      "file":  "domain_live-entertainment.svg"
+                  },
+                  {
+                      "id":  "domain_location-entertainment",
+                      "category":  "domain",
+                      "name":  "location-entertainment",
+                      "file":  "domain_location-entertainment.svg"
+                  },
+                  {
+                      "id":  "domain_medical",
+                      "category":  "domain",
+                      "name":  "medical",
+                      "file":  "domain_medical.svg"
+                  },
+                  {
+                      "id":  "domain_mobile",
+                      "category":  "domain",
+                      "name":  "mobile",
+                      "file":  "domain_mobile.svg"
+                  },
+                  {
+                      "id":  "domain_mobility",
+                      "category":  "domain",
+                      "name":  "mobility",
+                      "file":  "domain_mobility.svg"
+                  },
+                  {
+                      "id":  "domain_movie",
+                      "category":  "domain",
+                      "name":  "movie",
+                      "file":  "domain_movie.svg"
+                  },
+                  {
+                      "id":  "domain_music",
+                      "category":  "domain",
+                      "name":  "music",
+                      "file":  "domain_music.svg"
+                  },
+                  {
+                      "id":  "domain_payment",
+                      "category":  "domain",
+                      "name":  "payment",
+                      "file":  "domain_payment.svg"
+                  },
+                  {
+                      "id":  "domain_robotics",
+                      "category":  "domain",
+                      "name":  "robotics",
+                      "file":  "domain_robotics.svg"
+                  },
+                  {
+                      "id":  "domain_sensing",
+                      "category":  "domain",
+                      "name":  "sensing",
+                      "file":  "domain_sensing.svg"
+                  },
+                  {
+                      "id":  "domain_sound",
+                      "category":  "domain",
+                      "name":  "sound",
+                      "file":  "domain_sound.svg"
+                  },
+                  {
+                      "id":  "domain_space",
+                      "category":  "domain",
+                      "name":  "space",
+                      "file":  "domain_space.svg"
+                  },
+                  {
+                      "id":  "domain_sports-tracking",
+                      "category":  "domain",
+                      "name":  "sports-tracking",
+                      "file":  "domain_sports-tracking.svg"
+                  },
+                  {
+                      "id":  "domain_sports-venue",
+                      "category":  "domain",
+                      "name":  "sports-venue",
+                      "file":  "domain_sports-venue.svg"
+                  },
+                  {
+                      "id":  "domain_streaming",
+                      "category":  "domain",
+                      "name":  "streaming",
+                      "file":  "domain_streaming.svg"
+                  },
+                  {
+                      "id":  "domain_tv-home",
+                      "category":  "domain",
+                      "name":  "tv-home",
+                      "file":  "domain_tv-home.svg"
+                  },
+                  {
+                      "id":  "domain_virtual-production",
+                      "category":  "domain",
+                      "name":  "virtual-production",
+                      "file":  "domain_virtual-production.svg"
+                  },
+                  {
+                      "id":  "life_bath",
+                      "category":  "life",
+                      "name":  "bath",
+                      "file":  "life_bath.svg"
+                  },
+                  {
+                      "id":  "life_childcare",
+                      "category":  "life",
+                      "name":  "childcare",
+                      "file":  "life_childcare.svg"
+                  },
+                  {
+                      "id":  "life_cleaning",
+                      "category":  "life",
+                      "name":  "cleaning",
+                      "file":  "life_cleaning.svg"
+                  },
+                  {
+                      "id":  "life_commute",
+                      "category":  "life",
+                      "name":  "commute",
+                      "file":  "life_commute.svg"
+                  },
+                  {
+                      "id":  "life_cooking",
+                      "category":  "life",
+                      "name":  "cooking",
+                      "file":  "life_cooking.svg"
+                  },
+                  {
+                      "id":  "life_dressing",
+                      "category":  "life",
+                      "name":  "dressing",
+                      "file":  "life_dressing.svg"
+                  },
+                  {
+                      "id":  "life_drive",
+                      "category":  "life",
+                      "name":  "drive",
+                      "file":  "life_drive.svg"
+                  },
+                  {
+                      "id":  "life_fitness",
+                      "category":  "life",
+                      "name":  "fitness",
+                      "file":  "life_fitness.svg"
+                  },
+                  {
+                      "id":  "life_health",
+                      "category":  "life",
+                      "name":  "health",
+                      "file":  "life_health.svg"
+                  },
+                  {
+                      "id":  "life_home",
+                      "category":  "life",
+                      "name":  "home",
+                      "file":  "life_home.svg"
+                  },
+                  {
+                      "id":  "life_laundry",
+                      "category":  "life",
+                      "name":  "laundry",
+                      "file":  "life_laundry.svg"
+                  },
+                  {
+                      "id":  "life_listening",
+                      "category":  "life",
+                      "name":  "listening",
+                      "file":  "life_listening.svg"
+                  },
+                  {
+                      "id":  "life_meal",
+                      "category":  "life",
+                      "name":  "meal",
+                      "file":  "life_meal.svg"
+                  },
+                  {
+                      "id":  "life_morning",
+                      "category":  "life",
+                      "name":  "morning",
+                      "file":  "life_morning.svg"
+                  },
+                  {
+                      "id":  "life_night",
+                      "category":  "life",
+                      "name":  "night",
+                      "file":  "life_night.svg"
+                  },
+                  {
+                      "id":  "life_park",
+                      "category":  "life",
+                      "name":  "park",
+                      "file":  "life_park.svg"
+                  },
+                  {
+                      "id":  "life_pet",
+                      "category":  "life",
+                      "name":  "pet",
+                      "file":  "life_pet.svg"
+                  },
+                  {
+                      "id":  "life_photo",
+                      "category":  "life",
+                      "name":  "photo",
+                      "file":  "life_photo.svg"
+                  },
+                  {
+                      "id":  "life_reading",
+                      "category":  "life",
+                      "name":  "reading",
+                      "file":  "life_reading.svg"
+                  },
+                  {
+                      "id":  "life_relax",
+                      "category":  "life",
+                      "name":  "relax",
+                      "file":  "life_relax.svg"
+                  },
+                  {
+                      "id":  "life_running",
+                      "category":  "life",
+                      "name":  "running",
+                      "file":  "life_running.svg"
+                  },
+                  {
+                      "id":  "life_shopping",
+                      "category":  "life",
+                      "name":  "shopping",
+                      "file":  "life_shopping.svg"
+                  },
+                  {
+                      "id":  "life_shower",
+                      "category":  "life",
+                      "name":  "shower",
+                      "file":  "life_shower.svg"
+                  },
+                  {
+                      "id":  "life_sleep",
+                      "category":  "life",
+                      "name":  "sleep",
+                      "file":  "life_sleep.svg"
+                  },
+                  {
+                      "id":  "life_socializing",
+                      "category":  "life",
+                      "name":  "socializing",
+                      "file":  "life_socializing.svg"
+                  },
+                  {
+                      "id":  "life_travel",
+                      "category":  "life",
+                      "name":  "travel",
+                      "file":  "life_travel.svg"
+                  },
+                  {
+                      "id":  "life_tv-time",
+                      "category":  "life",
+                      "name":  "tv-time",
+                      "file":  "life_tv-time.svg"
+                  },
+                  {
+                      "id":  "life_video-call",
+                      "category":  "life",
+                      "name":  "video-call",
+                      "file":  "life_video-call.svg"
+                  },
+                  {
+                      "id":  "life_wake-up",
+                      "category":  "life",
+                      "name":  "wake-up",
+                      "file":  "life_wake-up.svg"
+                  },
+                  {
+                      "id":  "life_washoku",
+                      "category":  "life",
+                      "name":  "washoku",
+                      "file":  "life_washoku.svg"
+                  },
+                  {
+                      "id":  "life_work-from-home",
+                      "category":  "life",
+                      "name":  "work-from-home",
+                      "file":  "life_work-from-home.svg"
+                  },
+                  {
+                      "id":  "people_accessibility",
+                      "category":  "people",
+                      "name":  "accessibility",
+                      "file":  "people_accessibility.svg"
+                  },
+                  {
+                      "id":  "people_ai-augmented-worker",
+                      "category":  "people",
+                      "name":  "ai-augmented-worker",
+                      "file":  "people_ai-augmented-worker.svg"
+                  },
+                  {
+                      "id":  "people_analyst",
+                      "category":  "people",
+                      "name":  "analyst",
+                      "file":  "people_analyst.svg"
+                  },
+                  {
+                      "id":  "people_b2b-customer",
+                      "category":  "people",
+                      "name":  "b2b-customer",
+                      "file":  "people_b2b-customer.svg"
+                  },
+                  {
+                      "id":  "people_consumer",
+                      "category":  "people",
+                      "name":  "consumer",
+                      "file":  "people_consumer.svg"
+                  },
+                  {
+                      "id":  "people_creator",
+                      "category":  "people",
+                      "name":  "creator",
+                      "file":  "people_creator.svg"
+                  },
+                  {
+                      "id":  "people_customer-voice",
+                      "category":  "people",
+                      "name":  "customer-voice",
+                      "file":  "people_customer-voice.svg"
+                  },
+                  {
+                      "id":  "people_developer",
+                      "category":  "people",
+                      "name":  "developer",
+                      "file":  "people_developer.svg"
+                  },
+                  {
+                      "id":  "people_employee",
+                      "category":  "people",
+                      "name":  "employee",
+                      "file":  "people_employee.svg"
+                  },
+                  {
+                      "id":  "people_executive",
+                      "category":  "people",
+                      "name":  "executive",
+                      "file":  "people_executive.svg"
+                  },
+                  {
+                      "id":  "people_family",
+                      "category":  "people",
+                      "name":  "family",
+                      "file":  "people_family.svg"
+                  },
+                  {
+                      "id":  "people_fan",
+                      "category":  "people",
+                      "name":  "fan",
+                      "file":  "people_fan.svg"
+                  },
+                  {
+                      "id":  "people_gamer",
+                      "category":  "people",
+                      "name":  "gamer",
+                      "file":  "people_gamer.svg"
+                  },
+                  {
+                      "id":  "people_healthcare",
+                      "category":  "people",
+                      "name":  "healthcare",
+                      "file":  "people_healthcare.svg"
+                  },
+                  {
+                      "id":  "people_human-ai",
+                      "category":  "people",
+                      "name":  "human-ai",
+                      "file":  "people_human-ai.svg"
+                  },
+                  {
+                      "id":  "people_human-in-the-loop",
+                      "category":  "people",
+                      "name":  "human-in-the-loop",
+                      "file":  "people_human-in-the-loop.svg"
+                  },
+                  {
+                      "id":  "people_investor",
+                      "category":  "people",
+                      "name":  "investor",
+                      "file":  "people_investor.svg"
+                  },
+                  {
+                      "id":  "people_learner",
+                      "category":  "people",
+                      "name":  "learner",
+                      "file":  "people_learner.svg"
+                  },
+                  {
+                      "id":  "people_operator",
+                      "category":  "people",
+                      "name":  "operator",
+                      "file":  "people_operator.svg"
+                  },
+                  {
+                      "id":  "people_pair",
+                      "category":  "people",
+                      "name":  "pair",
+                      "file":  "people_pair.svg"
+                  },
+                  {
+                      "id":  "people_partner",
+                      "category":  "people",
+                      "name":  "partner",
+                      "file":  "people_partner.svg"
+                  },
+                  {
+                      "id":  "people_person",
+                      "category":  "people",
+                      "name":  "person",
+                      "file":  "people_person.svg"
+                  },
+                  {
+                      "id":  "people_researcher",
+                      "category":  "people",
+                      "name":  "researcher",
+                      "file":  "people_researcher.svg"
+                  },
+                  {
+                      "id":  "people_service-engineer",
+                      "category":  "people",
+                      "name":  "service-engineer",
+                      "file":  "people_service-engineer.svg"
+                  },
+                  {
+                      "id":  "people_supplier",
+                      "category":  "people",
+                      "name":  "supplier",
+                      "file":  "people_supplier.svg"
+                  },
+                  {
+                      "id":  "people_team",
+                      "category":  "people",
+                      "name":  "team",
+                      "file":  "people_team.svg"
+                  },
+                  {
+                      "id":  "people_user-add",
+                      "category":  "people",
+                      "name":  "user-add",
+                      "file":  "people_user-add.svg"
+                  },
+                  {
+                      "id":  "people_user-privacy",
+                      "category":  "people",
+                      "name":  "user-privacy",
+                      "file":  "people_user-privacy.svg"
+                  },
+                  {
+                      "id":  "people_user-verified",
+                      "category":  "people",
+                      "name":  "user-verified",
+                      "file":  "people_user-verified.svg"
+                  }
+              ]
+}
