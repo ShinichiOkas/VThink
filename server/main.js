@@ -7,7 +7,7 @@
 //   sync + awareness). Presence and locks live in awareness only (never persisted).
 // - The host owns the drawing: each sheet is saved to <data-dir>/sheets/<name>.yjs
 //   (a Yjs state update), shortly after every change.
-// - Binds 127.0.0.1 only (LAN invite is a later stage).
+// - Binds 127.0.0.1 only. A LAN listener exists only while the host shares (server/share.js, stage 6).
 'use strict';
 
 const http = require('http');
@@ -33,6 +33,11 @@ function parseArgs(argv) {
     if (a === '--port') o.port = parseInt(argv[++i], 10);
     else if (a === '--data-dir') o.dataDir = path.resolve(argv[++i]);
     else if (a === '--no-open') o.open = false;
+    else if (a === '--share-bind') o.shareBind = argv[++i];        // test: put the share listener on this address (e.g. 127.0.0.1)
+    else if (a === '--share-grace-ms') o.shareGraceMs = parseInt(argv[++i], 10); // test: how long the host may be gone before sharing ends
+    else if (a === '--share-watch-ms') o.shareWatchMs = parseInt(argv[++i], 10);
+    else if (a === '--share-live-ms') o.shareLiveMs = parseInt(argv[++i], 10);
+    else if (a === '--share-test') o.shareTest = true;             // test: enables /api/share/_sim (fake IP change)
     else if (a === '--help' || a === '-h') o.help = true;
     else if (!a.startsWith('--')) o.sheet = a;
     else { console.error('unknown option: ' + a); process.exit(2); }
@@ -217,15 +222,33 @@ function sendFile(res, file) {
   });
 }
 
+// ---------- stage 6: temporary LAN sharing (the extra listener lives in share.js) ----------
+function pingBody() {
+  return { app: 'vthink', version: 2, maxBlobBytes: blobs.MAX_BYTES, build: buildInfo.get(), bootCodeTime: buildInfo.bootCodeTime };
+}
+function whoOf(sheetName, wsSet) {
+  const s = sheets.get(sheetName);
+  if (!s) return {};
+  for (const ws of wsSet) {
+    const ids = s.conns.get(ws);
+    if (!ids) continue;
+    for (const id of ids) { const st = s.awareness.getStates().get(id); if (st && st.user) return { name: st.user.name, color: st.user.color }; }
+  }
+  return {};
+}
+const share = require('./share').create({ opts, SHEET_RE, WEB, TYPES, VENDOR_JS, handleBlob, sendFile, pingBody, whoOf, onConnection });
+
 const server = http.createServer((req, res) => {
   let url;
   try { url = new URL(req.url, 'http://localhost'); } catch (e) { res.writeHead(400); res.end(); return; }
+  if (!share.loopbackHostOk(req)) { res.writeHead(403, { 'Content-Type': 'text/plain' }); res.end('forbidden host'); return; } // DNS rebinding / cross-site
   const p = decodeURIComponent(url.pathname);
+  if (share.handleControl(req, res, p)) return;
   if (handleBlob(req, res, p, url)) return;
   if (p === '/') { res.writeHead(302, { Location: '/s/' + opts.sheet }); res.end(); return; }
   if (p === '/api/ping') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify({ app: 'vthink', version: 2, maxBlobBytes: blobs.MAX_BYTES, build: buildInfo.get(), bootCodeTime: buildInfo.bootCodeTime }));
+    res.end(JSON.stringify(pingBody()));
     return;
   }
   if (p === '/vendor/yjs.js') {
@@ -247,8 +270,8 @@ const server = http.createServer((req, res) => {
 const wss = new WebSocketServer({ noServer: true });
 server.on('upgrade', (req, socket, head) => {
   const m = /^\/ws\/([^/?]+)/.exec(req.url || '');
-  if (!m || !SHEET_RE.test(m[1])) { socket.destroy(); return; }
-  wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, m[1]));
+  if (!m || !SHEET_RE.test(m[1]) || !share.loopbackHostOk(req)) { socket.destroy(); return; }
+  wss.handleUpgrade(req, socket, head, (ws) => { share.noteHostWs(ws); onConnection(ws, m[1], { kind: 'host' }); });
 });
 
 function openBrowser(url) {
@@ -305,6 +328,7 @@ let stopping = false;
 function shutdown() {
   if (stopping) return;
   stopping = true;
+  share.stopAll();
   saveAll();
   for (const s of sheets.values()) for (const ws of s.conns.keys()) { try { ws.terminate(); } catch (e) { /* ignore */ } }
   server.close();
