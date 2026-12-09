@@ -199,7 +199,8 @@ VT.Clipboard = (function () {
         elist.push(raw);
       });
       // where the picture is DRAWN (a mirror rect: a group's outline, a table's size; a box inside a live layout is drawn away from its stored x / y)
-      var box = { x: Infinity, y: Infinity }, roots = {};
+      var box = { x: Infinity, y: Infinity }, roots = {}, draw = {};
+      cl.order.forEach(function (id) { draw[id] = { x: N[id].x, y: N[id].y }; });
       cl.roots.forEach(function (id) {
         var n = N[id];
         roots[id] = { x: n.x, y: n.y, w: n.w, h: n.h, type: n.type, fixed: !!n.fixed };
@@ -208,7 +209,7 @@ VT.Clipboard = (function () {
       });
       var file = {
         format: 'vthink-sheet', version: 1, generator: 'VThink clipboard',
-        clip: { v: 1, id: VT.newId('k'), sheet: app.sheet, origin: location.origin, box: box, roots: roots },
+        clip: { v: 1, id: VT.newId('k'), sheet: app.sheet, origin: location.origin, box: box, roots: roots, draw: draw },
         nodes: nlist, contents: clist, edges: elist
       };
       var summary = 'VThink の箱 ' + nlist.length + ' 個' + (elist.length ? '・線 ' + elist.length + ' 本' : '');
@@ -277,13 +278,15 @@ VT.Clipboard = (function () {
     function buildAny() { return app.selectedNodeIds().length ? build() : buildCells(); }
 
     // ---------------------------------------------------------------- copy / cut events
-    function skipTarget(e) { // typing somewhere: the browser's own copy / paste
+    function skipTarget(e, forCopy) { // typing somewhere: the browser's own copy / paste
       if (forced) return false;
       if (app.editor.isEditing()) return true;
       var t = e.target;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return true;
-      var s = window.getSelection && window.getSelection();
-      if (s && !s.isCollapsed && String(s).length) return true; // the person selected page text (e.g. the share URL): that is what Ctrl+C means
+      if (forCopy) { // copy only: page text the person selected (e.g. the share URL) is what Ctrl+C means; a leftover text selection must not block a paste
+        var s = window.getSelection && window.getSelection();
+        if (s && !s.isCollapsed && String(s).length) return true;
+      }
       return false;
     }
 
@@ -333,7 +336,8 @@ VT.Clipboard = (function () {
     }
 
     function onCopy(e, cut) {
-      if (skipTarget(e)) return;
+      copySeq++; // ANY copy / cut (even a text field's) ends a pending "embed the attachments and rewrite the clipboard"
+      if (skipTarget(e, true)) return;
       var b = buildAny();
       if (!b) {
         if (!forced && !app.sel.edgeIds().length) app.toast('コピーする箱を選んでください');
@@ -399,7 +403,7 @@ VT.Clipboard = (function () {
 
     // ---------------------------------------------------------------- paste
     window.addEventListener('paste', function (e) {
-      if (skipTarget(e)) return;
+      if (skipTarget(e, false)) return;
       var cd = e.clipboardData;
       if (!cd) return;
       var text = cd.getData('text/plain') || '';
@@ -436,7 +440,10 @@ VT.Clipboard = (function () {
         app.toast('貼り付けられません: ' + (err && err.userMessage ? err.userMessage : 'クリップボードの内容を読めませんでした'));
         return Promise.resolve([]);
       }
-      if (!meta || !meta.box || !meta.roots || !parsed.file.nodes.length) { app.toast('貼り付けられるものがありません'); return Promise.resolve([]); }
+      var fin = function (v) { return typeof v === 'number' && isFinite(v); };
+      var sane = meta && meta.box && fin(meta.box.x) && fin(meta.box.y) && meta.roots && typeof meta.roots === 'object' &&
+        Object.keys(meta.roots).every(function (k) { var r = meta.roots[k]; return r && fin(r.x) && fin(r.y) && fin(r.w) && fin(r.h); }); // text from outside: no NaN into the shared document
+      if (!sane || !parsed.file.nodes.length) { app.toast('貼り付けられるものがありません'); return Promise.resolve([]); }
       // the spot is fixed NOW (the pointer may move while attachments travel)
       var wp = A.clientToWorld(where), k = app.camera.k || 1, key = typeof meta.id === 'string' ? meta.id : strHash(text.length > 400 ? text.slice(0, 200) + text.slice(-200) : text); // one copy = one id (a repeat of it is shifted)
       var at = { x: wp.x, y: wp.y }, n = 0;
@@ -539,7 +546,16 @@ VT.Clipboard = (function () {
       var ydoc = app.ydoc, YN = ydoc.getMap('nodes'), YC = ydoc.getMap('contents'), YE = ydoc.getMap('edges');
       var dx = Math.round(at.x - meta.box.x), dy = Math.round(at.y - meta.box.y);
       var map = {}, cById = {}, inSet = {}, nodeMarks = {}, newContents = [], newNodes = [], newEdges = [], newRoots = [];
+      var nById = {};
       f.contents.forEach(function (c) { cById[c.id] = c; });
+      f.nodes.forEach(function (nn) { nById[nn.id] = nn; });
+      // is a live layout (mind map / tree / grid) of the copied set above this box? then its stored x / y are the layout's input and move with the group
+      function liveAbove(nn) {
+        for (var p = nById[nn.parentId], guard = 0; p && guard < 50; p = nById[p.parentId], guard++) {
+          if (p.layout && p.layout.active && p.layout.active !== 'free') return true;
+        }
+        return false;
+      }
       f.nodes.forEach(function (nn) { inSet[nn.id] = true; map[nn.id] = VT.newId(nn.type === 'group' ? 'g' : 'n'); });
       f.nodes.forEach(function (nn) {
         var o = remapDeep(nn, map, ''), marks = nodeMarks[nn.id] = {};
@@ -560,7 +576,9 @@ VT.Clipboard = (function () {
           o.parentId = parentFor({ x: o.x, y: o.y, w: rootInfo.w, h: rootInfo.h, type: rootInfo.type, fixed: rootInfo.fixed });
           newRoots.push(o.id);
         } else {
-          o.x = nn.x + dx; o.y = nn.y + dy;
+          var dr = meta.draw && meta.draw[nn.id]; // else: a box inside a live layout OUTSIDE the copy is drawn away from its stored x / y -> use where it is drawn
+          if (dr && typeof dr.x === 'number' && isFinite(dr.x) && typeof dr.y === 'number' && isFinite(dr.y) && !liveAbove(nn)) { o.x = Math.round(dr.x + dx); o.y = Math.round(dr.y + dy); }
+          else { o.x = nn.x + dx; o.y = nn.y + dy; }
           o.parentId = inSet[nn.parentId] ? map[nn.parentId] : 'root';
         }
         newNodes.push(o);
