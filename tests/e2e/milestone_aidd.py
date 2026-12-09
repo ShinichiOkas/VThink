@@ -231,9 +231,8 @@ class Build:
 
     def make_leaves(self, tree):
         o, page = self.ops, self.page
-        for t, _ in walk(tree):
-            if t.kind == "frame":
-                continue
+        leaves = sorted([t for t, _ in walk(tree) if t.kind != "frame"], key=lambda t: (round(t.y / 40), t.x))
+        for t in leaves:
             before = node_ids(page)
             px, py = ORIGIN[0] + t.x + LEAF_W / 2, ORIGIN[1] + t.y + LEAF_H / 2
             if page.evaluate("([x, y]) => { const e = document.elementFromPoint(x, y); return !!(e && e.closest && e.closest('.fmt-bar')); }", [px, py]):
@@ -663,9 +662,10 @@ class Build:
                 continue
             tried += 1
             o.click(p["x"], p["y"])
-            if off < n and not e["dst_is_frame"]:
-                s_, d_ = box(page, e["src"]), box(page, e["dst"])
-                h = self._end_handle(e["id"], "to")
+            if off < n:
+                end, on, other = ("from", e["src"], e["dst"]) if e["dst_is_frame"] else ("to", e["dst"], e["src"])
+                d_, s_ = box(page, on), box(page, other)  # d_ = the box whose side the end is dropped on, s_ = the box at the other end of the line
+                h = self._end_handle(e["id"], end)
                 if s_ and d_ and h:
                     dx, dy = s_["cx"] - d_["cx"], s_["cy"] - d_["cy"]
                     if abs(dx) / d_["w"] > abs(dy) / d_["h"]:
@@ -673,11 +673,11 @@ class Build:
                     else:
                         tx, ty = (d_["x"] + d_["w"] * 0.15, d_["y"] + d_["h"] - 3) if dy > 0 else (d_["x"] + d_["w"] * 0.15, d_["y"] + 3)
                     o.drag(h["x"], h["y"], tx, ty, steps=8)
-                    got = page.evaluate("id => { const t = VT.app.model.doc.edges[id].to; return [t.anchor, t.t == null ? null : t.t]; }", e["id"])
+                    got = page.evaluate("([id, end]) => { const t = VT.app.model.doc.edges[id][end]; return [t.anchor, t.t == null ? null : t.t]; }", [e["id"], end])
                     if got[0] in ("n", "e", "s", "w") and got[1] is not None and abs(got[1] - 0.5) > 0.05:
                         off += 1
                     else:
-                        self.warn.append(f"line end drop did not land off the middle: {got} (handle {h}, dropped at {(round(tx), round(ty))}, target box {d_}, route {page.evaluate('id => VT.app.model.doc.edges[id].route', e['id'])}, to {page.evaluate('id => VT.app.model.doc.edges[id].to.nodeId', e['id'])} vs {e['dst']})")
+                        self.warn.append(f"line end drop did not land off the middle: {end} {got} (handle {h}, dropped at {(round(tx), round(ty))}, box {d_})")
             if wp < n:
                 sg = self._longest_segment_handle(e["id"])
                 if sg:
@@ -773,7 +773,6 @@ class Build:
                 made += 1
             else:
                 self.warn.append("枠を描く: no frame appeared")
-        self.click_empty()
         return made
 
     def style_frames_g1(self, frames):
@@ -1023,8 +1022,7 @@ def run(args):
             step("G1: two empty frames drawn by hand; opaque fill + centred title on a frame")
             with ops.section("frames manual"):
                 B.make_manual_frames([(ORIGIN[0] + 860, STRIP_Y + 30, ORIGIN[0] + 1110, STRIP_Y + 200), (ORIGIN[0] + 1170, STRIP_Y + 30, ORIGIN[0] + 1420, STRIP_Y + 200)])
-                B.style_frames_g1([t for t in frames[1:2]])
-            B.click_empty()
+                B.style_frames_g1([t for t in frames[1:2]])  # ends with the click on the empty sheet
             time.sleep(0.5)
 
             step("checks: counts, Bob, reload, page errors")
