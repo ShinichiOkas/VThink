@@ -239,7 +239,7 @@ VT.Attach = {
     var A = VT.Attach, svg = app.svg;
     fetch('/api/ping').then(function (r) { return r.json(); }).then(function (j) {
       if (j && j.maxBlobBytes) A.maxBytes = j.maxBlobBytes;
-      if (j && j.thumbs && VT.Thumbs) VT.Thumbs.setCaps(j.thumbs); // is there an Office on the host, may it make thumbnails
+      if (j && j.thumbs && VT.Thumbs) VT.Thumbs.setCaps(j.thumbs, !!j.hostPage); // is there an Office on the host, may it make thumbnails
     }).catch(function () { /* keep the default */ });
 
     svg.addEventListener('pointermove', function (e) { A.lastClient = { x: e.clientX, y: e.clientY }; });

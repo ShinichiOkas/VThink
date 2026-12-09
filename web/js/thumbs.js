@@ -35,8 +35,10 @@ VT.Thumbs = (function () {
   function extOf(name) { var m = /\.([A-Za-z0-9]{1,5})$/.exec(name || ''); return m ? m[1].toLowerCase() : ''; }
   T.extOf = extOf;
 
-  T.setCaps = function (c) {
+  T.hostPage = false; // true only when the page came through the host's own listener (the ping says so): the host switch is for the host
+  T.setCaps = function (c, hostPage) {
     if (!c) return;
+    if (hostPage != null) T.hostPage = hostPage;
     var was = T.caps.enabled;
     T.caps = { office: c.office || {}, enabled: !!c.enabled, detected: c.detected !== false };
     if (was !== T.caps.enabled) { // switched on / off: forget the office answers and ask again
@@ -46,7 +48,7 @@ VT.Thumbs = (function () {
       T.retrying = true;
       setTimeout(function () {
         T.retrying = false;
-        fetch('/api/ping').then(function (r) { return r.json(); }).then(function (j) { if (j && j.thumbs) T.setCaps(j.thumbs); }).catch(function () { });
+        fetch('/api/ping').then(function (r) { return r.json(); }).then(function (j) { if (j && j.thumbs) T.setCaps(j.thumbs, !!j.hostPage); }).catch(function () { });
       }, 1000);
     }
     if (VT.app) VT.app.requestRender();
@@ -146,7 +148,7 @@ VT.Thumbs = (function () {
       var timer = setTimeout(function () { end(null); }, 20000);
       v.muted = true; v.preload = 'auto'; v.playsInline = true;
       v.onerror = function () { end(null); };
-      v.onloadeddata = function () { try { v.currentTime = Math.min(1, (v.duration || 1) * 0.1); } catch (e) { end(null); } };
+      v.onloadeddata = function () { try { v.currentTime = isFinite(v.duration) && v.duration > 0 ? Math.min(1, v.duration * 0.1) : 0.1; } catch (e) { end(null); } }; // (a recorded webm may have no duration)
       v.onseeked = function () {
         try {
           var w = v.videoWidth, h = v.videoHeight;
@@ -220,14 +222,13 @@ VT.Thumbs = (function () {
   };
 
   // ---------- host setting ("サムネイルを Office で作る"): the right-click menu 表示 > ... (menus.js) ----------
-  T.isHostPage = function () { return /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname); };
   T.setEnabled = function (on) {
     return fetch('/api/thumbs', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-VThink': '1' }, body: JSON.stringify({ enabled: !!on }) })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(function (j) { T.setCaps(j); return j; });
   };
   T.menuItems = function () {
-    if (!T.isHostPage() || !T.caps.detected || !Object.keys(T.caps.office).some(function (k) { return T.caps.office[k]; })) return [];
+    if (!T.hostPage || !T.caps.detected || !Object.keys(T.caps.office).some(function (k) { return T.caps.office[k]; })) return [];
     return [{
       key: 'thumbs-office', label: 'Office ファイルのサムネイルを作る（このPCの Office を使う）', checked: T.caps.enabled,
       action: function () { T.setEnabled(!T.caps.enabled).then(function (j) { VT.app.toast(j.enabled ? 'サムネイルを Office で作ります' : 'Office でのサムネイル作成を止めました（ファイルアイコンのまま）'); }, function () { VT.app.toast('設定を変えられませんでした'); }); }

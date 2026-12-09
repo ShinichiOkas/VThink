@@ -252,7 +252,7 @@ const server = http.createServer((req, res) => {
   if (p === '/') { res.writeHead(302, { Location: '/s/' + opts.sheet }); res.end(); return; }
   if (p === '/api/ping') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify(pingBody()));
+    res.end(JSON.stringify(Object.assign(pingBody(), { hostPage: true })));
     return;
   }
   if (p === '/vendor/yjs.js') {
