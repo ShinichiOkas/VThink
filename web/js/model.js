@@ -245,10 +245,15 @@ VT.Model.prototype.applyOne = function (op) {
         var other = yr.get(op.end === 'from' ? 'to' : 'from'), cur = yr.get(op.end), anc = op.anchor || 'auto';
         // t (0..1, optional): where along the side n/e/s/w the end sits (missing = the midpoint); only with a fixed side
         var tt = anc !== 'auto' && typeof op.t === 'number' && op.t >= 0 && op.t <= 1 ? op.t : null;
+        // anchorId (S7 inner nodes, inner.js): the end sits on a RANGE of the node's text (the range's id); then no side / t of its own
+        var aid = typeof op.anchorId === 'string' && /^[a-z0-9]{3,12}$/.test(op.anchorId) ? op.anchorId : null;
+        if (aid) { anc = 'auto'; tt = null; }
         if (!op.nodeId || !self.hasNode(op.nodeId)) return;
         if (other && other.nodeId === op.nodeId) return; // no loop onto the other end's own box
-        if (cur && cur.nodeId === op.nodeId && (cur.anchor || 'auto') === anc && (cur.t == null ? null : cur.t) === tt) return; // nothing changes
-        yr.set(op.end, tt === null ? { nodeId: op.nodeId, anchor: anc } : { nodeId: op.nodeId, anchor: anc, t: tt });
+        if (cur && cur.nodeId === op.nodeId && (cur.anchor || 'auto') === anc && (cur.t == null ? null : cur.t) === tt && (cur.anchorId || null) === aid) return; // nothing changes
+        var nend = tt === null ? { nodeId: op.nodeId, anchor: anc } : { nodeId: op.nodeId, anchor: anc, t: tt };
+        if (aid) nend.anchorId = aid;
+        yr.set(op.end, nend);
         break;
       }
       case 'removeEdge':

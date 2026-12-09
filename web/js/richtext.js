@@ -58,14 +58,27 @@ VT.RichText = (function () {
   }
 
   // text -> {runs: [{t, b, i, size, rel, color}], plain}   plain = no markup was used at all (draw it the original way)
-  function parse(text) {
-    var s = String(text == null ? '' : text), n = s.length, i = 0, buf = '', runs = [], stack = [], touched = false;
+  // The inner-node markers ({@id}..{/@id}, inner.js) are NOT markup of this renderer: they are stripped first (VT.Inner.split), so
+  // text with only markers is still `plain`. withMarks = also split the runs at the marker borders and tag each run with the ids
+  // of the ranges it lies in (run.inn), used only to find where a range is (innerRects), never to draw.
+  function parse(text, withMarks) {
+    var sp = VT.Inner.split(text), s = sp.text, n = s.length, i = 0, buf = '', runs = [], stack = [], touched = false;
     var cur = { b: false, i: false, size: null, rel: 1, color: null }, mdB = false, mdI = false;
+    var bounds = [], bi = 0, active = {};
+    if (withMarks) {
+      sp.marks.forEach(function (mk) { bounds.push({ i: mk.s, id: mk.id, on: true }, { i: mk.e, id: mk.id, on: false }); });
+      bounds.sort(function (a, b) { return a.i - b.i; });
+    }
     function flush() {
-      if (buf) { runs.push({ t: buf, b: cur.b, i: cur.i, size: cur.size, rel: cur.rel, color: cur.color }); buf = ''; }
+      if (buf) {
+        var run = { t: buf, b: cur.b, i: cur.i, size: cur.size, rel: cur.rel, color: cur.color };
+        if (withMarks) { var ids = Object.keys(active); if (ids.length) run.inn = ids; }
+        runs.push(run); buf = '';
+      }
     }
     function lineEnd(from) { var e = s.indexOf('\n', from); return e < 0 ? n : e; }
     while (i < n) {
+      while (bi < bounds.length && bounds[bi].i <= i) { flush(); if (bounds[bi].on) active[bounds[bi].id] = true; else delete active[bounds[bi].id]; bi++; }
       var ch = s.charAt(i);
       if (ch === '\\' && i + 1 < n && '*{\\'.indexOf(s.charAt(i + 1)) >= 0) { buf += s.charAt(i + 1); i += 2; touched = true; continue; }
       if (ch === '{') {
@@ -111,9 +124,10 @@ VT.RichText = (function () {
 
   // text + base style -> lines of positioned-by-width runs; null = draw it plain (no markup, no lead badge)
   //   lead: width reserved at the start of the FIRST line (an in-line badge, badges.js)
-  function layout(text, st, lead) {
-    var P = parse(text);
-    if (P.plain && !lead) return null;
+  // force: lay out even plain text (innerRects needs the positions); withMarks: split at the inner-node markers (see parse)
+  function layout(text, st, lead, force, withMarks) {
+    var P = parse(text, withMarks);
+    if (P.plain && !lead && !force) return null;
     var T = VT.Text, lines = [{ runs: [], w: 0, size: 0 }];
     P.runs.forEach(function (r) {
       var size = r.size != null ? r.size : Math.max(6, Math.round(st.size * r.rel)), bold = st.bold || r.b, italic = st.italic || r.i;
@@ -121,7 +135,7 @@ VT.RichText = (function () {
         if (si > 0) lines.push({ runs: [], w: 0, size: 0 });
         if (!seg) return;
         var ln = lines[lines.length - 1], w = widthOf(seg, size, bold, italic, st.family);
-        ln.runs.push({ t: seg, size: size, bold: r.b && !st.bold, italic: r.i && !st.italic, color: r.color, w: w, sizeDiff: size !== st.size });
+        ln.runs.push({ t: seg, size: size, bold: r.b && !st.bold, italic: r.i && !st.italic, color: r.color, w: w, sizeDiff: size !== st.size, inn: r.inn });
         ln.w += w; ln.size = Math.max(ln.size, size);
       });
     });
@@ -138,7 +152,7 @@ VT.RichText = (function () {
     measure: function (text, st, content) {
       var T = VT.Text, lead = VT.Badges ? VT.Badges.leadW(content) : 0, L = layout(text, st, lead);
       if (!L) { // no markup: the original measure, plus the bare text block (tw / th) for kinds that pad it themselves
-        var pm = T.measure(text, st), tw = 0;
+        var pm = T.measure(VT.Inner.strip(text), st), tw = 0;
         pm.lines.forEach(function (l) { tw = Math.max(tw, widthOf(l, st.size, st.bold, st.italic, st.family)); });
         pm.tw = tw; pm.th = pm.lines.length * st.lineH;
         return pm;
@@ -150,7 +164,7 @@ VT.RichText = (function () {
     },
     layout: function (view, label, text, n, st, content) {
       var lead = VT.Badges ? VT.Badges.leadW(content) : 0, L = layout(text, st, lead);
-      if (!L) { VT.TextRenderers.specs.plain.layout(view, label, text, n, st, content); return; }
+      if (!L) { VT.TextRenderers.specs.plain.layout(view, label, VT.Inner.strip(text), n, st, content); return; }
       while (label.firstChild) label.removeChild(label.firstChild);
       label.style.whiteSpace = 'pre';
       label.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
@@ -173,6 +187,26 @@ VT.RichText = (function () {
         y += ln.h;
       });
     },
+    // where the inner-node ranges of `text` are (inner.js): { id: [{x, y, w, h}] } node-local, one rect per text row. The rows are
+    // placed the way layout() above draws them (centred lines; the text never changes because of the markers)
+    innerRects: function (text, st, n, content) {
+      var out = {}, lead = VT.Badges ? VT.Badges.leadW(content) : 0;
+      if (!VT.Inner.split(text).marks.length) return out;
+      var L = layout(text, st, lead, true, true), y = (n.h - L.h) / 2;
+      L.lines.forEach(function (ln, idx) {
+        var x = (n.w - ln.w) / 2 + (idx === 0 ? lead || 0 : 0), got = {};
+        ln.runs.forEach(function (r) {
+          (r.inn || []).forEach(function (id) {
+            var g = got[id];
+            if (!g) got[id] = { x0: x, x1: x + r.w }; else g.x1 = x + r.w;
+          });
+          x += r.w;
+        });
+        for (var id in got) (out[id] = out[id] || []).push({ x: got[id].x0, y: y, w: Math.max(1, got[id].x1 - got[id].x0), h: ln.h });
+        y += ln.h;
+      });
+      return out;
+    },
     // where the lead badge goes: left x and vertical centre of the first line (node-local), or null
     leadAt: function (text, st, n, content) {
       var lead = VT.Badges ? VT.Badges.leadW(content) : 0;
@@ -183,14 +217,16 @@ VT.RichText = (function () {
   };
   VT.TextRenderers.define('rich', rich);
   // the base box (and so memo / pill / chevron ...) draws its body text with it; doc / class / table draw their own
-  VT.Kinds.extend('text', { textRenderer: 'rich' });
+  VT.Kinds.extend('text', { textRenderer: 'rich',
+    innerRects: function (n, c, st) { return rich.innerRects(c.text, st, n, c); } }); // inner nodes (inner.js): box / memo / pill ...
   // ... except the kinds that draw their own text (Markdown doc, class compartments, pictures / files, group / table titles)
   ['doc', 'class', 'attachment', 'group', 'table'].forEach(function (k) { VT.Kinds.extend(k, { textRenderer: 'plain' }); });
+  ['attachment', 'group', 'table'].forEach(function (k) { VT.Kinds.extend(k, { innerRects: null }); }); // no free text to mark (doc / class have their own, nodekinds.js)
   // the plain renderer resets what the rich one set on a re-used label element
   var plain = VT.TextRenderers.specs.plain, plainLayout = plain.layout;
   plain.layout = function (view, label) { label.style.whiteSpace = ''; label.removeAttributeNS('http://www.w3.org/XML/1998/namespace', 'space'); plainLayout.apply(this, arguments); };
 
-  return { parse: parse, strip: strip, COLORS: COLORS, safeColor: safeColor, rich: rich, layout: layout };
+  return { parse: parse, strip: strip, textWidth: widthOf, COLORS: COLORS, safeColor: safeColor, rich: rich, layout: layout };
 })();
 
 // ================================================================== the format bar (inline B / I / size / colour)

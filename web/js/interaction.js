@@ -63,6 +63,8 @@ VT.Interaction.prototype.hit = function (target) {
   if (rzh) return { kind: 'resize', nodeId: rzh.getAttribute('data-node-id'), corner: rzh.getAttribute('data-corner') };
   var gg = t.closest('.group-grab'); // a group's outline or title strip
   if (gg) return { kind: 'group', nodeId: gg.getAttribute('data-node-id') };
+  var ih = t.closest('.inner-handle'); // an end handle of an inner node (a marked range of a node's text, innerui.js): a line starts here
+  if (ih) return { kind: 'inner-handle', nodeId: ih.getAttribute('data-node-id'), innerId: ih.getAttribute('data-inner-id') };
   var h = t.closest('.handle');
   if (h) return { kind: 'handle', nodeId: h.getAttribute('data-node-id'), anchor: h.getAttribute('data-anchor') };
   var tb = t.closest('[data-tb]'); // tables (stage 5, tableview.js)
@@ -76,7 +78,10 @@ VT.Interaction.prototype.hit = function (target) {
   var band = t.closest('.edge-band');
   if (band) return { kind: 'band', nodeId: band.getAttribute('data-node-id') };
   var g = t.closest('.node');
-  if (g) return { kind: 'node', nodeId: g.getAttribute('data-node-id') };
+  if (g) {
+    var hl = t.closest('.inner-hl'); // the highlight of an inner node: still the node (move / edit), plus which range was hit
+    return hl ? { kind: 'node', nodeId: g.getAttribute('data-node-id'), innerId: hl.getAttribute('data-inner-id') } : { kind: 'node', nodeId: g.getAttribute('data-node-id') };
+  }
   var eh = t.closest('.edge');
   if (eh) return { kind: 'edge', edgeId: eh.getAttribute('data-edge-id') };
   return { kind: 'empty' };
@@ -177,7 +182,7 @@ VT.Interaction.prototype.onDown = function (e) {
   // someone else is dragging/editing this box (or moving a group it is in): it is visible
   // but cannot be grabbed (spec 6)
   var grab = h.kind === 'node' || h.kind === 'group';
-  if (grab ? !app.movableByMe(h.nodeId) : ((h.kind === 'handle' || h.kind === 'band') && app.deniedByLock(h.nodeId))) {
+  if (grab ? !app.movableByMe(h.nodeId) : ((h.kind === 'handle' || h.kind === 'band' || h.kind === 'inner-handle') && app.deniedByLock(h.nodeId))) {
     try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     return;
   }
@@ -186,9 +191,9 @@ VT.Interaction.prototype.onDown = function (e) {
     var av = app.makeAvatar(h.nodeId, 0, 0);
     if (av) { h = { kind: 'node', nodeId: av }; altAvatar = true; sel.clear(); }
   }
-  if (h.kind === 'handle' || h.kind === 'band') {
+  if (h.kind === 'handle' || h.kind === 'band' || h.kind === 'inner-handle') {
     this.mode = 'link';
-    this.drag = { sourceId: h.nodeId, startScreen: sp, moved: false };
+    this.drag = { sourceId: h.nodeId, sourceInner: h.kind === 'inner-handle' ? h.innerId : null, startScreen: sp, moved: false };
     sel.only('node', h.nodeId);
   } else if (grab) {
     this.startMove(h.nodeId, sp, wp, shift);
@@ -351,10 +356,13 @@ VT.Interaction.prototype.onMove = function (e) {
     if (!fnode) return;
     var rt = this.reconnectTarget(e, wp, fixedEnd.nodeId, re), rtarget = rt.id; // never the fixed end's own box (no loops)
     app.ui.dropTargetId = rtarget;
+    app.ui.dropInnerId = rt.innerId || null; // the range of that node's text under the pointer (inner nodes)
     app.ui.dropAnchor = rt.t != null ? null : rt.anchor; // a position along an edge (t) is not one of the 4 midpoint handles
     var rtn = rtarget && app.model.node(rtarget);
     var fixedPt = VT.Geo.endPoint(fnode, fixedEnd.anchor, rtn ? VT.Geo.refPoint(rtn, rt.anchor, rt.t) : wp, fixedEnd.t);
     var freePt = rtn ? VT.Geo.endPoint(rtn, rt.anchor, VT.Geo.refPoint(fnode, fixedEnd.anchor, fixedEnd.t), rt.t) : wp;
+    if (rtn && rt.innerId) freePt = VT.Inner.borderPoint(app.model, rtn, rt.innerId, fnode) || freePt;
+    if (fixedEnd.anchorId) fixedPt = VT.Inner.borderPoint(app.model, fnode, fixedEnd.anchorId, rtn || wp) || fixedPt;
     app.ui.tempLine = { x1: fixedPt.x, y1: fixedPt.y, x2: freePt.x, y2: freePt.y };
     app.requestRender();
   } else if (this.mode === 'link') {
@@ -364,10 +372,13 @@ VT.Interaction.prototype.onMove = function (e) {
     var lt = this.linkTarget(e, wp, d.sourceId), target = lt.id;
     app.ui.dropTargetId = target;
     app.ui.dropAnchor = lt.anchor;
+    app.ui.dropInnerId = lt.innerId || null; // the range of the target's text under the pointer (inner nodes)
     var tn = target && app.model.node(target);
     var ref = tn ? VT.Geo.refPoint(tn, lt.anchor) : wp;
     var p1 = VT.Geo.endPoint(src, 'auto', ref);
     var p2 = tn ? VT.Geo.endPoint(tn, lt.anchor, VT.Geo.center(src)) : wp;
+    if (d.sourceInner) p1 = VT.Inner.borderPoint(app.model, src, d.sourceInner, tn || wp) || p1; // a line that starts on a range
+    if (tn && lt.innerId) p2 = VT.Inner.borderPoint(app.model, tn, lt.innerId, src) || p2;
     app.ui.tempLine = { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y };
     app.requestRender();
   }
@@ -433,6 +444,7 @@ VT.Interaction.prototype.finishReconnect = function (e, d) {
   app.ui.tempLine = null;
   app.ui.dropTargetId = null;
   app.ui.dropAnchor = null;
+  app.ui.dropInnerId = null;
   app.ui.reconnect = null;
   app.presence.release(d.edgeId);
   var re = app.model.edge(d.edgeId);
@@ -440,7 +452,7 @@ VT.Interaction.prototype.finishReconnect = function (e, d) {
   var fixedEnd = d.end === 'from' ? re.to : re.from;
   var lt = this.reconnectTarget(e, this.toWorld(this.screenPt(e)), fixedEnd.nodeId, re);
   if (!lt.id) return; // empty space: back where it was
-  var ops = [{ type: 'reconnectEdge', id: d.edgeId, end: d.end, nodeId: lt.id, anchor: lt.anchor || 'auto', t: lt.t }];
+  var ops = [{ type: 'reconnectEdge', id: d.edgeId, end: d.end, nodeId: lt.id, anchor: lt.anchor || 'auto', t: lt.t, anchorId: lt.innerId || undefined }];
   // a hand-bent route belongs to the two boxes it was drawn between: onto another box it starts again automatically
   if (Array.isArray(re.waypoints) && re[d.end].nodeId !== lt.id) ops.push({ type: 'updateEdge', id: d.edgeId, patch: { waypoints: null } });
   app.model.apply(ops.length > 1 ? { type: 'batch', ops: ops } : ops[0]);
@@ -451,7 +463,7 @@ VT.Interaction.prototype.finishReconnect = function (e, d) {
 // that side }. A straight line keeps today's behaviour (the body = 'auto', the handles = the midpoints).
 VT.Interaction.prototype.reconnectTarget = function (e, wp, fixedId, edge) {
   var lt = this.linkTarget(e, wp, fixedId);
-  if (!lt.id || lt.anchor || !edge || VT.EdgeKinds.attr(edge, 'route') !== 'ortho') return lt;
+  if (!lt.id || lt.anchor || lt.innerId || !edge || VT.EdgeKinds.attr(edge, 'route') !== 'ortho') return lt;
   var n = this.app.model.doc.nodes[lt.id]; // a table's row / column / cell keeps its own two-ended anchors
   if (!n) return lt;
   var band = Math.min(9 / this.app.camera.k, Math.min(n.w, n.h) * 0.22);
@@ -471,13 +483,14 @@ VT.Interaction.prototype.finishLink = function (e, d, sticky) {
   app.ui.tempLine = null;
   app.ui.dropTargetId = null;
   app.ui.dropAnchor = null;
+  app.ui.dropInnerId = null;
   if (target) {
-    app.connect(d.sourceId, target, lt.anchor); // dropped on a handle -> fixed anchor, else 'auto'
+    app.connect(d.sourceId, target, lt.anchor, undefined, d.sourceInner, lt.innerId); // dropped on a handle -> fixed anchor, else 'auto'; on a range of its text -> that range
   } else if (d.moved) {
     // a box pulled out of a box of a radial/tree/grid group joins that group (the layout places it)
     var sn = app.model.node(d.sourceId), sp0 = sn && app.model.node(sn.parent);
     var nid = app.createNodeAt(wp.x, wp.y, VT.Groups.isLive(sp0) ? sn.parent : undefined);
-    app.connect(d.sourceId, nid);
+    app.connect(d.sourceId, nid, undefined, undefined, d.sourceInner);
     app.editor.begin(nid, true);
   }
   app.requestRender();
@@ -508,6 +521,7 @@ VT.Interaction.prototype.cancel = function () {
   this.app.ui.dropTargetId = null;
   this.app.ui.marquee = null;
   this.app.ui.dropAnchor = null;
+  this.app.ui.dropInnerId = null;
   if (mode === 'reconnect' && d) { this.app.ui.reconnect = null; this.app.presence.release(d.edgeId); }
   if (mode === 'bend' && d) { this.app.ui.bend = null; this.app.presence.release(d.edgeId); } // nothing was written yet
   if (mode === 'move' && d) { this.app.presence.release(); this.app.abortMove(); }
@@ -670,7 +684,11 @@ VT.Interaction.prototype.onEdgeKey = function (e) {
 // outside the border but on a handle still counts.
 VT.Interaction.prototype.linkTarget = function (e, wp, sourceId) {
   var id = this.nodeAtClient(e.clientX, e.clientY, sourceId);
-  if (id) return { id: id, anchor: this.dropAnchor(id, wp) };
+  if (id) {
+    var anc = this.dropAnchor(id, wp);
+    // dropped on a marked range of the node's text (inner node): the line attaches to that range (a midpoint handle wins)
+    return { id: id, anchor: anc, innerId: anc ? null : VT.Inner.hit(this.app.model, id, wp) };
+  }
   var nodes = this.app.model.doc.nodes;
   for (var nid in nodes) {
     if (nid === sourceId) continue;

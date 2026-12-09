@@ -109,6 +109,7 @@ VT.Editor.prototype.commitEdge = function () {
 
 VT.Editor.prototype.position = function () {
   if (VT.FormatBar) VT.FormatBar.sync(this); // the inline B / I / size / colour bar above a rich-text box (richtext.js)
+  if (VT.InnerUI) VT.InnerUI.sync(this); // the 「内部ノードにする」 button under the editor while text is selected (innerui.js)
   if (this.edgeId) { this.positionEdge(); return; }
   if (!this.nodeId) return;
   var n = this.app.model.node(this.nodeId);
