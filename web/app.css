@@ -298,6 +298,12 @@ body.has-banner .toolbar { top: 44px; }
 .tb-over .tb-hover { fill: rgba(43, 125, 233, 0.06); stroke: none; pointer-events: none; }
 .tb-over .handle { fill: #2b7de9; stroke: #fff; stroke-width: 1.5; opacity: 1; cursor: crosshair; }
 .tb-over .handle.drop-anchor { fill: #e5484d; }
+/* size handles of a selected table (tableview.js, tableresize.js) */
+.tb-rzh { fill: #fff; stroke: #2b7de9; }
+.tb-rz-nw, .tb-rz-se { cursor: nwse-resize; }
+.tb-rz-ne, .tb-rz-sw { cursor: nesw-resize; }
+.tb-rz-e { cursor: ew-resize; }
+.tb-rz-s { cursor: ns-resize; }
 
 /* ---------- stage 6: node kinds (web/js/kinds.js, nodekinds.js, markdown.js) ---------- */
 .kind-face { pointer-events: none; }

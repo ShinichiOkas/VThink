@@ -62,7 +62,13 @@ VT.View.prototype.tableOverSig = function (model, n, ui, cam) {
   var sel = ui.selection.nodes, mine = [], k;
   for (k in sel) if (VT.Table.ownsId(n.id, k)) mine.push(k);
   var hv = VT.Table.ownsId(n.id, ui.hoverPart) ? ui.hoverPart : '', dp = VT.Table.ownsId(n.id, ui.dropTargetId) ? ui.dropTargetId : '';
-  return [mine.sort().join(','), Object.keys(sel).length, hv, dp, dp ? ui.dropAnchor : '', Math.round(cam.k * 1000), n.w, n.h, n._g.cw.join(','), n._g.rh.join(',')].join('|');
+  return [mine.sort().join(','), Object.keys(sel).length, hv, dp, dp ? ui.dropAnchor : '', Math.round(cam.k * 1000), n.w, n.h, n._g.cw.join(','), n._g.rh.join(','), this.tableResizable(n, ui) ? 1 : 0].join('|');
+};
+
+// Does the table show its size handles (whole-table resize, tableresize.js)? Only the table itself selected, nobody else holding it.
+VT.View.prototype.tableResizable = function (n, ui) {
+  var lk = ui.locks && ui.locks[n.id];
+  return !!ui.selection.nodes[n.id] && Object.keys(ui.selection.nodes).length === 1 && !(lk && lk.clientID !== ui.me) && !VT.Table.ownsId(n.id, ui.editingId);
 };
 
 VT.View.prototype.drawTableBody = function (body, model, n, ui) {
@@ -174,6 +180,15 @@ VT.View.prototype.drawTableOver = function (over, model, n, ui, cam) {
       a = as[i];
       var onA = ui.dropTargetId === pid && ui.dropAnchor === a;
       E('circle', { 'class': onA ? 'handle drop-anchor' : 'handle', 'data-node-id': pid, 'data-anchor': a, cx: pts[a][0], cy: pts[a][1], r: onA ? r1 * 1.6 : r1, 'stroke-width': 1.5 / cam.k }, over);
+    }
+  }
+  // size handles of the whole table: 4 corners + the right and bottom edges (a bar at 30 %, clear of the line-end circle in the middle)
+  if (this.tableResizable(n, ui)) {
+    var s = 9 / cam.k, hs = [['nw', 0, 0], ['ne', n.w, 0], ['se', n.w, n.h], ['sw', 0, n.h], ['e', n.w, n.h * 0.3], ['s', n.w * 0.3, n.h]];
+    for (var hi = 0; hi < hs.length; hi++) {
+      var hd = hs[hi], bw = hd[0] === 'e' ? s * 0.7 : hd[0] === 's' ? s * 2 : s, bh = hd[0] === 'e' ? s * 2 : hd[0] === 's' ? s * 0.7 : s;
+      var rz = E('rect', { 'class': 'tb-rzh tb-rz-' + hd[0], 'data-tb': 'trz', 'data-pid': id, 'data-handle': hd[0], x: hd[1] - bw / 2, y: hd[2] - bh / 2, width: bw, height: bh, 'stroke-width': 1.5 / cam.k }, over);
+      E('title', null, rz).textContent = 'ドラッグで表全体のサイズ変更（Shift で縦横比を保つ。列幅・行高は比例して変わります）';
     }
   }
 };
