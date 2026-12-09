@@ -23,6 +23,8 @@ VT.Editor.prototype.begin = function (nodeId, isNew) {
   if (this.nodeId) this.commit();
   var n = this.app.model.node(nodeId);
   if (!n) return;
+  if (this.app.deniedByLock(nodeId)) return; // someone else is moving/editing it
+  this.app.presence.acquire(nodeId, 'edit');
   this.nodeId = nodeId;
   this.isNew = !!isNew;
   this.app.ui.editingId = nodeId;
@@ -82,6 +84,7 @@ VT.Editor.prototype.commit = function () {
   this.nodeId = null;
   this.isNew = false;
   this.app.ui.editingId = null;
+  this.app.presence.release(id);
   this.ta.style.display = 'none';
   if (document.activeElement === this.ta) this.ta.blur();
   var text = this.app.model.textOf(id);

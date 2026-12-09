@@ -1,0 +1,91 @@
+"""Start/stop the VThink host server (server/main.js) for E2E tests.
+
+Runs the portable Node in .tools\\node directly (not start.bat) so that stop() kills
+exactly this process. Always passes --port, --data-dir and --no-open, so tests never
+open the user's browser nor touch the real data/ folder.
+"""
+import socket
+import subprocess
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+NODE = ROOT / ".tools" / "node" / "node.exe"
+
+
+def free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+class Host:
+    def __init__(self, data_dir, port=None):
+        self.data_dir = Path(data_dir)
+        self.port = port or free_port()
+        self.proc = None
+        self.log = self.data_dir / "server.log"
+
+    @property
+    def base(self):
+        return f"http://localhost:{self.port}"
+
+    def sheet_url(self, sheet):
+        return f"{self.base}/s/{sheet}"
+
+    def start(self, timeout=20):
+        if not NODE.exists():
+            raise RuntimeError(f"{NODE} missing: run install.bat first")
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        self._logf = open(self.log, "ab")
+        self.proc = subprocess.Popen(
+            [str(NODE), str(ROOT / "server" / "main.js"), "--port", str(self.port), "--data-dir", str(self.data_dir), "--no-open"],
+            cwd=str(ROOT), stdin=subprocess.DEVNULL, stdout=self._logf, stderr=subprocess.STDOUT,
+        )
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if self.proc.poll() is not None:
+                raise RuntimeError(f"server exited with {self.proc.returncode}: {self.log.read_text(errors='replace')}")
+            try:
+                with urllib.request.urlopen(f"{self.base}/api/ping", timeout=1) as r:
+                    if b"vthink" in r.read():
+                        print(f"  host server up on port {self.port} (pid {self.proc.pid})", flush=True)
+                        return self
+            except OSError:
+                time.sleep(0.1)
+        self.stop()
+        raise RuntimeError("server did not come up")
+
+    def stop(self):
+        if self.proc and self.proc.poll() is None:
+            self.proc.kill()  # hard kill, like closing the window: saves must already be on disk
+            self.proc.wait(timeout=10)
+            print(f"  host server stopped (pid {self.proc.pid})", flush=True)
+        self.proc = None
+        if getattr(self, "_logf", None):
+            self._logf.close()
+            self._logf = None
+
+
+def wait_synced(page, timeout=10000):
+    """Wait until the page has finished its first sync with the host."""
+    page.wait_for_function("window.VT && VT.app && VT.app.synced === true", timeout=timeout)
+
+
+def join(page, url, name):
+    """Open a sheet like a user: load the URL, answer the name dialog, wait for the sync."""
+    page.goto(url)
+    dlg = page.locator("#name-dialog")
+    if dlg.is_visible():
+        page.fill("#name-input", name)
+        page.keyboard.press("Enter")
+        page.wait_for_selector("#name-dialog", state="hidden")
+    wait_synced(page)
+
+
+def reload(page):
+    page.reload()
+    wait_synced(page)

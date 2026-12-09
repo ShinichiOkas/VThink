@@ -58,6 +58,15 @@ VT.Text = {
   FONT_FAMILY: '"Segoe UI", "Yu Gothic UI", "Meiryo", "Hiragino Sans", sans-serif',
   _ctx: null,
 
+  // width of a 12px label (cursor names, lock tags)
+  measureSmall: function (text) {
+    if (!this._ctxSmall) {
+      this._ctxSmall = document.createElement('canvas').getContext('2d');
+      this._ctxSmall.font = '12px ' + this.FONT_FAMILY;
+    }
+    return Math.ceil(this._ctxSmall.measureText(text || '').width);
+  },
+
   measure: function (text) {
     if (!this._ctx) {
       this._ctx = document.createElement('canvas').getContext('2d');

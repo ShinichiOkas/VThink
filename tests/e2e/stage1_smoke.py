@@ -1,16 +1,22 @@
-"""Stage 1 smoke test: drive web/index.html the way a user does.
+"""Stage 1 smoke test: drive one user's drawing the way a user does.
 
-Run: python tests/e2e/stage1_smoke.py
+Since stage 2 the page is served by the host server (server/main.js) and the sheet
+lives on the host; this test starts its own server on a free port with a temp data dir.
+
+Run: .venv\Scripts\python tests/e2e/stage1_smoke.py
 Screenshots go to tests/e2e/out/.
 """
 import math
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+from host import Host, join, reload
+
 ROOT = Path(__file__).resolve().parents[2]
-URL = (ROOT / "web" / "index.html").as_uri()
 OUT = Path(__file__).resolve().parent / "out"
 OUT.mkdir(parents=True, exist_ok=True)
 
@@ -98,6 +104,9 @@ def camera(page):
 
 
 def run():
+    tmp = tempfile.mkdtemp(prefix="vthink-s1-")
+    host = Host(tmp).start()
+    URL = host.sheet_url("smoke")
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         try:
@@ -105,7 +114,7 @@ def run():
             page = ctx.new_page()
             page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
             page.on("console", lambda m: errors.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
-            page.goto(URL)
+            join(page, URL, "Solo")
             check(len(nodes(page)) == 0, "fresh page has no boxes")
 
             step("double-click empty (320,300), type 'idea A', click outside")
@@ -161,7 +170,7 @@ def run():
             shot(page, "04_three_boxes")
 
             step("reload the page")
-            page.reload()
+            reload(page)
             ns = nodes(page)
             check(len(ns) == 3 and len(edges(page)) == 2, "after reload: 3 boxes and 2 lines persist")
             check(sorted(n["text"] for n in ns) == ["idea A", "idea B", "idea C"], "texts persist")
@@ -293,14 +302,14 @@ def run():
             check(len(edges(page)) == 1, "Ctrl+Shift+Z redid the connect")
 
             step("reload: the undone state persisted")
-            page.reload()
+            reload(page)
             check(node_by_text(page, "idea") is not None and len(edges(page)) == 1, "box and line persist across reload")
 
             step("clear button (accept the confirm)")
             page.once("dialog", lambda d: d.accept())
             page.click("#btn-clear")
             check(len(nodes(page)) == 0, "sheet cleared")
-            page.reload()
+            reload(page)
             check(len(nodes(page)) == 0, "cleared sheet stays empty after reload")
 
             step("zoomed pass: wheel in at (640,400), then create / move / edge-drag at k>1")
@@ -344,6 +353,8 @@ def run():
             return 0
         finally:
             browser.close()
+            host.stop()
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 if __name__ == "__main__":

@@ -1,44 +1,22 @@
-// Undo/redo over the Model.apply op stream (stage 1: whole-document snapshots).
+// Undo/redo (stage 2): Y.UndoManager scoped to this client's own edits.
+// Only transactions with origin VT.LOCAL are tracked, so Ctrl+Z never undoes
+// what other people drew.
 //
-// A user gesture (pointerdown, key press, button) calls mark(). The first
-// mutating op after a mark saves a snapshot of the document *before* it, so
-// one gesture = one undo step (e.g. create box + type its text, or a whole drag).
-// Undo/redo replace the document with a 'load' op, which is never recorded.
+// A user gesture (pointerdown, key press, button) calls mark(), which closes the
+// current undo step; everything until the next mark merges into one step
+// (e.g. create box + type its text, or a whole drag). Steps that ended up changing
+// nothing (a new box left empty and auto-removed) are skipped by Y.UndoManager.
 var VT = window.VT || (window.VT = {});
 
-VT.History = function (model, limit) {
+VT.History = function (model) {
   this.model = model;
-  this.limit = limit || 200;
-  this.undoStack = [];
-  this.redoStack = [];
-  this.armed = true;
-  this.restoring = false;
-  var self = this;
-  model.onBeforeApply = function (op) { self.beforeApply(op); };
+  this.um = new Y.UndoManager([model.ynodes, model.ycontents, model.yedges], {
+    trackedOrigins: new Set([VT.LOCAL]),
+    captureTimeout: 2147483647 // steps are split by mark(), not by time
+  });
 };
 
-VT.History.prototype.mark = function () { this.armed = true; };
+VT.History.prototype.mark = function () { this.um.stopCapturing(); };
 
-VT.History.prototype.beforeApply = function (op) {
-  if (this.restoring || op.type === 'load' || !this.armed) return;
-  this.armed = false;
-  this.undoStack.push(JSON.stringify(this.model.toJSON()));
-  if (this.undoStack.length > this.limit) this.undoStack.shift();
-  this.redoStack = [];
-};
-
-VT.History.prototype.restore = function (from, to) {
-  var current = JSON.stringify(this.model.toJSON());
-  // skip steps that changed nothing (e.g. a new box left empty and auto-removed)
-  while (from.length && from[from.length - 1] === current) from.pop();
-  if (!from.length) return false;
-  to.push(current);
-  this.restoring = true;
-  try { this.model.apply({ type: 'load', doc: JSON.parse(from.pop()) }); }
-  finally { this.restoring = false; }
-  this.armed = true;
-  return true;
-};
-
-VT.History.prototype.undo = function () { return this.restore(this.undoStack, this.redoStack); };
-VT.History.prototype.redo = function () { return this.restore(this.redoStack, this.undoStack); };
+VT.History.prototype.undo = function () { return this.um.undo() !== null; };
+VT.History.prototype.redo = function () { return this.um.redo() !== null; };

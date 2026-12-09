@@ -8,6 +8,8 @@ VT.View = function (svg) {
   this.layerNodes = svg.querySelector('#layer-nodes');
   this.layerEdges = svg.querySelector('#layer-edges');
   this.layerGuides = svg.querySelector('#layer-guides');
+  this.layerLocks = svg.querySelector('#layer-locks');
+  this.layerCursors = svg.querySelector('#layer-cursors');
   this.tempLine = svg.querySelector('#temp-line');
   this.nodeEls = {};
   this.edgeEls = {};
@@ -33,6 +35,48 @@ VT.View.prototype.render = function (app) {
   this.renderNodes(model, ui, cam);
   this.renderGuides(ui, cam);
   this.renderTemp(ui, cam);
+  this.renderLocks(model, ui, cam, ui.me);
+  this.renderCursors(ui, cam);
+};
+
+// Boxes someone else is dragging/editing: outline in the holder's color + name tag.
+VT.View.prototype.renderLocks = function (model, ui, cam, me) {
+  var L = this.layerLocks;
+  while (L.firstChild) L.removeChild(L.firstChild);
+  var locks = ui.locks || {};
+  for (var id in locks) {
+    var l = locks[id], n = model.node(id);
+    if (!n || l.clientID === me) continue;
+    var pad = 3 / cam.k;
+    this.el('rect', {
+      'class': 'lock-outline', 'data-node-id': id, x: n.x - pad, y: n.y - pad, width: n.w + pad * 2, height: n.h + pad * 2,
+      rx: 8, ry: 8, stroke: l.color, 'stroke-width': 2.5 / cam.k
+    }, L);
+    // name tag above the box's top-left corner, constant screen size
+    var g = this.el('g', { 'class': 'lock-tag', 'data-node-id': id, transform: 'translate(' + (n.x - pad) + ',' + (n.y - pad) + ') scale(' + (1 / cam.k) + ')' }, L);
+    var label = (l.name || '?') + (l.kind === 'edit' ? ' 編集中' : ' 移動中');
+    var w = VT.Text.measureSmall(label) + 12;
+    this.el('rect', { x: 0, y: -20, width: w, height: 18, rx: 4, ry: 4, fill: l.color }, g);
+    var t = this.el('text', { 'class': 'lock-label', x: 6, y: -7 }, g);
+    t.textContent = label;
+  }
+};
+
+// Other people's cursors with their names (world coords -> each viewer's own camera).
+VT.View.prototype.renderCursors = function (ui, cam) {
+  var L = this.layerCursors;
+  while (L.firstChild) L.removeChild(L.firstChild);
+  var peers = ui.peers || [];
+  for (var i = 0; i < peers.length; i++) {
+    var p = peers[i];
+    if (!p.cursor) continue;
+    var g = this.el('g', { 'class': 'cursor', 'data-client-id': p.clientID, transform: 'translate(' + p.cursor.x + ',' + p.cursor.y + ') scale(' + (1 / cam.k) + ')' }, L);
+    this.el('path', { d: 'M0,0 L0,16 L4.5,12 L7.5,19 L10,18 L7,11 L12.5,11 Z', fill: p.color, stroke: '#fff', 'stroke-width': 1 }, g);
+    var w = VT.Text.measureSmall(p.name) + 12;
+    this.el('rect', { x: 12, y: 16, width: w, height: 18, rx: 4, ry: 4, fill: p.color }, g);
+    var t = this.el('text', { 'class': 'cursor-label', x: 18, y: 29 }, g);
+    t.textContent = p.name;
+  }
 };
 
 VT.View.prototype.renderNodes = function (model, ui, cam) {
@@ -48,10 +92,17 @@ VT.View.prototype.renderNodes = function (model, ui, cam) {
       this.el('rect', { 'class': 'edge-band', rx: 6, ry: 6, 'data-node-id': id }, g);
       var anchors = ['n', 'e', 's', 'w'];
       for (var i = 0; i < 4; i++) this.el('circle', { 'class': 'handle', r: 5, 'data-anchor': anchors[i], 'data-node-id': id }, g);
+      this.el('title', null, g); // tooltip while someone else holds the box
       g._text = null;
       this.nodeEls[id] = g;
     }
     var cls = 'node';
+    var lk = ui.locks && ui.locks[id];
+    if (lk && lk.clientID === ui.me) lk = null;
+    if (lk) cls += ' locked';
+    var tip = lk ? lk.name + ' さんが' + (lk.kind === 'edit' ? '編集中' : '移動中') + '（操作できません）' : '';
+    var title = g.childNodes[7];
+    if (title.textContent !== tip) title.textContent = tip;
     if (ui.selection && ui.selection.kind === 'node' && ui.selection.id === id) cls += ' selected';
     if (ui.editingId === id) cls += ' editing';
     if (ui.dropTargetId === id) cls += ' drop-target';

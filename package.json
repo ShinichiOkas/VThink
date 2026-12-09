@@ -1,0 +1,19 @@
+{
+  "name": "vthink",
+  "version": "0.2.0",
+  "private": true,
+  "description": "VThink: thinking-diagram (scribble) tool. Local host server with Yjs sync.",
+  "main": "server/main.js",
+  "scripts": {
+    "start": "node server/main.js"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "lib0": "0.2.120",
+    "ws": "8.23.1",
+    "y-protocols": "1.0.7",
+    "y-websocket": "3.1.0",
+    "yjs": "13.6.33"
+  }
+}

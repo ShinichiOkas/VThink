@@ -1,13 +1,19 @@
-// VThink model: plain serializable JSON with a single mutation API (apply).
-// Later stages can back this with Yjs by translating ops into Y.Map updates.
+// VThink model (stage 2): backed by a Y.Doc (CRDT) and kept in sync by the host server.
+// Model.apply(op) is still the single mutation API. Every local op runs in one Yjs
+// transaction with origin = VT.LOCAL (so Y.UndoManager tracks only our own edits).
+// Readers (view, interaction) use `model.doc`, a plain JSON mirror of the Y.Doc that is
+// rebuilt after every transaction, local or remote.
 //
-// Shape:
-//   nodes:    { [id]: {id, type:'text', parentId:'root', contentId, x, y, w, h} }   (x,y = top-left, world units)
-//   contents: { [id]: {id, text} }   (shared by avatar nodes in later stages)
-//   edges:    { [id]: {id, from:{nodeId, anchor}, to:{nodeId, anchor}, label:''} }
+// Y.Doc shape (top-level maps):
+//   nodes:    Y.Map<id, Y.Map{id, type:'text', parentId:'root', contentId, x, y, w, h}>  (x,y = top-left, world units)
+//   contents: Y.Map<id, Y.Map{id, text}>   (shared by avatar nodes in later stages)
+//   edges:    Y.Map<id, Y.Map{id, from:{nodeId, anchor}, to:{nodeId, anchor}, label}>
 //             anchor: 'auto' | 'n' | 'e' | 's' | 'w'
-//   groups:   { }   (stage 3)
+// Attributes are separate Y.Map keys, so concurrent edits of different attributes
+// merge and the same attribute is last-writer-wins (spec 6).
 var VT = window.VT || (window.VT = {});
+
+VT.LOCAL = { local: true }; // transaction origin of this client's own edits
 
 VT.newId = function (prefix) {
   var r = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -15,12 +21,34 @@ VT.newId = function (prefix) {
 };
 
 VT.emptyDoc = function () {
-  return { version: 1, nodes: {}, contents: {}, edges: {}, groups: {} };
+  return { version: 2, nodes: {}, contents: {}, edges: {}, groups: {} };
 };
 
-VT.Model = function (doc) {
-  this.doc = doc || VT.emptyDoc();
+VT.Model = function (ydoc) {
+  this.ydoc = ydoc || new Y.Doc();
+  this.ynodes = this.ydoc.getMap('nodes');
+  this.ycontents = this.ydoc.getMap('contents');
+  this.yedges = this.ydoc.getMap('edges');
   this.listeners = [];
+  this.doc = VT.emptyDoc();
+  this.rebuild();
+  var self = this;
+  // fires once per transaction that touched the drawing (local, remote, undo)
+  this.ydoc.on('afterTransaction', function (tr) {
+    if (tr.changed.size === 0 && tr.changedParentTypes.size === 0) return;
+    self.rebuild();
+    self.emit({ type: tr.origin === VT.LOCAL ? 'local' : 'remote', origin: tr.origin });
+  });
+};
+
+VT.Model.prototype.rebuild = function () {
+  this.doc = {
+    version: 2,
+    nodes: this.ynodes.toJSON(),
+    contents: this.ycontents.toJSON(),
+    edges: this.yedges.toJSON(),
+    groups: {}
+  };
 };
 
 VT.Model.prototype.onChange = function (fn) { this.listeners.push(fn); };
@@ -38,6 +66,12 @@ VT.Model.prototype.textOf = function (nodeId) {
   return c ? c.text : '';
 };
 
+function toYMap(obj) {
+  var m = new Y.Map();
+  for (var k in obj) if (obj[k] !== undefined) m.set(k, obj[k]);
+  return m;
+}
+
 // The only way to change the document.
 // ops:
 //   {type:'addNode', node, content?}       content omitted -> node.contentId must exist
@@ -47,54 +81,69 @@ VT.Model.prototype.textOf = function (nodeId) {
 //   {type:'addEdge', edge}
 //   {type:'removeEdge', id}
 //   {type:'clear'}
-//   {type:'load', doc}
+//   {type:'load', doc}                     replace everything with a plain JSON doc
 VT.Model.prototype.apply = function (op) {
-  if (this.onBeforeApply) this.onBeforeApply(op); // undo history hook
-  var d = this.doc;
-  switch (op.type) {
-    case 'addNode':
-      if (op.content) d.contents[op.content.id] = { id: op.content.id, text: op.content.text || '' };
-      d.nodes[op.node.id] = Object.assign({ type: 'text', parentId: 'root' }, op.node);
-      break;
-    case 'updateNode':
-      if (!d.nodes[op.id]) return;
-      Object.assign(d.nodes[op.id], op.patch);
-      break;
-    case 'setText':
-      if (!d.contents[op.contentId]) return;
-      d.contents[op.contentId].text = op.text;
-      break;
-    case 'removeNode': {
-      var n = d.nodes[op.id];
-      if (!n) return;
-      delete d.nodes[op.id];
-      for (var eid in d.edges) {
-        var e = d.edges[eid];
-        if (e.from.nodeId === op.id || e.to.nodeId === op.id) delete d.edges[eid];
+  var self = this, N = this.ynodes, C = this.ycontents, E = this.yedges;
+  this.ydoc.transact(function () {
+    switch (op.type) {
+      case 'addNode':
+        if (op.content) C.set(op.content.id, toYMap({ id: op.content.id, text: op.content.text || '' }));
+        N.set(op.node.id, toYMap(Object.assign({ type: 'text', parentId: 'root' }, op.node)));
+        break;
+      case 'updateNode': {
+        var yn = N.get(op.id);
+        if (!yn) return;
+        for (var k in op.patch) if (yn.get(k) !== op.patch[k]) yn.set(k, op.patch[k]);
+        break;
       }
-      var shared = false;
-      for (var nid in d.nodes) if (d.nodes[nid].contentId === n.contentId) { shared = true; break; }
-      if (!shared) delete d.contents[n.contentId];
-      break;
+      case 'setText': {
+        var yc = C.get(op.contentId);
+        if (!yc || yc.get('text') === op.text) return;
+        yc.set('text', op.text);
+        break;
+      }
+      case 'removeNode': {
+        var n = self.doc.nodes[op.id];
+        if (!N.has(op.id)) return;
+        N.delete(op.id);
+        E.forEach(function (ye, eid) {
+          var f = ye.get('from'), t = ye.get('to');
+          if ((f && f.nodeId === op.id) || (t && t.nodeId === op.id)) E.delete(eid);
+        });
+        if (n) {
+          var shared = false;
+          N.forEach(function (o) { if (o.get('contentId') === n.contentId) shared = true; });
+          if (!shared) C.delete(n.contentId);
+        }
+        break;
+      }
+      case 'addEdge':
+        if (!N.has(op.edge.from.nodeId) || !N.has(op.edge.to.nodeId)) return;
+        E.set(op.edge.id, toYMap(Object.assign({ label: '' }, op.edge)));
+        break;
+      case 'removeEdge':
+        if (!E.has(op.id)) return;
+        E.delete(op.id);
+        break;
+      case 'clear':
+        N.forEach(function (_, k) { N.delete(k); });
+        C.forEach(function (_, k) { C.delete(k); });
+        E.forEach(function (_, k) { E.delete(k); });
+        break;
+      case 'load': {
+        var d = Object.assign(VT.emptyDoc(), op.doc);
+        N.forEach(function (_, k) { N.delete(k); });
+        C.forEach(function (_, k) { C.delete(k); });
+        E.forEach(function (_, k) { E.delete(k); });
+        for (var cid in d.contents) C.set(cid, toYMap(d.contents[cid]));
+        for (var nid in d.nodes) N.set(nid, toYMap(d.nodes[nid]));
+        for (var eid in d.edges) E.set(eid, toYMap(d.edges[eid]));
+        break;
+      }
+      default:
+        throw new Error('unknown op: ' + op.type);
     }
-    case 'addEdge':
-      if (!d.nodes[op.edge.from.nodeId] || !d.nodes[op.edge.to.nodeId]) return;
-      d.edges[op.edge.id] = Object.assign({ label: '' }, op.edge);
-      break;
-    case 'removeEdge':
-      if (!d.edges[op.id]) return;
-      delete d.edges[op.id];
-      break;
-    case 'clear':
-      this.doc = d = VT.emptyDoc();
-      break;
-    case 'load':
-      this.doc = d = Object.assign(VT.emptyDoc(), op.doc);
-      break;
-    default:
-      throw new Error('unknown op: ' + op.type);
-  }
-  this.emit(op);
+  }, VT.LOCAL);
 };
 
 VT.Model.prototype.toJSON = function () { return this.doc; };

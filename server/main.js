@@ -1,0 +1,311 @@
+// VThink local host server (stage 2).
+//
+//   node server/main.js [sheet] [--port 5170] [--data-dir <dir>] [--no-open]
+//
+// - Serves web/ over http://127.0.0.1:<port>. One URL = one sheet: /s/<sheetName>.
+// - Real-time sync with Yjs over WebSocket at /ws/<sheetName> (y-websocket protocol:
+//   sync + awareness). Presence and locks live in awareness only (never persisted).
+// - The host owns the drawing: each sheet is saved to <data-dir>/sheets/<name>.yjs
+//   (a Yjs state update), shortly after every change.
+// - Binds 127.0.0.1 only (LAN invite is a later stage).
+'use strict';
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { spawn } = require('child_process');
+const { WebSocketServer } = require('ws');
+const Y = require('yjs');
+const syncProtocol = require('y-protocols/sync');
+const awarenessProtocol = require('y-protocols/awareness');
+const encoding = require('lib0/encoding');
+const decoding = require('lib0/decoding');
+
+const ROOT = path.resolve(__dirname, '..');
+const WEB = path.join(ROOT, 'web');
+const SHEET_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+// ---------- args ----------
+function parseArgs(argv) {
+  const o = { port: 5170, dataDir: path.join(ROOT, 'data'), open: true, sheet: 'default', host: '127.0.0.1' };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--port') o.port = parseInt(argv[++i], 10);
+    else if (a === '--data-dir') o.dataDir = path.resolve(argv[++i]);
+    else if (a === '--no-open') o.open = false;
+    else if (a === '--help' || a === '-h') o.help = true;
+    else if (!a.startsWith('--')) o.sheet = a;
+    else { console.error('unknown option: ' + a); process.exit(2); }
+  }
+  if (!Number.isInteger(o.port) || o.port < 0 || o.port > 65535) { console.error('bad --port'); process.exit(2); }
+  if (!SHEET_RE.test(o.sheet)) { console.error('bad sheet name (use A-Z a-z 0-9 _ -): ' + o.sheet); process.exit(2); }
+  return o;
+}
+const opts = parseArgs(process.argv.slice(2));
+if (opts.help) {
+  console.log('usage: node server/main.js [sheet] [--port 5170] [--data-dir <dir>] [--no-open]');
+  process.exit(0);
+}
+const SHEETS_DIR = path.join(opts.dataDir, 'sheets');
+fs.mkdirSync(SHEETS_DIR, { recursive: true });
+
+// ---------- client bundle (Yjs + y-websocket provider), built in memory at start ----------
+function buildVendorBundle() {
+  const esbuild = require('esbuild');
+  const r = esbuild.buildSync({
+    entryPoints: [path.join(__dirname, 'vendor-entry.js')],
+    bundle: true,
+    format: 'iife',
+    platform: 'browser',
+    target: ['es2019'],
+    write: false,
+    minify: true,
+    absWorkingDir: ROOT,
+    logLevel: 'silent'
+  });
+  return Buffer.from(r.outputFiles[0].contents);
+}
+const VENDOR_JS = buildVendorBundle();
+
+// ---------- sheets (Y.Doc + awareness per sheet) ----------
+const MSG_SYNC = 0;
+const MSG_AWARENESS = 1;
+const SAVE_DEBOUNCE_MS = 200;
+
+const sheets = new Map(); // name -> Sheet
+
+function sheetFile(name) { return path.join(SHEETS_DIR, name + '.yjs'); }
+
+function getSheet(name) {
+  let s = sheets.get(name);
+  if (s) return s;
+  const doc = new Y.Doc();
+  const file = sheetFile(name);
+  if (fs.existsSync(file)) {
+    try { Y.applyUpdate(doc, fs.readFileSync(file)); }
+    catch (e) { console.error('failed to load ' + file + ': ' + e.message); }
+  }
+  const awareness = new awarenessProtocol.Awareness(doc);
+  awareness.setLocalState(null); // the server is not a user
+  s = { name, doc, awareness, conns: new Map(), saveTimer: null, dirty: false };
+  sheets.set(name, s);
+
+  doc.on('update', (update, origin) => {
+    const enc = encoding.createEncoder();
+    encoding.writeVarUint(enc, MSG_SYNC);
+    syncProtocol.writeUpdate(enc, update);
+    const msg = encoding.toUint8Array(enc);
+    for (const ws of s.conns.keys()) send(s, ws, msg);
+    scheduleSave(s);
+  });
+
+  awareness.on('update', ({ added, updated, removed }, origin) => {
+    const changed = added.concat(updated, removed);
+    if (origin && s.conns.has(origin)) {
+      const ids = s.conns.get(origin);
+      for (const id of added) ids.add(id);
+      for (const id of removed) ids.delete(id);
+    }
+    const enc = encoding.createEncoder();
+    encoding.writeVarUint(enc, MSG_AWARENESS);
+    encoding.writeVarUint8Array(enc, awarenessProtocol.encodeAwarenessUpdate(awareness, changed));
+    const msg = encoding.toUint8Array(enc);
+    for (const ws of s.conns.keys()) send(s, ws, msg);
+  });
+  return s;
+}
+
+function scheduleSave(s) {
+  s.dirty = true;
+  if (s.saveTimer) return;
+  s.saveTimer = setTimeout(() => { s.saveTimer = null; saveSheet(s); }, SAVE_DEBOUNCE_MS);
+}
+
+function saveSheet(s) {
+  if (!s.dirty) return;
+  s.dirty = false;
+  const file = sheetFile(s.name), tmp = file + '.tmp';
+  try {
+    fs.writeFileSync(tmp, Y.encodeStateAsUpdate(s.doc));
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    s.dirty = true;
+    console.error('failed to save ' + file + ': ' + e.message);
+  }
+}
+
+function saveAll() {
+  for (const s of sheets.values()) {
+    if (s.saveTimer) { clearTimeout(s.saveTimer); s.saveTimer = null; }
+    saveSheet(s);
+  }
+}
+
+function send(s, ws, msg) {
+  if (ws.readyState !== ws.OPEN) { closeConn(s, ws); return; }
+  try { ws.send(msg, (err) => { if (err) closeConn(s, ws); }); }
+  catch (e) { closeConn(s, ws); }
+}
+
+function closeConn(s, ws) {
+  const ids = s.conns.get(ws);
+  if (!ids) return;
+  s.conns.delete(ws);
+  // drop this connection's presence at once so its locks/cursor disappear for everyone
+  awarenessProtocol.removeAwarenessStates(s.awareness, Array.from(ids), null);
+  try { ws.close(); } catch (e) { /* ignore */ }
+}
+
+function onConnection(ws, sheetName) {
+  const s = getSheet(sheetName);
+  ws.binaryType = 'arraybuffer';
+  s.conns.set(ws, new Set());
+
+  ws.on('message', (data) => {
+    try {
+      const buf = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+      const dec = decoding.createDecoder(buf);
+      const enc = encoding.createEncoder();
+      const type = decoding.readVarUint(dec);
+      if (type === MSG_SYNC) {
+        encoding.writeVarUint(enc, MSG_SYNC);
+        syncProtocol.readSyncMessage(dec, enc, s.doc, ws);
+        if (encoding.length(enc) > 1) send(s, ws, encoding.toUint8Array(enc));
+      } else if (type === MSG_AWARENESS) {
+        awarenessProtocol.applyAwarenessUpdate(s.awareness, decoding.readVarUint8Array(dec), ws);
+      }
+    } catch (e) {
+      console.error('bad message: ' + e.message);
+    }
+  });
+  ws.on('close', () => closeConn(s, ws));
+  ws.on('error', () => closeConn(s, ws));
+
+  // sync step 1 + current presence
+  const enc = encoding.createEncoder();
+  encoding.writeVarUint(enc, MSG_SYNC);
+  syncProtocol.writeSyncStep1(enc, s.doc);
+  send(s, ws, encoding.toUint8Array(enc));
+  const states = s.awareness.getStates();
+  if (states.size > 0) {
+    const e2 = encoding.createEncoder();
+    encoding.writeVarUint(e2, MSG_AWARENESS);
+    encoding.writeVarUint8Array(e2, awarenessProtocol.encodeAwarenessUpdate(s.awareness, Array.from(states.keys())));
+    send(s, ws, encoding.toUint8Array(e2));
+  }
+}
+
+// ---------- HTTP ----------
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.json': 'application/json; charset=utf-8'
+};
+
+function sendFile(res, file) {
+  fs.readFile(file, (err, buf) => {
+    if (err) { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('not found'); return; }
+    res.writeHead(200, { 'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    res.end(buf);
+  });
+}
+
+const server = http.createServer((req, res) => {
+  let url;
+  try { url = new URL(req.url, 'http://localhost'); } catch (e) { res.writeHead(400); res.end(); return; }
+  const p = decodeURIComponent(url.pathname);
+  if (p === '/') { res.writeHead(302, { Location: '/s/' + opts.sheet }); res.end(); return; }
+  if (p === '/api/ping') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ app: 'vthink', version: 2 }));
+    return;
+  }
+  if (p === '/vendor/yjs.js') {
+    res.writeHead(200, { 'Content-Type': TYPES['.js'], 'Cache-Control': 'no-cache' });
+    res.end(VENDOR_JS);
+    return;
+  }
+  const m = /^\/s\/([^/]+)\/?$/.exec(p);
+  if (m) {
+    if (!SHEET_RE.test(m[1])) { res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('bad sheet name (use A-Z a-z 0-9 _ -)'); return; }
+    sendFile(res, path.join(WEB, 'index.html'));
+    return;
+  }
+  const file = path.normalize(path.join(WEB, p));
+  if (!file.startsWith(WEB + path.sep)) { res.writeHead(403); res.end(); return; }
+  sendFile(res, file);
+});
+
+const wss = new WebSocketServer({ noServer: true });
+server.on('upgrade', (req, socket, head) => {
+  const m = /^\/ws\/([^/?]+)/.exec(req.url || '');
+  if (!m || !SHEET_RE.test(m[1])) { socket.destroy(); return; }
+  wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, m[1]));
+});
+
+function openBrowser(url) {
+  if (!opts.open) return;
+  try {
+    if (process.platform === 'win32') spawn('cmd', ['/c', 'start', '""', url], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).unref();
+    else if (process.platform === 'darwin') spawn('open', [url], { detached: true, stdio: 'ignore' }).unref();
+    else spawn('xdg-open', [url], { detached: true, stdio: 'ignore' }).unref();
+  } catch (e) { console.error('could not open the browser: ' + e.message); }
+}
+
+// If a VThink host already runs on this port, just open the browser there.
+function probeExisting(cb) {
+  const req = http.get({ host: '127.0.0.1', port: opts.port, path: '/api/ping', timeout: 1500 }, (res) => {
+    let body = '';
+    res.on('data', (c) => { body += c; });
+    res.on('end', () => { try { cb(JSON.parse(body).app === 'vthink'); } catch (e) { cb(false); } });
+  });
+  req.on('error', () => cb(false));
+  req.on('timeout', () => { req.destroy(); cb(false); });
+}
+
+server.on('error', (e) => {
+  if (e.code === 'EADDRINUSE') {
+    probeExisting((isVThink) => {
+      const url = 'http://localhost:' + opts.port + '/s/' + opts.sheet;
+      if (isVThink) {
+        console.log('VThink is already running on port ' + opts.port + '. Opening ' + url);
+        openBrowser(url);
+        process.exit(0);
+      }
+      console.error('port ' + opts.port + ' is in use by another program. Try --port <n>.');
+      process.exit(1);
+    });
+    return;
+  }
+  console.error(e);
+  process.exit(1);
+});
+
+server.listen(opts.port, opts.host, () => {
+  const port = server.address().port;
+  const url = 'http://localhost:' + port + '/s/' + opts.sheet;
+  console.log('VThink host server');
+  console.log('  open:  ' + url);
+  console.log('  data:  ' + SHEETS_DIR);
+  console.log('  (only this PC can connect; press Ctrl+C to stop)');
+  console.log('LISTENING ' + port);
+  openBrowser(url);
+});
+
+let stopping = false;
+function shutdown() {
+  if (stopping) return;
+  stopping = true;
+  saveAll();
+  for (const s of sheets.values()) for (const ws of s.conns.keys()) { try { ws.terminate(); } catch (e) { /* ignore */ } }
+  server.close();
+  process.exit(0);
+}
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
+process.on('SIGHUP', shutdown);
+process.on('exit', () => { if (!stopping) saveAll(); });

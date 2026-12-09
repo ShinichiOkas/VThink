@@ -1,37 +1,72 @@
-// App wiring: model + storage + view + editor + interaction.
+// App wiring (stage 2): Y.Doc + host sync + presence + view + editor + interaction.
+// The page is served by the host server at /s/<sheetName>; the sheet syncs over /ws/<sheetName>.
 var VT = window.VT || (window.VT = {});
 
 (function () {
+  var m = /^\/s\/([A-Za-z0-9_-]{1,64})\/?$/.exec(location.pathname);
+  var sheet = m ? m[1] : 'default';
   var svg = document.getElementById('canvas');
+  var ydoc = new Y.Doc();
   var app = {
     svg: svg,
-    model: new VT.Model(VT.Storage.loadSheet() || VT.emptyDoc()),
-    camera: VT.Storage.loadCamera() || { x: 0, y: 0, k: 1 },
-    ui: { selection: null, editingId: null, guides: [], tempLine: null, dropTargetId: null }
+    sheet: sheet,
+    ydoc: ydoc,
+    model: new VT.Model(ydoc),
+    camera: VT.Storage.loadCamera(sheet) || { x: 0, y: 0, k: 1 },
+    ui: { selection: null, editingId: null, guides: [], tempLine: null, dropTargetId: null, locks: {}, peers: [] },
+    synced: false,
+    status: 'connecting',
+    user: VT.Storage.loadUser()
   };
   VT.app = app;
   app.history = new VT.History(app.model);
+  document.title = 'VThink - ' + sheet;
+
+  var wsUrl = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
+  app.provider = new YWebsocketProvider(wsUrl, sheet, ydoc, { disableBc: true });
+  app.presence = new VT.Presence(app, app.provider.awareness);
 
   // undo/redo: drop the edit box and any selection that may no longer exist
   app.undo = function () { app.editor.commit(); app.ui.selection = null; app.history.mark(); return app.history.undo(); };
   app.redo = function () { app.editor.commit(); app.ui.selection = null; app.history.mark(); return app.history.redo(); };
 
   var view = new VT.View(svg);
-
+  var raf = 0;
   app.requestRender = function () {
     view.render(app);
     app.editor.position();
   };
+  // presence (cursors of others) can change at a high rate: coalesce into one frame
+  app.requestRenderSoon = function () {
+    if (raf) return;
+    raf = requestAnimationFrame(function () { raf = 0; app.requestRender(); });
+  };
 
-  app.saveCamera = function () { VT.Storage.saveCamera(app.camera); };
+  app.saveCamera = function () { VT.Storage.saveCamera(sheet, app.camera); };
+
+  var toastTimer = 0;
+  app.toast = function (msg) {
+    var t = document.getElementById('toast');
+    t.textContent = msg;
+    t.style.display = 'block';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.style.display = 'none'; }, 1800);
+  };
+  // Returns true (and tells the user) when someone else holds nodeId.
+  app.deniedByLock = function (nodeId) {
+    var l = app.presence.lockedByOther(nodeId);
+    if (!l) return false;
+    app.toast(l.name + ' さんが操作中です');
+    return true;
+  };
 
   app.createNodeAt = function (wx, wy) {
-    var m = VT.Text.measure('');
+    var mm = VT.Text.measure('');
     var cid = VT.newId('c'), nid = VT.newId('n');
     app.model.apply({
       type: 'addNode',
       content: { id: cid, text: '' },
-      node: { id: nid, type: 'text', parentId: 'root', contentId: cid, x: wx - m.w / 2, y: wy - m.h / 2, w: m.w, h: m.h }
+      node: { id: nid, type: 'text', parentId: 'root', contentId: cid, x: wx - mm.w / 2, y: wy - mm.h / 2, w: mm.w, h: mm.h }
     });
     return nid;
   };
@@ -49,13 +84,76 @@ var VT = window.VT || (window.VT = {});
   app.editor = new VT.Editor(app, document.getElementById('editor'));
   app.interaction = new VT.Interaction(app);
 
-  app.model.onChange(function () {
-    VT.Storage.saveSheet(app.model.toJSON());
-    app.requestRender();
+  // lost a simultaneous grab to someone with a lower clientID: stop what we were doing
+  app.onLockLost = function (nodeId, winner) {
+    if (app.interaction.drag && app.interaction.drag.nodeId === nodeId) app.interaction.cancel();
+    if (app.editor.nodeId === nodeId) app.editor.commit();
+    app.toast(winner.name + ' さんが先に掴みました');
+  };
+
+  app.model.onChange(function () { app.requestRender(); });
+
+  // ---------- toolbar: sheet, connection status, people ----------
+  var elStatus = document.getElementById('status');
+  var elPeople = document.getElementById('people');
+  document.getElementById('sheet-name').textContent = sheet;
+  function renderToolbar() {
+    var label = { connected: '接続中', connecting: '接続しています…', disconnected: '切断（再接続を試みています）' }[app.status] || app.status;
+    elStatus.textContent = label;
+    elStatus.className = 'status ' + app.status;
+    while (elPeople.firstChild) elPeople.removeChild(elPeople.firstChild);
+    var list = [];
+    if (app.user) list.push({ name: app.user.name, color: app.user.color, me: true });
+    for (var i = 0; i < app.ui.peers.length; i++) list.push(app.ui.peers[i]);
+    for (var j = 0; j < list.length; j++) {
+      var chip = document.createElement('span');
+      chip.className = 'chip' + (list[j].me ? ' me' : '');
+      chip.style.background = list[j].color;
+      chip.textContent = list[j].name + (list[j].me ? '（自分）' : '');
+      if (list[j].me) { chip.title = 'クリックで名前を変える'; chip.addEventListener('click', function () { askName(); }); }
+      elPeople.appendChild(chip);
+    }
+  }
+  app.onPresence = function () { renderToolbar(); app.requestRenderSoon(); };
+
+  app.provider.on('status', function (ev) { app.status = ev.status; renderToolbar(); });
+  app.provider.on('sync', function (isSynced) {
+    if (isSynced && !app.synced) { app.synced = true; app.requestRender(); }
   });
 
+  // ---------- who am I: ask the name once, remember it ----------
+  var dlg = document.getElementById('name-dialog');
+  var inp = document.getElementById('name-input');
+  function pickColor() {
+    var used = app.presence.usedColors();
+    var free = VT.COLORS.filter(function (c) { return !used[c]; });
+    var pool = free.length ? free : VT.COLORS;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+  function setUser(name) {
+    name = (name || '').trim().slice(0, 24) || 'ゲスト';
+    var color = app.user && app.user.color ? app.user.color : pickColor();
+    app.user = { name: name, color: color };
+    VT.Storage.saveUser(app.user);
+    app.presence.setUser(app.user);
+    renderToolbar();
+  }
+  function askName() {
+    inp.value = app.user ? app.user.name : '';
+    dlg.style.display = 'flex';
+    setTimeout(function () { inp.focus(); inp.select(); }, 0);
+  }
+  document.getElementById('name-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    dlg.style.display = 'none';
+    setUser(inp.value);
+  });
+  inp.addEventListener('keydown', function (e) { e.stopPropagation(); });
+  if (app.user) app.presence.setUser(app.user);
+  else askName();
+
   document.getElementById('btn-clear').addEventListener('click', function () {
-    if (!confirm('シートを全部消します。よろしいですか？')) return;
+    if (!confirm('シートを全部消します（参加している全員の画面から消えます）。よろしいですか？')) return;
     app.editor.commit();
     app.ui.selection = null;
     app.history.mark();
@@ -64,9 +162,9 @@ var VT = window.VT || (window.VT = {});
 
   window.addEventListener('pagehide', function () {
     app.editor.commit();
-    VT.Storage.saveSheet(app.model.toJSON());
     app.saveCamera();
   });
 
+  renderToolbar();
   app.requestRender();
 })();

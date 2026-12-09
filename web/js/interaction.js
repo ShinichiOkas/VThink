@@ -15,6 +15,7 @@ VT.Interaction = function (app) {
   svg.addEventListener('pointermove', function (e) { self.onMove(e); });
   svg.addEventListener('pointerup', function (e) { self.onUp(e); });
   svg.addEventListener('pointercancel', function (e) { self.onUp(e); });
+  svg.addEventListener('pointerleave', function () { app.presence.setCursor(null); });
   svg.addEventListener('dblclick', function (e) { self.onDblClick(e); });
   svg.addEventListener('wheel', function (e) { self.onWheel(e); }, { passive: false });
   window.addEventListener('keydown', function (e) { self.onKeyDown(e); });
@@ -71,12 +72,18 @@ VT.Interaction.prototype.onDown = function (e) {
     this.startPan(sp);
     return;
   }
+  // someone else is dragging/editing this box: it is visible but cannot be grabbed (spec 6)
+  if ((h.kind === 'handle' || h.kind === 'band' || h.kind === 'node') && app.deniedByLock(h.nodeId)) {
+    try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    return;
+  }
   if (h.kind === 'handle' || h.kind === 'band') {
     this.mode = 'link';
     this.drag = { sourceId: h.nodeId, startScreen: sp, moved: false };
     app.ui.selection = { kind: 'node', id: h.nodeId };
   } else if (h.kind === 'node') {
     var n = app.model.node(h.nodeId);
+    app.presence.acquire(h.nodeId, 'move');
     this.mode = 'move';
     this.drag = { nodeId: h.nodeId, startWorld: wp, startScreen: sp, ox: n.x, oy: n.y, moved: false };
     app.ui.selection = { kind: 'node', id: h.nodeId };
@@ -98,8 +105,9 @@ VT.Interaction.prototype.startPan = function (sp) {
 };
 
 VT.Interaction.prototype.onMove = function (e) {
-  if (!this.mode) return;
   var app = this.app, sp = this.screenPt(e), wp = this.toWorld(sp), d = this.drag;
+  app.presence.setCursor(wp); // others see my cursor (world coords, so their own pan/zoom applies)
+  if (!this.mode) return;
   if (this.mode === 'pan') {
     app.camera.x = d.cx + (sp.x - d.startScreen.x);
     app.camera.y = d.cy + (sp.y - d.startScreen.y);
@@ -139,6 +147,7 @@ VT.Interaction.prototype.onUp = function (e) {
     app.saveCamera();
   } else if (mode === 'move') {
     app.ui.guides = [];
+    app.presence.release(d.nodeId);
   } else if (mode === 'link') {
     var target = this.nodeAtClient(e.clientX, e.clientY, d.sourceId);
     app.ui.tempLine = null;
@@ -153,6 +162,20 @@ VT.Interaction.prototype.onUp = function (e) {
     }
   }
   app.requestRender();
+};
+
+// Stop the current gesture without finishing it (lost a lock race). The pointer stays
+// captured until it is released; onUp then sees no mode and does nothing.
+VT.Interaction.prototype.cancel = function () {
+  var d = this.drag, mode = this.mode;
+  this.mode = null;
+  this.drag = null;
+  this.svg.classList.remove('panning');
+  this.app.ui.guides = [];
+  this.app.ui.tempLine = null;
+  this.app.ui.dropTargetId = null;
+  if (mode === 'move' && d) this.app.presence.release(d.nodeId);
+  this.app.requestRender();
 };
 
 // Snap the moving box's left/center/right and top/middle/bottom to other boxes.
@@ -191,7 +214,7 @@ VT.Interaction.prototype.onDblClick = function (e) {
   // pointer capture retargets click/dblclick to the svg, so hit-test by position
   var h = this.hit(document.elementFromPoint(e.clientX, e.clientY));
   if (h.kind === 'node' || h.kind === 'band' || h.kind === 'handle') {
-    app.editor.begin(h.nodeId, false);
+    app.editor.begin(h.nodeId, false); // refuses (with a toast) if someone else holds the box
   } else if (h.kind === 'empty') {
     var wp = this.toWorld(this.screenPt(e));
     var id = app.createNodeAt(wp.x, wp.y);
@@ -233,6 +256,7 @@ VT.Interaction.prototype.onKeyDown = function (e) {
     var s = app.ui.selection;
     if (!s) return;
     e.preventDefault();
+    if (s.kind === 'node' && app.deniedByLock(s.id)) return;
     if (s.kind === 'node') app.model.apply({ type: 'removeNode', id: s.id });
     else if (s.kind === 'edge') app.model.apply({ type: 'removeEdge', id: s.id });
     app.ui.selection = null;
