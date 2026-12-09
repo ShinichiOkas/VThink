@@ -75,11 +75,11 @@ var VT = window.VT || (window.VT = {});
   };
 
   app.createNodeAt = function (wx, wy, parentId) {
-    var mm = VT.Text.measure('');
+    var mm = VT.Text.measure(VT.DEFAULT_TEXT);
     var cid = VT.newId('c'), nid = VT.newId('n');
     app.model.apply({
       type: 'addNode',
-      content: { id: cid, text: '' },
+      content: { id: cid, text: VT.DEFAULT_TEXT }, // every new box starts as no name
       // inside a group's outline = a new box of that group
       node: { id: nid, type: 'text', parentId: parentId || (app.groupAt ? app.groupAt({ x: wx, y: wy }) : 'root'), contentId: cid, x: wx - mm.w / 2, y: wy - mm.h / 2, w: mm.w, h: mm.h }
     });

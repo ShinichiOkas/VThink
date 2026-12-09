@@ -36,10 +36,13 @@ VT.Editor.prototype.begin = function (nodeId, isNew) {
   this.ta.style.display = 'block';
   this.position();
   this.app.requestRender();
-  var ta = this.ta;
+  var ta = this.ta, self = this;
   setTimeout(function () {
+    if (self.nodeId !== nodeId) return; // already committed (a quick next click)
     ta.focus();
-    ta.setSelectionRange(ta.value.length, ta.value.length);
+    // a new box: the whole default text is selected, so typing replaces it
+    if (isNew) ta.setSelectionRange(0, ta.value.length);
+    else ta.setSelectionRange(ta.value.length, ta.value.length);
   }, 0);
 };
 
@@ -145,8 +148,14 @@ VT.Editor.prototype.onInput = function () {
     this.position();
     return;
   }
+  this.applyText(n, text);
+  this.position();
+};
+
+// Set the text of a box's content; every avatar shows it, so resize them all, each around its own center.
+VT.Editor.prototype.applyText = function (n, text) {
+  var model = this.app.model;
   var m = VT.Text.measure(text);
-  // every avatar shows the same text: resize them all, each around its own center
   var ops = [{ type: 'setText', contentId: n.contentId, text: text }], all = model.doc.nodes;
   for (var id in all) {
     var o = all[id];
@@ -155,7 +164,6 @@ VT.Editor.prototype.onInput = function () {
     ops.push({ type: 'updateNode', id: id, patch: { w: m.w, h: m.h, x: cx - m.w / 2, y: cy - m.h / 2 } });
   }
   model.apply({ type: 'batch', ops: ops });
-  this.position();
 };
 
 VT.Editor.prototype.onKeyDown = function (e) {
@@ -169,19 +177,18 @@ VT.Editor.prototype.onKeyDown = function (e) {
 VT.Editor.prototype.commit = function () {
   if (this.edgeId) { this.commitEdge(); return; }
   if (!this.nodeId) return;
-  var id = this.nodeId, isNew = this.isNew;
+  var id = this.nodeId;
   this.nodeId = null;
   this.isNew = false;
   this.app.ui.editingId = null;
   this.app.presence.release(id);
   this.ta.style.display = 'none';
   if (document.activeElement === this.ta) this.ta.blur();
-  var text = this.app.model.textOf(id);
-  if (isNew && text.trim() === '') {
-    this.app.model.apply({ type: 'removeNode', id: id });
-    this.app.sel.remove('node', id);
-  } else {
-    this.app.sel.only('node', id);
+  var text = this.app.model.textOf(id), n = this.app.model.node(id);
+  if (n && text.trim() === '') { // never delete on commit: an emptied text goes back to the default
+    if (n.type === 'group') this.app.model.apply({ type: 'setText', contentId: n.contentId, text: VT.DEFAULT_TEXT });
+    else this.applyText(n, VT.DEFAULT_TEXT);
   }
+  if (n) this.app.sel.only('node', id); else this.app.sel.remove('node', id);
   this.app.requestRender();
 };

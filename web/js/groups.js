@@ -296,7 +296,7 @@ VT.installGroups = function (app) {
     });
     var gid = VT.newId('g'), cid = VT.newId('c');
     var ops = [
-      { type: 'addContent', content: { id: cid, text: 'グループ' } },
+      { type: 'addContent', content: { id: cid, text: VT.DEFAULT_TEXT } },
       { type: 'addNode', node: { id: gid, type: 'group', parentId: common, contentId: cid,
         x: minX - G.PAD, y: minY - G.PAD - G.TITLE_H, w: maxX - minX + G.PAD * 2, h: maxY - minY + G.PAD * 2 + G.TITLE_H } }
     ];

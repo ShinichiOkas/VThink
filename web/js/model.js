@@ -19,6 +19,8 @@
 // merge and the same attribute is last-writer-wins (spec 6).
 var VT = window.VT || (window.VT = {});
 
+VT.DEFAULT_TEXT = 'no name'; // what every new box / group starts with (and what an emptied one goes back to)
+
 VT.LOCAL = { local: true }; // transaction origin of this client's own edits
 
 VT.newId = function (prefix) {
