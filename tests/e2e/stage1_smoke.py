@@ -3,7 +3,7 @@
 Since stage 2 the page is served by the host server (server/main.js) and the sheet
 lives on the host; this test starts its own server on a free port with a temp data dir.
 
-Run: .venv\Scripts\python tests/e2e/stage1_smoke.py
+Run: .venv/Scripts/python tests/e2e/stage1_smoke.py
 Screenshots go to tests/e2e/out/.
 """
 import math
