@@ -256,3 +256,10 @@ VT.Text = {
     };
   }
 };
+
+// H0: edge kinds may re-route a line (kinds.js VT.EdgeKinds.route). Every reader of VT.Geo.edgePoints (view, editor,
+// locks, hit tests) goes through this, so a rerouted path is the path everywhere. The base line has no route: unchanged.
+(function () {
+  var base = VT.Geo.edgePoints;
+  VT.Geo.edgePoints = function (model, e) { return VT.EdgeKinds.routed(model, e, base.call(VT.Geo, model, e)); };
+})();

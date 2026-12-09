@@ -68,6 +68,7 @@
 - `.venv\Scripts\python tests\e2e\s6_routing.py` … Alice と Bob で、箱 X の向こうへ引いた直線を右クリックで直交に（全線分が水平か垂直・X を貫かない）、つまみで線分をドラッグして中継点・Bob に同じ経路・Ctrl+Z／Ctrl+Y・箱を動かしても追従・ラベルは中点・経路を自動に戻す・端のハンドルを箱の上の縁の 0.233 の位置へ・再読み込みで残る・触っていない線は直線のまま
 - `.venv\Scripts\python tests\e2e\ux_edge_style.py` … Alice と Bob で、線の線種・太さ・矢印・色を右クリックメニューから（複数の線を 1 回で・Ctrl+Z 1 回・A キーの切り替え・再起動で残る）
 - `.venv\Scripts\python tests\e2e\ux_node_style.py` … Alice と Bob で、箱のフォント・文字色・背景色・枠線を右クリックメニューから（computed style・サイズ変更で線が枠に付く・化身で文字の見た目は共通／枠は別・再起動で残る・触っていない箱は今までの見た目）
+- `.venv\Scripts\python tests\e2e\s6_richtext.py` … Alice と Bob で、書式バー（太字・小さい灰色の注釈行・赤）で 1 つの箱の中の文字を混在させる・Ctrl+Z は 1 書式ずつ・HTML は文字として見えるだけ・バッジ（プリセットとダイアログ・右上／文頭・移動に従う・化身で共通・Undo）・ピル／シェブロン帯／分岐点を右クリックから作る（大きさ・色・向き・線）・kinds.js の新しい口（文字描画・バッジ・線の経路）・再読み込みと再起動で残る。設計は `docs/k2-richtext-notes.md`
 - `.venv\Scripts\python tests\e2e\s6_node_kinds.py` … Alice と Bob で、右クリックからメモ・文章・クラスを作る・編集（Markdown のレンダリングと `<script>` のエスケープ、クラスの 3 区画）・線・移動と Ctrl+Z・スタイルメニュー・化身・グループとレイアウト・右下の角で大きさ・同じノードの同時編集の拒否・種類の無い古いノード・新しい種類の登録・再読み込みと再起動で残る（ポート 5273）
 - `.venv\Scripts\python tests\e2e\stage5_table.py` … Alice と Bob で、右クリックで表を作る・セルを打つ（Tab/Enter）・Bob が「+」で列を足すのと Alice のセル編集が混ざる・境目のドラッグで幅・行の挿入と削除・Ctrl+Z・線（箱→セル、行の見出し→箱）が表の移動や行の挿入に追従・グループ（マインドマップ）の中の表・Excel のタブ区切りの貼り付け・セルのロックの表示・再起動で残る
 - `.venv\Scripts\python tests\e2e\ux_menu_groups.py` … Alice と Bob で、右クリックメニュー（グループにする・レイアウト・自由で並びが維持される・Ctrl+Z・グループの枠からの線とラベル・グループと箱を範囲選択して一緒に動かす・Delete と Ctrl+Z・揃える／等間隔・右ドラッグは移動・ロック中は灰色）

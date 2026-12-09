@@ -108,6 +108,7 @@ VT.Editor.prototype.commitEdge = function () {
 };
 
 VT.Editor.prototype.position = function () {
+  if (VT.FormatBar) VT.FormatBar.sync(this); // the inline B / I / size / colour bar above a rich-text box (richtext.js)
   if (this.edgeId) { this.positionEdge(); return; }
   if (!this.nodeId) return;
   var n = this.app.model.node(this.nodeId);
@@ -169,17 +170,23 @@ VT.Editor.prototype.position = function () {
     return;
   }
   s.textAlign = '';
-  s.left = (n.x * cam.k + cam.x) + 'px';
-  s.top = (n.y * cam.k + cam.y) + 'px';
-  s.width = (n.w * cam.k) + 'px';
-  s.height = (n.h * cam.k) + 'px';
   var st = T.styleOf(this.app.model.doc.contents[n.contentId]); // the box's own font (text styling lives with the content)
+  // a rich-text box shows its RAW markup while editing, which is wider / taller than the drawn text: grow the editor around the node
+  var ex = 0, ey = 0;
+  if (VT.TextRenderers.of(VT.Kinds.get(n)) === VT.TextRenderers.specs.rich) {
+    var rm = T.measure(this.ta.value, st);
+    ex = Math.max(0, rm.w + 8 - n.w); ey = Math.max(0, rm.h - n.h);
+  }
+  s.left = ((n.x - ex / 2) * cam.k + cam.x) + 'px';
+  s.top = ((n.y - ey / 2) * cam.k + cam.y) + 'px';
+  s.width = ((n.w + ex) * cam.k) + 'px';
+  s.height = ((n.h + ey) * cam.k) + 'px';
   T.applyTo(this.ta, st, cam.k);
   s.fontSize = (st.size * cam.k) + 'px';
   s.lineHeight = (st.lineH * cam.k) + 'px';
   s.color = st.color;
   var lines = this.ta.value.split('\n').length;
-  var padY = Math.max(0, (n.h * cam.k - lines * st.lineH * cam.k) / 2 - 2);
+  var padY = Math.max(0, ((n.h + ey) * cam.k - lines * st.lineH * cam.k) / 2 - 2);
   s.padding = padY + 'px ' + (4 * cam.k) + 'px';
 };
 

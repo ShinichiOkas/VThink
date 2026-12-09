@@ -398,7 +398,7 @@ def run():
             bx = box(pa, Y)
             rclick(pa, bx["cx"], bx["cy"])
             labels = pa.evaluate("Array.from(document.querySelectorAll('.ctx-root > .ctx-menu > .ctx-item')).map(i => i.querySelector('.ctx-label').textContent)")
-            check(labels == ["編集", "化身を作る", "化身を解く", "フォント", "文字色", "背景色", "枠線", "グループにする", "線を引く…", "削除"], f"box menu {labels}")
+            check(labels == ["編集", "化身を作る", "化身を解く", "フォント", "文字色", "背景色", "枠線", "バッジを付ける", "グループにする", "線を引く…", "削除"], f"box menu {labels}")
             dis = pa.evaluate("Array.from(document.querySelectorAll('.ctx-item.disabled')).map(i => i.getAttribute('data-key'))")
             check(dis == ["unlink"], f"化身を解く is greyed when there are no avatars {dis}")
             shot(pa, "menu_box")
