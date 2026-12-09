@@ -48,7 +48,7 @@ PLAN_GOAL_TOTAL = {"cards": 80, "pills": 32, "labels": 20, "icons": 42, "bands_b
 
 LEAF_W, LEAF_H, GAP = 100, 52, 24
 PAD, TITLE = 16, 24  # = VT.Groups.PAD / TITLE_H
-ORIGIN = (50, 100)
+ORIGIN = (90, 100)  # x clears the left tool palette (it covers x 8..68 of the sheet)
 
 CARD_STYLES = [  # (bg, border colour, bwidth, fsize, bold, dashed)  -- widths limited to the menu's 1/4 today
     ("#e3f2e1", "#2e7d32", 4, None, True, False),
@@ -203,7 +203,7 @@ def title_point(page, gid):
 def empty_at(page, x, y):
     return page.evaluate(
         """([x, y]) => { const el = document.elementFromPoint(x, y);
-            return !el || !el.closest || !el.closest('.node, .group-grab, .edge, .handle, [data-tb], .ctx-menu'); }""", [x, y])
+            return !el || !el.closest || !el.closest('.node, .group-grab, .edge, .handle, [data-tb], .ctx-menu, .tool-palette'); }""", [x, y])
 
 
 def handle_center(page, nid, anchor="s"):
@@ -456,11 +456,17 @@ class Build:
                 if got != want:
                     bad.append(f"card {t.name}: look {got} != {want}")
         for t in labels:
-            a = n(t.id)
+            a = n(t.id) if t.id else None
+            if not a:
+                bad.append(f"label {t.name}: no node (creation failed)")
+                continue
             if (a["bg"], a["bw"]) != ("transparent", 0):
                 bad.append(f"label {t.name}: bg/bwidth {(a['bg'], a['bw'])}")
         for i, t in enumerate(frames):
-            a = n(t.id)
+            a = n(t.id) if t.id else None
+            if not a:
+                bad.append(f"frame {t.name}: no node (creation failed)")
+                continue
             if a["col"] != FRAME_COLORS[i % len(FRAME_COLORS)] or (a["bs"] == "dashed") != (i % 3 == 0):
                 bad.append(f"frame {t.name}: tint/dash {(a['col'], a['bs'])}")
         return bad[:10]
