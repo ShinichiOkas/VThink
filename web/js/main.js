@@ -95,10 +95,13 @@ var VT = window.VT || (window.VT = {});
 
   // toAnchor: 'n'|'e'|'s'|'w' when the line was dropped on one of the target's handles
   // edgeKind: an edge kind other than the base 'line' (kinds.js VT.EdgeKinds); the base is stored as no `type`
-  app.connect = function (fromId, toId, toAnchor, edgeKind) {
+  // fromInner / toInner: the id of a range of that node's text (inner nodes, web/js/inner.js) the end is attached to
+  app.connect = function (fromId, toId, toAnchor, edgeKind, fromInner, toInner) {
     if (fromId === toId) return null;
     var id = VT.newId('e');
-    var edge = { id: id, from: { nodeId: fromId, anchor: 'auto' }, to: { nodeId: toId, anchor: toAnchor || 'auto' }, label: '' };
+    var edge = { id: id, from: { nodeId: fromId, anchor: 'auto' }, to: { nodeId: toId, anchor: toInner ? 'auto' : (toAnchor || 'auto') }, label: '' };
+    if (fromInner) edge.from.anchorId = fromInner;
+    if (toInner) edge.to.anchorId = toInner;
     if (edgeKind && edgeKind !== VT.EdgeKinds.BASE) edge.type = edgeKind; // a derived kind supplies its own default direction
     else { edge.dir = 'forward'; if (app.newEdgeRoute() !== 'straight') edge.route = app.newEdgeRoute(); } // the sheet's "new lines start orthogonal / curved" setting (shared)
     app.model.apply({ type: 'addEdge', edge: edge });

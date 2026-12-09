@@ -260,5 +260,10 @@ VT.Text = {
 // locks, hit tests) goes through this, so a rerouted path is the path everywhere. The base line has no route: unchanged.
 (function () {
   var base = VT.Geo.edgePoints;
-  VT.Geo.edgePoints = function (model, e) { return VT.EdgeKinds.routed(model, e, base.call(VT.Geo, model, e)); };
+  // An end attached to a range of a node's text (inner.js, edge end `anchorId`) is first turned into an ordinary fixed side + position
+  // along it (the border of the node at the text row), so the straight, orthogonal and curved routes all work unchanged.
+  VT.Geo.edgePoints = function (model, e) {
+    if (VT.Inner) e = VT.Inner.resolveEdge(model, e);
+    return VT.EdgeKinds.routed(model, e, base.call(VT.Geo, model, e));
+  };
 })();

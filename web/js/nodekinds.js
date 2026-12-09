@@ -39,7 +39,57 @@ var VT = window.VT || (window.VT = {});
   });
 
   // ---------- doc (Markdown) ----------
+  // Inner nodes (inner.js) on a rendered page: render the text once more with sentinels at the range borders (Markdown.renderMarked),
+  // take the sentinels out of the DOM again and ask a DOM Range for the rectangles. Done in a hidden copy of the page with the node's
+  // width and font, so it needs neither the drawn face nor the camera; the page itself is rendered from the text without markers.
+  var docMeasure = null;
+  function docInnerRects(n, c, st) {
+    var html = VT.Markdown.renderMarked(c.text || '');
+    if (!html) return {};
+    if (!docMeasure) {
+      docMeasure = document.createElement('div');
+      docMeasure.className = 'md-doc md-scratch';
+      docMeasure.style.cssText = 'position:fixed;left:-10000px;top:0;visibility:hidden;pointer-events:none;box-sizing:border-box;height:auto;max-height:none';
+      document.body.appendChild(docMeasure);
+    }
+    var d = docMeasure;
+    d.style.width = Math.max(1, n.w) + 'px';
+    VT.Text.applyTo(d, st);
+    d.style.fontSize = st.size + 'px';
+    d.innerHTML = html;
+    var tw = document.createTreeWalker(d, NodeFilter.SHOW_TEXT), tn, texts = [], pend = {}, out = {};
+    while ((tn = tw.nextNode())) texts.push(tn);
+    texts.forEach(function (t) {
+      var re = /([])([a-z0-9]+)/g, m, removed = 0, data = t.data;
+      while ((m = re.exec(data))) {
+        var rec = pend[m[2]] = pend[m[2]] || {}, at = [t, m.index - removed];
+        removed += m[0].length;
+        if (m[1] === '') rec.s = at; else rec.e = at;
+      }
+      if (removed) t.data = data.replace(/[][a-z0-9]+/g, '');
+    });
+    var o = d.getBoundingClientRect();
+    Object.keys(pend).forEach(function (id) {
+      var p = pend[id];
+      if (!p.s || !p.e) return;
+      var r = document.createRange();
+      try { r.setStart(p.s[0], p.s[1]); r.setEnd(p.e[0], p.e[1]); } catch (err) { return; }
+      var rows = [];
+      Array.prototype.slice.call(r.getClientRects()).forEach(function (q) {
+        if (q.width < 0.5 || q.height < 0.5) return;
+        var box = { x: q.left - o.left, y: q.top - o.top, w: q.width, h: q.height }, last = rows[rows.length - 1];
+        if (last && Math.abs(last.y - box.y) < Math.max(3, box.h / 2)) { // another piece of the same row (<strong>, <code> ...)
+          var x1 = Math.max(last.x + last.w, box.x + box.w); last.x = Math.min(last.x, box.x); last.w = x1 - last.x;
+          last.h = Math.max(last.h, box.h);
+        } else rows.push(box);
+      });
+      if (rows.length) out[id] = rows;
+    });
+    d.innerHTML = '';
+    return out;
+  }
   K.define('doc', {
+    innerRects: docInnerRects,
     label: '文章', createLabel: '文章を作る', creatable: true,
     look: { bg: '#ffffff', bcolor: '#8f9bad', bwidth: 1, rx: 5 },
     content: { text: '# ' + VT.DEFAULT_TEXT },
@@ -79,7 +129,31 @@ var VT = window.VT || (window.VT = {});
 
   // ---------- class (UML) ----------
   var CLS = { HEAD_H: 30, PAD: 6, MIN_W: 160 };
-  function lineList(s) { return s ? String(s).split('\n') : ['']; }
+  function lineList(s) { return s ? VT.Inner.strip(s).split('\n') : ['']; } // without the inner-node markers (inner.js): they are never drawn or measured
+  // Inner nodes (inner.js) of a class: ranges inside the name / the property list / the operation list. One rect per row the range
+  // covers, placed where the compartment draws that row (name: bold, centred; lists: left aligned at x = 8).
+  function classInnerRects(n, c, st) {
+    var out = {}, L = classLayout(c, st), RT = VT.RichText, bold = Object.assign({}, st, { bold: true });
+    var tops = { text: null, props: L.head + CLS.PAD, ops: L.head + L.propsH + CLS.PAD };
+    ['text', 'props', 'ops'].forEach(function (f) {
+      var sp = VT.Inner.split(c[f] == null ? '' : c[f]);
+      if (!sp.marks.length) return;
+      var lines = sp.text.split('\n'), top0 = f === 'text' ? (L.head - lines.length * L.LH) / 2 : tops[f], ls = 0, b = f === 'text' ? bold : st;
+      var wOf = function (s) { return RT.textWidth(s, b.size, b.bold, b.italic, b.family); };
+      lines.forEach(function (line, i) {
+        var le = ls + line.length, base = f === 'text' ? n.w / 2 - wOf(line) / 2 : 8;
+        sp.marks.forEach(function (m) {
+          var a = Math.max(m.s, ls), z = Math.min(m.e, le);
+          if (z <= a) return;
+          var x0 = base + wOf(line.slice(0, a - ls)), x1 = base + wOf(line.slice(0, z - ls));
+          if (x1 - x0 < 0.5) return;
+          (out[m.id] = out[m.id] || []).push({ x: x0, y: top0 + L.LH * i, w: x1 - x0, h: L.LH });
+        });
+        ls = le + 1;
+      });
+    });
+    return out;
+  }
   function classLayout(c, st) {
     var LH = st.lineH, props = lineList(c.props).length, ops = lineList(c.ops).length;
     var propsH = props * LH + CLS.PAD * 2, opsH = ops * LH + CLS.PAD * 2;
@@ -92,6 +166,7 @@ var VT = window.VT || (window.VT = {});
     return { w: Math.ceil(w), h: L.total };
   }
   K.define('class', {
+    innerRects: classInnerRects,
     label: 'クラス', createLabel: 'クラスを作る', creatable: true,
     look: { bg: '#e6f0fb', bcolor: '#3b6ea8', bwidth: 1, rx: 0 },
     content: { text: VT.DEFAULT_TEXT, props: '', ops: '' },

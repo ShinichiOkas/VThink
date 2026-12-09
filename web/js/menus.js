@@ -19,7 +19,7 @@ VT.installMenus = function (app) {
   menu.beforeAction = function () { app.history.mark(); }; // one menu command = one Ctrl+Z step
   function nodes() { return app.model.doc.nodes; }
   function short(id) {
-    var t = (app.model.textOf(id) || '').replace(/\s+/g, ' ').trim();
+    var t = VT.Inner.strip(app.model.textOf(id) || '').replace(/\s+/g, ' ').trim();
     return t.length > 14 ? t.slice(0, 13) + '…' : t;
   }
   function sel(ids) {
@@ -562,7 +562,10 @@ VT.installMenus = function (app) {
       if (!app.sel.has('node', id)) app.sel.only('node', id); // standard: an unselected object is selected first
       var ids = app.selectedNodeIds();
       if (ids.length > 1) items = multiMenu(ids);
-      else { var nk = VT.Kinds.get(nodes()[id]); items = nk.nodeMenu ? nk.nodeMenu(id, cp) : boxMenu(id, cp); } // a kind may own its whole menu (group, table)
+      else {
+        var nk = VT.Kinds.get(nodes()[id]); items = nk.nodeMenu ? nk.nodeMenu(id, cp) : boxMenu(id, cp); // a kind may own its whole menu (group, table)
+        if (h.innerId && VT.InnerUI) items = VT.InnerUI.menuItems(app, h, items); // right click on an inner node (a marked range of the text): 内部ノード化を解除
+      }
     } else {
       app.sel.clear();
       items = canvasMenu(wp, cp);

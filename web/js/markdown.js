@@ -98,5 +98,31 @@ VT.Markdown = (function () {
     return out.join('');
   }
 
-  return { render: blocks, esc: esc, inline: inline };
+  // ---------- inner nodes (inner.js) ----------
+  // The inner-node markers ({@id}..{/@id}) never reach the renderer: render() draws the text without them, so the page looks (and
+  // wraps) exactly as without them. To FIND a range on the rendered page, renderMarked() renders the same text with private-use
+  // sentinels at the range borders; the caller (nodekinds.js) removes them from the DOM again and measures with a DOM Range.
+  var SENT = /[][a-z0-9]+/g, SENT_ANY = /[-]/g;
+  function render(src) { return blocks(String(src == null ? '' : VT.Inner.strip(src)).replace(SENT_ANY, '')); }
+
+  // text -> html with sentinels, or null when the sentinels would change the rendering (then the ranges are not measured and the
+  // line falls back to the node body)
+  function renderMarked(src) {
+    var sp = VT.Inner.split(src), t = sp.text.replace(SENT_ANY, ''), ins = [];
+    if (!sp.marks.length) return null;
+    // offsets were computed on sp.text; recompute them on t (sentinel characters typed by someone are dropped)
+    var drop = function (p) { return sp.text.slice(0, p).replace(SENT_ANY, '').length; };
+    sp.marks.forEach(function (m) { ins.push({ p: drop(m.s), s: '' + m.id + '' }, { p: drop(m.e), s: '' + m.id + '' }); });
+    ins.sort(function (a, b) { return b.p - a.p; }); // from the back, so the offsets stay valid
+    var marked = t;
+    ins.forEach(function (x) { marked = marked.slice(0, x.p) + x.s + marked.slice(x.p); });
+    // a sentinel in front of a block prefix (# - 1. >) would hide it from the block rules: put it behind the prefix
+    var S = '(?:[\\uE000\\uE002][a-z0-9]+\\uE001)+';
+    var lead = new RegExp('^([ \\t]*)(' + S + ')((?:[ \\t]*(?:#{1,6}[ \\t]+|[-*+][ \\t]+|\\d+[.)][ \\t]+|>[ \\t]?))+)');
+    marked = marked.split('\n').map(function (ln) { return ln.replace(lead, '$1$3$2'); }).join('\n');
+    var html = blocks(marked);
+    return html.replace(SENT, '') === blocks(t) ? html : null; // the guard: the marked page minus the sentinels IS the plain page
+  }
+
+  return { render: render, renderMarked: renderMarked, esc: esc, inline: inline };
 })();
