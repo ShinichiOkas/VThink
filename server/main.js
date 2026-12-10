@@ -216,7 +216,7 @@ function saveSheet(s) {
   }
   s.pending = []; // the file now holds everything up to here
   const n = s.doc.getMap('nodes').size;
-  if (snapshots.due(s.name) && (n > 0 || snapshots.list(s.name).length)) snapshots.take(s.name, 'auto', state, n);
+  if (n > 0 && snapshots.due(s.name)) snapshots.take(s.name, 'auto', state, n); // an empty sheet is not worth a routine snapshot
 }
 
 // The state just BEFORE the change being applied: the file (last save) + the updates received since then, without the current one.

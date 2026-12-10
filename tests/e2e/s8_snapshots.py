@@ -48,6 +48,10 @@ def texts(page):
     return sorted(page.evaluate("() => Object.values(VT.app.model.doc.contents).map(c => c.text).filter(Boolean)"))
 
 
+def raw(page):
+    return page.evaluate("() => ({nodes: VT.app.ydoc.getMap('nodes').toJSON(), contents: VT.app.ydoc.getMap('contents').toJSON(), edges: VT.app.ydoc.getMap('edges').toJSON()})")
+
+
 def count(page):
     return page.evaluate("() => Object.keys(VT.app.model.doc.nodes).length")
 
@@ -93,6 +97,12 @@ def run():
             pa.evaluate("""() => { const id = Object.keys(VT.app.model.doc.contents).find(k => VT.app.model.doc.contents[k].text === 'tail');
                                    const n = Object.values(VT.app.model.doc.nodes).find(n => n.contentId === id); VT.app.model.apply({type: 'removeNode', id: n.id}); }""")
             check(texts(pa) == sorted(WORDS), f"Alice has the 6 boxes: {texts(pa)}")
+            # plus a table (nested Y types) and a line, so the restore must round-trip those too
+            pa.evaluate("() => VT.app.createTable(2, 3, {x: 1000, y: 650}, [['a', 'b', 'c'], ['d', 'e', 'f']])")
+            pa.evaluate("""() => { const ids = Object.keys(VT.app.model.doc.nodes).filter(k => VT.app.model.doc.nodes[k].type !== 'table'); VT.app.connect(ids[0], ids[1]); }""")
+            time.sleep(0.5)
+            before = raw(pa)
+            check(len(before["nodes"]) == 7 and len(before["edges"]) == 1, f"7 nodes (6 boxes + a table) and a line: {len(before['nodes'])}, {len(before['edges'])}")
 
             step("Bob joins as a guest: 控えから戻す… is greyed, every snapshot endpoint is out of his reach")
             url = start_via_ui(pa)
@@ -127,7 +137,7 @@ def run():
             pa.wait_for_function("() => Object.keys(VT.app.model.doc.nodes).length === 0", timeout=30000)
             check(count(pb) == 0, "Bob's screen is empty too")
             cl = wait_for(lambda: [n for n in history(host) if "_clear_" in n], "a clear snapshot")
-            check(cl[0].endswith("_n6.yjs"), f"clear snapshot holds 6 boxes: {cl}")
+            check(cl[0].endswith("_n7.yjs"), f"clear snapshot holds the 7 nodes: {cl}")
 
             step("Alice: ファイル ▾ > 控えから戻す… lists the snapshots; 戻す brings the 6 boxes back for everyone")
             open_file_menu(pa)
@@ -136,13 +146,18 @@ def run():
             it.click()
             pa.wait_for_selector("#dlg-restore .snap-row", state="visible", timeout=10000)
             rows = pa.evaluate("() => Array.from(document.querySelectorAll('#dlg-restore .snap-row')).map(r => r.innerText)")
-            check("クリア・大量削除の直前" in rows[0] and "箱 6 個" in rows[0], f"newest row: {rows[0]!r}")
+            check("クリア・大量削除の直前" in rows[0] and "箱 7 個" in rows[0], f"newest row: {rows[0]!r}")
+            sel = pa.evaluate("() => { const r = document.querySelector('#dlg-restore .snap-row input:checked'); return r ? r.closest('.snap-row').innerText : null; }")
+            check(sel == rows[0], f"the one before the clear is pre-selected: {sel!r}")
             check(len(rows) >= 2, f"rows: {rows}")
             shot(pa, "dialog")
             pa.click('#dlg-restore [data-act="ok"]')
-            pa.wait_for_function("() => Object.keys(VT.app.model.doc.nodes).length === 6", timeout=30000)
-            pb.wait_for_function("() => Object.keys(VT.app.model.doc.nodes).length === 6", timeout=30000)
-            check(texts(pa) == sorted(WORDS) and texts(pb) == sorted(WORDS), f"both have the 6 boxes: {texts(pb)}")
+            pa.wait_for_function("() => Object.keys(VT.app.model.doc.nodes).length === 7", timeout=30000)
+            pb.wait_for_function("() => Object.keys(VT.app.model.doc.nodes).length === 7", timeout=30000)
+            check(raw(pa) == before, "Alice: nodes / contents / edges (the table's structure too) equal to before the clear")
+            pb.wait_for_function("b => JSON.stringify(VT.app.ydoc.getMap('edges').toJSON()) === JSON.stringify(b.edges)", arg=before, timeout=30000)
+            check(raw(pb) == before, "Bob: the same")
+            check(pb.locator("g.node[data-node-id] .tbl-cell, g.node[data-node-id] text").count() > 0, "Bob's screen draws them")
             wait_text(pb, "zeta", timeout=30000)
             pa.wait_for_function("() => document.getElementById('toast').textContent.includes('戻しました')", timeout=10000)
             shot(pa, "restored")
@@ -155,8 +170,8 @@ def run():
             pb.wait_for_function("() => Object.keys(VT.app.model.doc.nodes).length === 0", timeout=30000)
             check(count(pa) == 0, "undone on both")
             pa.keyboard.press("Control+y")
-            pb.wait_for_function("() => Object.keys(VT.app.model.doc.nodes).length === 6", timeout=30000)
-            check(texts(pb) == sorted(WORDS), "redone on both")
+            pb.wait_for_function("() => Object.keys(VT.app.model.doc.nodes).length === 7", timeout=30000)
+            check(texts(pb) == texts(pa) and raw(pa) == before, "redone on both")
             time.sleep(0.6)
             pa.close(); pb.close(); ca.close(); cb.close()
 

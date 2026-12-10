@@ -84,6 +84,9 @@ VT.snapshots = (function () {
         listBox.appendChild(el('div', { class: 'snap-empty', style: 'font-size:12px;color:#777;padding:6px 0' }, 'まだ控えはありません（編集すると 5 分ごとに自動で取ります。クリアや大量の削除の直前にも取ります）。'));
         return;
       }
+      // pre-selected: the newest one that is not just the drawing as it is now (after a 「クリア」 that is the one taken before it)
+      var cur = app.ydoc.getMap('nodes').size, pre = 0;
+      for (var k = 0; k < items.length; k++) if (items[k].nodes !== cur) { pre = k; break; }
       items.forEach(function (s, i) {
         var row = el('label', { class: 'opt snap-row', 'data-name': s.name });
         var r = el('input', { type: 'radio', name: 'snap-pick', value: s.name });
@@ -94,7 +97,7 @@ VT.snapshots = (function () {
         t.appendChild(el('small', null, REASON[s.reason] || s.reason));
         row.appendChild(t);
         listBox.appendChild(row);
-        if (i === 0) { r.checked = true; picked = s; b.ok.disabled = false; }
+        if (i === pre) { r.checked = true; picked = s; b.ok.disabled = false; }
       });
     }, function (e) {
       while (listBox.firstChild) listBox.removeChild(listBox.firstChild);
