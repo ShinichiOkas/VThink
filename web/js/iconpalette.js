@@ -105,8 +105,8 @@ VT.IconPalette = (function () {
     });
     // grid
     while (P.grid.firstChild) P.grid.removeChild(P.grid.firstChild);
-    var shown = 0, labels = {};
-    if (cat) cat.categories.forEach(function (c) { labels[c.id] = c.label; });
+    var shown = 0, labels = {}, bare = {};
+    if (cat) cat.categories.forEach(function (c) { labels[c.id] = c.label; if (c.bare) bare[c.id] = true; });
     if (cat && P.cat !== 'mine') {
       cat.icons.forEach(function (ic) {
         if (P.cat && ic.category !== P.cat) return;
@@ -114,7 +114,8 @@ VT.IconPalette = (function () {
         var img = document.createElement('img');
         img.src = '/icons/svg/' + ic.file; img.loading = 'lazy'; img.draggable = false; img.alt = '';
         var nm = ic.ja || ic.name;
-        item(P.grid, { kind: 'builtin', id: ic.id, name: nm }, img, nm, nm + '（' + ic.name + '）');
+        // a "bare" category (矢印: PowerPoint-style block arrows) is placed without a label under it
+        item(P.grid, { kind: 'builtin', id: ic.id, name: bare[ic.category] ? '' : nm }, img, nm, nm + '（' + ic.name + '）');
         shown++;
       });
     }

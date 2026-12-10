@@ -7,6 +7,11 @@
    "label": "AI"
   },
   {
+   "id": "arrow",
+   "label": "矢印",
+   "bare": true
+  },
+  {
    "id": "biz",
    "label": "ビジネス"
   },
@@ -195,6 +200,104 @@
    "name": "workflow",
    "file": "ai_workflow.svg",
    "ja": "ワークフロー／パイプライン"
+  },
+  {
+   "id": "arrow_right",
+   "category": "arrow",
+   "name": "right",
+   "file": "arrow_right.svg",
+   "ja": "右矢印"
+  },
+  {
+   "id": "arrow_left",
+   "category": "arrow",
+   "name": "left",
+   "file": "arrow_left.svg",
+   "ja": "左矢印"
+  },
+  {
+   "id": "arrow_up",
+   "category": "arrow",
+   "name": "up",
+   "file": "arrow_up.svg",
+   "ja": "上矢印"
+  },
+  {
+   "id": "arrow_down",
+   "category": "arrow",
+   "name": "down",
+   "file": "arrow_down.svg",
+   "ja": "下矢印"
+  },
+  {
+   "id": "arrow_left-right",
+   "category": "arrow",
+   "name": "left-right",
+   "file": "arrow_left-right.svg",
+   "ja": "左右矢印"
+  },
+  {
+   "id": "arrow_up-down",
+   "category": "arrow",
+   "name": "up-down",
+   "file": "arrow_up-down.svg",
+   "ja": "上下矢印"
+  },
+  {
+   "id": "arrow_quad",
+   "category": "arrow",
+   "name": "quad",
+   "file": "arrow_quad.svg",
+   "ja": "四方向矢印"
+  },
+  {
+   "id": "arrow_u-turn",
+   "category": "arrow",
+   "name": "u-turn",
+   "file": "arrow_u-turn.svg",
+   "ja": "Uターン矢印"
+  },
+  {
+   "id": "arrow_bent",
+   "category": "arrow",
+   "name": "bent",
+   "file": "arrow_bent.svg",
+   "ja": "屈折矢印"
+  },
+  {
+   "id": "arrow_circular",
+   "category": "arrow",
+   "name": "circular",
+   "file": "arrow_circular.svg",
+   "ja": "環状矢印"
+  },
+  {
+   "id": "arrow_striped-right",
+   "category": "arrow",
+   "name": "striped-right",
+   "file": "arrow_striped-right.svg",
+   "ja": "ストライプ矢印"
+  },
+  {
+   "id": "arrow_notched-right",
+   "category": "arrow",
+   "name": "notched-right",
+   "file": "arrow_notched-right.svg",
+   "ja": "V字形矢印"
+  },
+  {
+   "id": "arrow_pentagon",
+   "category": "arrow",
+   "name": "pentagon",
+   "file": "arrow_pentagon.svg",
+   "ja": "ホームベース"
+  },
+  {
+   "id": "arrow_chevron",
+   "category": "arrow",
+   "name": "chevron",
+   "file": "arrow_chevron.svg",
+   "ja": "山形"
   },
   {
    "id": "biz_alliance",
