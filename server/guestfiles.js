@@ -1,0 +1,196 @@
+// Files a GUEST of an invitation added, treated like a download from the internet on the host (review C-03 / B-10).
+//
+// The user's decision: 「招待した側が挙げたファイルは、ホスト側にダウンロード保存してください」.
+//   - Who added a blob is decided HERE, by which listener received the upload (loopback = host, share listener = guest),
+//     never by anything the client writes. First uploader of a content (sha256) wins; kept in <data-dir>/blob-origins/<hash>.json
+//     (by hash, so a copied sheet / a re-upload of the same bytes keeps "guest").
+//   - Each guest file is saved as a real file in the host's Downloads folder: <Downloads>\VThink\<sheet>\<name>
+//     (Windows known folder "Downloads"; data/settings.json "guestDownloadsDir" or env VTHINK_GUEST_DOWNLOADS_DIR override)
+//     and marked with the Mark-of-the-Web (NTFS stream Zone.Identifier, ZoneId=3 = Internet): Windows / Office open it
+//     like an internet download (Protected View).
+//   - The host's Office never opens a guest file for a thumbnail on its own (server/thumbs.js asks officeAllowed()); the
+//     host can allow it per file (right-click 「Office でサムネイルを作る（ゲストのファイル）」).
+//
+//   GET  /api/blob-origin/<hash>                 host page only -> {origin:'guest'|'host'|null, saved, officeAllowed}
+//   POST /api/blob-origin/reveal {sheet, hash}   host page only, X-VThink: 1 -> shows the saved copy in Explorer
+//   POST /api/blob-origin/office {hash}          host page only, X-VThink: 1 -> allow Office thumbnails for this guest file
+//
+// Test switch: env VTHINK_NO_REVEAL=1 -> reveal does not start Explorer, it only answers the path.
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFile, spawn } = require('child_process');
+
+const HASH_RE = /^[0-9a-f]{64}$/;
+const DOWNLOADS_GUID = '{374DE290-123F-4565-9164-39C4925E467B}';
+const MOTW = '[ZoneTransfer]\r\nZoneId=3\r\n';
+const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9]|conin\$|conout\$)$/i;
+
+function json(res, code, obj) {
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(obj));
+}
+
+// a guest-written name made safe as ONE file name (no path, no stream, no device, no control characters)
+function safeName(name, hash) {
+  let s = String(name || '').normalize('NFC');
+  s = s.replace(/[\u0000-\u001f\u007f<>:"/\\|?*]/g, '_');        // separators, ':' (stream syntax), wildcards, control chars
+  s = s.replace(/[‪-‮⁦-⁩‎‏]/g, ''); // bidi overrides (an "exe.txt" that reads as "txt.exe")
+  s = s.replace(/^[\s.]+/, '').replace(/[\s.]+$/, '');           // leading dots / trailing dots and spaces
+  if (s.length > 120) { const m = /(\.[A-Za-z0-9]{1,8})$/.exec(s); s = s.slice(0, 120 - (m ? m[1].length : 0)) + (m ? m[1] : ''); }
+  const stem = s.replace(/\..*$/, '');
+  if (!s || RESERVED.test(stem)) s = 'vthink-' + hash.slice(0, 12) + (s ? '-' + s : '');
+  return s;
+}
+
+function create(opts) {
+  const dataDir = opts.dataDir, sheetsDir = opts.sheetsDir, sheetRe = opts.sheetRe;
+  const originDir = path.join(dataDir, 'blob-origins');
+  const settingsFile = path.join(dataDir, 'settings.json');
+  const noReveal = process.env.VTHINK_NO_REVEAL === '1';
+  const pending = new Map(); // sheet -> Set(hash): guest blobs whose name is not known yet (it comes with the node in the Y.Doc)
+
+  // ---- origin records ----
+  const recFile = (hash) => path.join(originDir, hash + '.json');
+  function read(hash) {
+    if (!HASH_RE.test(hash)) return null;
+    try { return JSON.parse(fs.readFileSync(recFile(hash), 'utf8')); } catch (e) { return null; }
+  }
+  function write(hash, rec) {
+    try {
+      fs.mkdirSync(originDir, { recursive: true });
+      const tmp = recFile(hash) + '.tmp' + process.pid;
+      fs.writeFileSync(tmp, JSON.stringify(rec));
+      fs.renameSync(tmp, recFile(hash));
+    } catch (e) { console.error('guestfiles: ' + e.message); }
+  }
+  function isGuest(hash) { const r = read(hash); return !!(r && r.origin === 'guest'); }
+  function officeAllowed(hash) { const r = read(hash); return !r || r.origin !== 'guest' || !!r.officeAllowed; }
+
+  // ---- the Downloads folder ----
+  let knownDownloads = null; // resolved once (Windows known folder), else %USERPROFILE%\Downloads
+  function resolveKnown() {
+    if (process.platform !== 'win32') return;
+    execFile('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders', '/v', DOWNLOADS_GUID],
+      { windowsHide: true, timeout: 8000 }, (err, out) => {
+        if (err) return;
+        const m = /REG_(?:EXPAND_)?SZ\s+(.+?)\s*$/m.exec(String(out || ''));
+        if (!m) return;
+        const p = m[1].replace(/%([^%]+)%/g, (all, v) => process.env[v] != null ? process.env[v] : all);
+        if (path.isAbsolute(p) && !/%/.test(p)) knownDownloads = p;
+      });
+  }
+  resolveKnown();
+  function baseDir() {
+    let configured = process.env.VTHINK_GUEST_DOWNLOADS_DIR || '';
+    if (!configured) { try { configured = (JSON.parse(fs.readFileSync(settingsFile, 'utf8')) || {}).guestDownloadsDir || ''; } catch (e) { /* none */ } }
+    if (configured) return path.resolve(configured); // configured = the folder itself (no extra VThink level)
+    return path.join(knownDownloads || path.join(os.homedir(), 'Downloads'), 'VThink');
+  }
+
+  // copy the blob to <base>\<sheet>\<name> (no overwrite: "name (2).ext"), mark it as from the internet
+  function saveCopy(sheet, hash, name) {
+    const rec = read(hash);
+    if (!rec || rec.origin !== 'guest') return null;
+    rec.saved = rec.saved || {};
+    if (rec.saved[sheet] && fs.existsSync(rec.saved[sheet])) return rec.saved[sheet];
+    const src = path.join(sheetsDir, sheet + '.blobs', hash);
+    if (!fs.existsSync(src)) return null;
+    const dir = path.join(baseDir(), sheet);
+    const fname = safeName(name, hash);
+    const dot = fname.lastIndexOf('.'), stem = dot > 0 ? fname.slice(0, dot) : fname, ext = dot > 0 ? fname.slice(dot) : '';
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      let file = null;
+      for (let i = 1; i < 1000 && !file; i++) {
+        const cand = path.join(dir, i === 1 ? fname : stem + ' (' + i + ')' + ext);
+        if (path.dirname(cand) !== dir) return null; // never outside the folder
+        try { fs.copyFileSync(src, cand, fs.constants.COPYFILE_EXCL); file = cand; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+      }
+      if (!file) return null;
+      try { fs.writeFileSync(file + ':Zone.Identifier', MOTW); } // Mark-of-the-Web (NTFS alternate data stream)
+      catch (e) { console.error('guestfiles: could not mark ' + file + ' as from the internet: ' + e.message); }
+      rec.saved[sheet] = file;
+      write(hash, rec);
+      console.log('guestfiles: a guest file saved to ' + file);
+      return file;
+    } catch (e) {
+      console.error('guestfiles: could not save a guest file: ' + e.message);
+      return null;
+    }
+  }
+
+  // called by blobs.js when a blob is on disk. origin is decided by main.js from the listener ('host' | 'guest').
+  function noteUpload(sheet, hash, origin, name) {
+    let rec = read(hash);
+    if (!rec) { rec = { origin, at: Date.now() }; write(hash, rec); } // first uploader wins
+    if (rec.origin !== 'guest' || origin !== 'guest') return;
+    if (name) saveCopy(sheet, hash, name);
+    else { let s = pending.get(sheet); if (!s) pending.set(sheet, s = new Set()); s.add(hash); } // the name arrives with the node
+  }
+
+  // a guest blob uploaded without a name (clipboard / file load): saved once a node with its hash appears in the sheet
+  function onDocUpdate(sheet, doc) {
+    const s = pending.get(sheet);
+    if (!s || !s.size) return;
+    doc.getMap('contents').forEach((c) => {
+      const hash = c && typeof c.get === 'function' ? c.get('hash') : null;
+      if (hash && s.has(hash)) { s.delete(hash); saveCopy(sheet, hash, c.get('name')); }
+    });
+  }
+
+  function reveal(file) {
+    if (noReveal || process.platform !== 'win32') return false;
+    try { spawn('explorer.exe', ['/select,', file], { detached: true, stdio: 'ignore', windowsHide: false }).unref(); return true; }
+    catch (e) { return false; }
+  }
+
+  function readBody(req) {
+    return new Promise((ok) => {
+      let b = '';
+      req.on('data', (c) => { if (b.length < 4096) b += c; });
+      req.on('end', () => { try { ok(JSON.parse(b)); } catch (e) { ok(null); } });
+    });
+  }
+
+  // host page only (main.js calls this on the loopback listener; the share listener never routes /api/blob-origin)
+  function handle(req, res, p) {
+    if (!p.startsWith('/api/blob-origin/')) return false;
+    const rest = p.slice('/api/blob-origin/'.length);
+    if (req.method === 'GET') {
+      if (!HASH_RE.test(rest)) { json(res, 400, { error: 'bad hash' }); return true; }
+      const r = read(rest);
+      json(res, 200, { origin: r ? r.origin : null, saved: r && r.saved ? r.saved : {}, officeAllowed: !!(r && r.officeAllowed), downloads: baseDir() });
+      return true;
+    }
+    if (req.method !== 'POST') { json(res, 405, { error: 'GET or POST' }); return true; }
+    if (req.headers['x-vthink'] !== '1') { json(res, 403, { error: 'missing header' }); return true; }
+    readBody(req).then((j) => {
+      const hash = j && String(j.hash || '');
+      if (!HASH_RE.test(hash)) { json(res, 400, { error: 'bad hash' }); return; }
+      const rec = read(hash);
+      if (!rec || rec.origin !== 'guest') { json(res, 404, { error: 'not a guest file' }); return; }
+      if (rest === 'office') {
+        rec.officeAllowed = true; write(hash, rec);
+        json(res, 200, { ok: true, officeAllowed: true });
+        return;
+      }
+      if (rest === 'reveal') {
+        const sheet = String(j.sheet || '');
+        if (!sheetRe.test(sheet)) { json(res, 400, { error: 'bad sheet' }); return; }
+        const file = saveCopy(sheet, hash, j.name || '') || (rec.saved && Object.values(rec.saved).find((f) => fs.existsSync(f)));
+        if (!file) { json(res, 404, { error: 'no saved copy' }); return; }
+        json(res, 200, { ok: true, path: file, revealed: reveal(file) });
+        return;
+      }
+      json(res, 404, { error: 'not found' });
+    });
+    return true;
+  }
+
+  return { noteUpload, onDocUpdate, isGuest, officeAllowed, handle, baseDir, safeName };
+}
+
+module.exports = { create, safeName };

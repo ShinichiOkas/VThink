@@ -1,6 +1,7 @@
 // Attachments (images / files) of a sheet: content-addressed blobs owned by the host.
 //
-//   POST /blob?sheet=<name>                      raw body -> {hash, size}   (413 over the limit)
+//   POST /blob?sheet=<name>[&name=<file name>]   raw body -> {hash, size}   (413 over the limit)
+//        onStored(sheet, hash, name) is called once the blob is on disk (main.js: who added it, server/guestfiles.js)
 //   GET  /blob/<sha256>?sheet=<name>[&name=<file name>&dl=1]
 //
 // Stored next to the sheet file: <data-dir>/sheets/<sheet>.blobs/<sha256>.
@@ -31,7 +32,7 @@ function json(res, code, obj) {
 function create(sheetsDir, sheetRe) {
   function dirOf(sheet) { return path.join(sheetsDir, sheet + '.blobs'); }
 
-  function upload(req, res, sheet) {
+  function upload(req, res, sheet, onStored, name) {
     // Over the limit: read the rest away and answer 413 at the end. Answering while the
     // client is still sending makes the socket reset, and the client never sees the 413.
     const declared = parseInt(req.headers['content-length'] || '', 10);
@@ -74,6 +75,7 @@ function create(sheetsDir, sheetRe) {
           fail(500, 'could not store: ' + e.message);
           return;
         }
+        if (onStored) { try { onStored(sheet, hash, name); } catch (e) { console.error('blobs: ' + e.message); } }
         json(res, 200, { hash, size }); // only after the blob is on disk
       });
     });
@@ -100,13 +102,13 @@ function create(sheetsDir, sheetRe) {
   }
 
   // Returns true when the request was a /blob request (handled here).
-  return function handle(req, res, p, url) {
+  return function handle(req, res, p, url, onStored) {
     if (p !== '/blob' && !p.startsWith('/blob/')) return false;
     const sheet = url.searchParams.get('sheet') || '';
     if (!sheetRe.test(sheet)) { json(res, 400, { error: 'bad sheet' }); return true; }
     if (p === '/blob') {
       if (req.method !== 'POST') { json(res, 405, { error: 'POST only' }); return true; }
-      upload(req, res, sheet);
+      upload(req, res, sheet, onStored, url.searchParams.get('name') || '');
       return true;
     }
     const hash = p.slice('/blob/'.length);

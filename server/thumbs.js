@@ -12,6 +12,10 @@
 // the host can switch the whole thing off (default on), Office opens it read-only / no macros / no window / no prompts
 // (tools/office-thumb.ps1), one job at a time, a time limit after which the Office program WE started is killed.
 // No Office (or not Windows, or --no-office): everything answers 404 {state:'none'} and the client keeps the file icon.
+// A file a GUEST added (server/guestfiles.js) never goes to Office on its own: 404 {state:'none', why:'guest'} until the host
+// allows that one file (right-click on its card). An already made PNG is still served.
+// Test switch: env VTHINK_THUMB_STUB=1 -> Office counts as installed, but NO program is ever started: a job writes a fixed
+// PNG and its hash is listed in GET /api/thumbs {stubRuns} (the e2e asserts who reached the runner).
 'use strict';
 
 const fs = require('fs');
@@ -49,7 +53,10 @@ function create(opts) {
   const thumbDir = path.join(dataDir, 'thumbs');
   const settingsFile = path.join(dataDir, 'settings.json');
   const script = path.join(opts.root, 'tools', 'office-thumb.ps1');
-  const noOffice = !!opts.noOffice || process.platform !== 'win32';
+  const stub = process.env.VTHINK_THUMB_STUB === '1';
+  const noOffice = !stub && (!!opts.noOffice || process.platform !== 'win32');
+  const officeAllowed = opts.officeAllowed || (() => true);
+  const stubRuns = [];
 
   // ---- host setting (default on) ----
   let settings = { thumbsEnabled: true };
@@ -65,8 +72,9 @@ function create(opts) {
 
   // ---- which Office programs are installed (COM ProgID in the registry), asked once ----
   const office = { ppt: false, word: false, excel: false };
-  let detected = noOffice;
-  if (!noOffice) {
+  let detected = noOffice || stub;
+  if (stub) { office.ppt = office.word = office.excel = true; }
+  else if (!noOffice) {
     let left = 3;
     Object.keys(PROG_ID).forEach((k) => {
       execFile('reg', ['query', 'HKCR\\' + PROG_ID[k] + '\\CLSID'], { windowsHide: true, timeout: 8000 }, (err) => {
@@ -75,7 +83,7 @@ function create(opts) {
       });
     });
   }
-  function caps() { return { office: Object.assign({}, office), enabled: !!settings.thumbsEnabled, detected }; }
+  function caps() { const c = { office: Object.assign({}, office), enabled: !!settings.thumbsEnabled, detected }; if (stub) c.stubRuns = stubRuns.slice(); return c; }
 
   // ---- the queue: one Office job at a time ----
   const state = new Map(); // hash -> 'queued' | 'running' | 'failed'
@@ -105,6 +113,12 @@ function create(opts) {
   function kill(pid) { return new Promise((ok) => execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 8000 }, () => ok())); }
 
   async function runJob(job) {
+    if (stub) { // test: never start a program; a 1x1 PNG
+      stubRuns.push(job.hash);
+      fs.mkdirSync(thumbDir, { recursive: true });
+      fs.writeFileSync(thumbFile(job.hash), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
+      return true;
+    }
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vthink-thumb-'));
     const inFile = path.join(tmp, 'in.' + job.ext), outFile = path.join(tmp, 'out.png');
     let ok = false;
@@ -184,6 +198,7 @@ function create(opts) {
       return;
     }
     if (!settings.thumbsEnabled) { none('off'); return; }
+    if (!officeAllowed(hash)) { none('guest'); return; } // a guest's file: the host's Office opens it only when the host asks (guestfiles.js)
     if (!detected) { json(res, 202, { state: 'pending' }); return; } // still asking the registry
     const ext = (url.searchParams.get('ext') || '').toLowerCase();
     const kind = KIND_OF_EXT[ext];

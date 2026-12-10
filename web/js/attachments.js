@@ -41,7 +41,8 @@ VT.Attach = {
     // a .md / .html file node tall enough shows the DOCUMENT itself, scrollable (docview.js); until it is read: the card with a spinner
     var dv = VT.DocView && VT.DocView.isView(n, c) ? VT.DocView.get(c) : null, dvOk = !!dv && dv.state === 'ok';
     var card = n.type === 'file' && VT.Thumbs && n.h >= VT.Thumbs.MIN_H, th = card ? (dv ? { state: dv.state, kind: dv.kind, id: dv.id } : VT.Thumbs.get(c)) : null;
-    var key = c.hash + '|' + n.type + (n.type === 'image' || dvOk ? '' : '|' + n.w + '|' + n.h) + (card ? '|card' + (th ? th.id + th.state : '') : '') + (dvOk ? '|dv' : '');
+    var guest = !!(VT.GuestFiles && VT.GuestFiles.isGuest(c.hash)); // the host's page: a file a guest added gets a 「ゲストから」 mark (guestfiles.js)
+    var key = c.hash + '|' + n.type + (n.type === 'image' || dvOk ? '' : '|' + n.w + '|' + n.h) + (card ? '|card' + (th ? th.id + th.state : '') : '') + (dvOk ? '|dv' : '') + (guest ? '|guest' : '');
     if (n.type === 'image' && g._faceKey === key && g._img) {
       g._img.setAttribute('width', Math.max(1, n.w - 4)); g._img.setAttribute('height', Math.max(1, n.h - 4));
       return;
@@ -80,6 +81,7 @@ VT.Attach = {
       var st = view.el('text', { 'class': 'att-size', x: 46, y: n.h / 2 + 13 }, f);
       st.textContent = VT.Attach.fmtSize(c.size || 0) + VT.Attach.FILE_HINT;
     }
+    if (guest) { f.setAttribute('data-guest', '1'); VT.GuestFiles.renderMark(view, f); }
   },
 
   // (resizing a picture: the generic corner handles of kinds.js VT.Resize; the image kind is `resizable` + `keepAspect`)
@@ -151,7 +153,7 @@ VT.Attach = {
   },
 
   upload: function (file) {
-    return fetch('/blob?sheet=' + encodeURIComponent(VT.app.sheet), {
+    return fetch('/blob?sheet=' + encodeURIComponent(VT.app.sheet) + (file.name ? '&name=' + encodeURIComponent(file.name) : ''), { // the name: a guest's file is saved under it in the host's Downloads
       method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file
     }).then(function (r) {
       if (r.status === 413) throw new Error('too large');

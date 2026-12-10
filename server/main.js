@@ -56,7 +56,10 @@ const SHEETS_DIR = path.join(opts.dataDir, 'sheets');
 fs.mkdirSync(SHEETS_DIR, { recursive: true });
 const blobs = require('./blobs'); // images / attachments: <sheet>.blobs/<sha256>
 const handleBlob = blobs.create(SHEETS_DIR, SHEET_RE);
-const thumbs = require('./thumbs').create({ dataDir: opts.dataDir, sheetsDir: SHEETS_DIR, sheetRe: SHEET_RE, root: ROOT, noOffice: opts.noOffice }); // Office thumbnails (/thumb/<hash>)
+const guestFiles = require('./guestfiles').create({ dataDir: opts.dataDir, sheetsDir: SHEETS_DIR, sheetRe: SHEET_RE }); // files a guest added: who added a blob, a copy in the host's Downloads (MOTW)
+const handleBlobHost = (req, res, p, url) => handleBlob(req, res, p, url, (sheet, hash, name) => guestFiles.noteUpload(sheet, hash, 'host', name));
+const handleBlobGuest = (req, res, p, url) => handleBlob(req, res, p, url, (sheet, hash, name) => guestFiles.noteUpload(sheet, hash, 'guest', name)); // the invitation listener: decided by the listener, not by the client
+const thumbs = require('./thumbs').create({ dataDir: opts.dataDir, sheetsDir: SHEETS_DIR, sheetRe: SHEET_RE, root: ROOT, noOffice: opts.noOffice, officeAllowed: guestFiles.officeAllowed }); // Office thumbnails (/thumb/<hash>); never for a guest file unless the host allows it
 const links = require('./linkthumb').create({ dataDir: opts.dataDir, sheetRe: SHEET_RE }); // link nodes: page title + picture (/api/link, /linkthumb/<hash>.png)
 const handleThumb = (req, res, p, url) => thumbs.handle(req, res, p, url, false); // the invitation listener gets /thumb only
 const handleLink = (req, res, p, url) => links.handle(req, res, p, url, false);   // ... and /api/link + /linkthumb (a guest never gets private addresses)
@@ -110,6 +113,7 @@ function getSheet(name) {
     const msg = encoding.toUint8Array(enc);
     for (const ws of s.conns.keys()) send(s, ws, msg);
     scheduleSave(s);
+    guestFiles.onDocUpdate(name, doc); // a guest file uploaded without a name is saved to Downloads once its node is here
   });
 
   awareness.on('update', ({ added, updated, removed }, origin) => {
@@ -241,7 +245,7 @@ function whoOf(sheetName, wsSet) {
   }
   return {};
 }
-const share = require('./share').create({ opts, SHEET_RE, WEB, TYPES, VENDOR_JS, handleBlob, handleThumb, handleLink, sendFile, pingBody, whoOf, onConnection });
+const share = require('./share').create({ opts, SHEET_RE, WEB, TYPES, VENDOR_JS, handleBlob: handleBlobGuest, handleThumb, handleLink, sendFile, pingBody, whoOf, onConnection });
 
 const sheetsApi = require('./sheets').create({ SHEETS_DIR, SHEET_RE, sheets, controlToken: () => share.controlToken }); // host page only: list / create sheets
 
@@ -252,7 +256,8 @@ const server = http.createServer((req, res) => {
   const p = decodeURIComponent(url.pathname);
   if (share.handleControl(req, res, p)) return;
   if (sheetsApi.handle(req, res, p)) return;
-  if (handleBlob(req, res, p, url)) return;
+  if (handleBlobHost(req, res, p, url)) return;
+  if (guestFiles.handle(req, res, p)) return; // host page only: /api/blob-origin/*
   if (thumbs.handle(req, res, p, url, true)) return;
   if (links.handle(req, res, p, url, true)) return;
   if (p === '/') { res.writeHead(302, { Location: '/s/' + opts.sheet }); res.end(); return; }

@@ -191,6 +191,8 @@ html, body {
 .att-thumb-bg { fill: #fff; stroke: #d3dae6; stroke-width: 1; }
 .att-thumb-line { font: 9px/1 Consolas, 'Courier New', monospace; fill: #34425a; white-space: pre; }
 .att-gen { font-size: 10px; fill: #7a8aa0; }
+.att-guest-mark rect { fill: #fff4d6; stroke: #d99a00; stroke-width: 1; }
+.att-guest-mark text { font-size: 10.5px; font-weight: 700; fill: #8a5a00; }
 /* a .md / .html attachment shown as a scrollable document (web/js/docview.js) */
 .att-face .dv-fo { pointer-events: auto; }
 .dv-wrap { position: relative; width: 100%; height: 100%; overflow: hidden; background: #fff; }

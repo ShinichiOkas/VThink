@@ -270,6 +270,7 @@ var VT = window.VT || (window.VT = {});
         var why = ctx.lockReason([id], false);
         out.push(ctx.gate(why, { key: 'to-icon', label: 'アイコンにする（SVG をサニタイズして置き換え）', action: function () { VT.Icons.fileNodeToIcon(id); } }));
       }
+      if (VT.GuestFiles) out = out.concat(VT.GuestFiles.menuItems(n, c)); // host page only: a guest's file (ダウンロードフォルダで開く / Office でサムネイル)
       return out;
     }
   });
