@@ -1,10 +1,11 @@
 // Copy / cut / paste of the selection (Ctrl+C / Ctrl+X / Ctrl+V and the right-click menus).
 //
 //   Ctrl+C   the selected boxes (a group / frame with everything inside, a table whole, attachments, boxes with inner nodes ...) and the
-//            lines between them go to the SYSTEM clipboard as text:  "vthink-clip:" + JSON  (a person who pastes it into a text editor
-//            gets readable JSON; a little text/html summary rides along). The JSON is a sheet file (docs/saveload-format.md, format
-//            "vthink-sheet") plus a "clip" header, so it is validated by VT.SaveLoad.parse like a file from outside.
-//   Ctrl+V   a paste event whose text starts with the marker = VThink boxes: they are placed as INDEPENDENT copies (new ids everywhere:
+//            lines between them go to the SYSTEM clipboard: image/png = a 3x picture of them (clipimage.js; other apps paste a picture),
+//            text/plain = their texts (a table: its TSV), text/html = the picture <img> (a table: the <table>) carrying VThink's own
+//            payload in a data-vthink-clip attribute (base64 of a sheet file, docs/saveload-format.md, format "vthink-sheet", plus a
+//            "clip" header, validated by VT.SaveLoad.parse like a file from outside). Old clipboards ("vthink-clip:" + JSON as text) still paste.
+//   Ctrl+V   a paste event carrying the payload = VThink boxes: they are placed as INDEPENDENT copies (new ids everywhere:
 //            boxes, contents, lines, inner-node ids) with the top-left of their bounding rectangle at the mouse pointer (the pointer
 //            while it is over the sheet; else the centre of the view). Pasting the same thing again at the same spot shifts it by 16 px
 //            each time. The pasted boxes are selected; ONE Ctrl+Z removes all of it. Anything else on the clipboard (Excel cells ->
@@ -227,8 +228,14 @@ VT.Clipboard = (function () {
       var summary = 'VThink の箱 ' + nlist.length + ' 個' + (elist.length ? '・線 ' + elist.length + ' 本' : '');
       var tid = null;
       cl.order.forEach(function (id) { if (!tid && N[id].type === 'table') tid = id; });
-      var b = { nodes: nlist.length, edges: elist.length, blobs: blobs, payload: file, summary: summary, tableId: tid };
-      b.text = MARK + JSON.stringify(file); // VThink's own copy of the payload (memory fallback / paste)
+      // the readable text of the copy (what a text editor / chat gets): the boxes' texts, one per line, in order
+      var labels = [];
+      cl.order.forEach(function (id) {
+        if (N[id].type === 'table') return;
+        var s = String(VT.Inner.strip(app.model.textOf(id) || '')).trim();
+        if (s) labels.push(s);
+      });
+      var b = { nodes: nlist.length, edges: elist.length, blobs: blobs, payload: file, summary: summary, tableId: tid, labels: labels.join('\n') };
       return withFormats(b);
     }
 
@@ -250,19 +257,29 @@ VT.Clipboard = (function () {
       return { grid: grid, colors: colors };
     }
 
-    // What goes on the clipboard: a selection with a table = the TABLE's TSV + <table> (Excel / Word / PowerPoint paste it as a table) with
-    // VThink's own payload hidden in the <table>'s data-vthink-clip attribute (base64); any other selection = the payload as text.
+    // What goes on the clipboard. VThink's own payload always rides in a data-vthink-clip attribute (base64) of the HTML flavour, never in
+    // the plain text (another app must not get the JSON):
+    //   a selection with a table = the TABLE's TSV + <table data-vthink-clip> (Excel / Word / PowerPoint paste it as a table);
+    //   any other selection       = text/plain: the boxes' texts; text/html: the picture <img data-vthink-clip src="data:image/png"> once
+    //                               the PNG is ready (richHtml), and until then (or if the PNG fails) <span data-vthink-clip>texts</span>.
+    // + image/png (the picture of the selection, clipimage.js) for both, written a moment later through the async clipboard API.
     function withFormats(b) {
       b.text = MARK + JSON.stringify(b.payload); // VThink's own copy of the payload (memory fallback / paste)
+      b.b64 = b64(new TextEncoder().encode(JSON.stringify(b.payload)));
       if (b.tableId) {
         var g = gridOfTable(b.tableId);
         b.plain = tsvOf(g.grid);
-        b.html = '<meta charset="utf-8">' + tableHtml(g.grid, g.colors, 'data-vthink-clip="' + b64(new TextEncoder().encode(JSON.stringify(b.payload))) + '"');
+        b.html = '<meta charset="utf-8">' + tableHtml(g.grid, g.colors, 'data-vthink-clip="' + b.b64 + '"');
       } else {
-        b.plain = b.text;
-        b.html = '<meta charset="utf-8"><span data-vthink-clip-summary="1">' + esc(b.summary) + '</span>';
+        b.plain = b.labels || b.summary;
+        b.html = '<meta charset="utf-8"><span data-vthink-clip="' + b.b64 + '">' + esc(b.plain).replace(/\n/g, '<br>') + '</span>';
       }
       return b;
+    }
+    // The HTML flavour once the picture exists: an app that prefers HTML (Word, Outlook, Teams ...) gets the picture too
+    function richHtml(b, r) {
+      if (b.tableId) return b.html;
+      return '<meta charset="utf-8"><img src="data:image/png;base64,' + r.b64 + '" width="' + Math.round(r.w) + '" height="' + Math.round(r.h) + '" alt="' + esc(b.labels || b.summary) + '" data-vthink-clip="' + b.b64 + '">';
     }
 
     // Selected cells / rows / columns of a table (no boxes selected): the rectangle around them, as TSV + <table> (no VThink payload)
@@ -303,9 +320,50 @@ VT.Clipboard = (function () {
     }
 
     function remember(b) {
-      mem = b.text ? { text: b.text, plain: b.plain } : null;
+      mem = b.text ? { text: b.text, plain: b.plain, table: !!b.tableId } : null;
       copySeq++;
       embedLater(b, copySeq);
+    }
+
+    // ---------------------------------------------------------------- the picture (PNG) of the copy (clipimage.js)
+    function noop() {}
+    // SYNCHRONOUS: take the picture's snapshot now (a cut deletes the boxes right after)
+    function takePicture(b) {
+      if (!VT.ClipImage || !b || b.cellsOnly || !b.payload) return null;
+      var cl = closure(), es = {};
+      b.payload.edges.forEach(function (e) { es[e.id] = true; });
+      try { b.snap = VT.ClipImage.snapshot(app, cl.inSet, es); } catch (err) { b.snap = null; }
+      return b.snap;
+    }
+    function pictureInfo(r, kind) { return { kind: kind, pw: r.pw, ph: r.ph, scale: r.scale, x: r.x, y: r.y, w: r.w, h: r.h }; }
+    function canWriteItems() { var cb = navigator.clipboard; return !!(cb && cb.write && window.ClipboardItem); }
+    // The full copy (PNG + HTML + text) through the async clipboard API. Called inside the copy event / menu click (the user's gesture);
+    // the PNG is a Promise handed to ClipboardItem, so the gesture is kept while it is drawn. A newer copy cancels it (seq).
+    // onFail(): the PNG could not be made / written (the plain copy stays).
+    function writeRich(b, seq, onFail) {
+      if (!b.snap || !canWriteItems()) return false;
+      var png = VT.ClipImage.rasterize(b.snap).then(function (r) {
+        if (seq !== copySeq) throw new Error('a newer copy');
+        return VT.ClipImage.blobToBase64(r.blob).then(function (s) { r.b64 = s; return r; });
+      });
+      png.catch(noop);
+      b.png = png;
+      var p;
+      try {
+        p = navigator.clipboard.write([new ClipboardItem({
+          'image/png': png.then(function (r) { return r.blob; }),
+          'text/html': png.then(function (r) { return new Blob([richHtml(b, r)], { type: 'text/html' }); }),
+          'text/plain': new Blob([b.plain], { type: 'text/plain' })
+        })]);
+      } catch (err) { p = Promise.reject(err); }
+      b.wrote = p.then(function () {
+        return png.then(function (r) { if (seq === copySeq) C.lastImage = pictureInfo(r, 'copy'); });
+      }, function (err) {
+        if (seq !== copySeq) return;
+        C.lastImage = { kind: 'copy', error: String(err && err.message || err) };
+        if (onFail) onFail(err);
+      });
+      return true;
     }
 
     // Put {plain, html} on the system clipboard through the async API (text + html together), else text only (a selection without a table).
@@ -340,10 +398,21 @@ VT.Clipboard = (function () {
       });
       p.then(function () {
         if (seq !== copySeq || !Object.keys(att).length) return;
-        var nb = withFormats({ nodes: b.nodes, edges: b.edges, blobs: b.blobs, summary: b.summary, tableId: b.tableId, payload: Object.assign({}, b.payload, { attachments: att }) });
-        nb.text = MARK + JSON.stringify(nb.payload);
-        mem = { text: nb.text, plain: nb.plain }; // the same clip id: still "the same copy" for the repeat shift
-        if (document.hasFocus()) writeSystem(nb); // not allowed now: the reference-only clipboard stays
+        var nb = withFormats({ nodes: b.nodes, edges: b.edges, blobs: b.blobs, summary: b.summary, tableId: b.tableId, labels: b.labels, payload: Object.assign({}, b.payload, { attachments: att }) });
+        mem = { text: nb.text, plain: nb.plain, table: !!nb.tableId }; // the same clip id: still "the same copy" for the repeat shift
+        // the picture is being written too: wait for it, then write everything once more (the PNG must not be lost)
+        return Promise.resolve(b.wrote).then(function () {
+          if (seq !== copySeq || !document.hasFocus()) return; // not allowed now: the reference-only clipboard stays
+          if (!b.png || !canWriteItems()) { writeSystem(nb); return; }
+          return b.png.then(function (r) {
+            if (seq !== copySeq) return;
+            return navigator.clipboard.write([new ClipboardItem({
+              'image/png': r.blob,
+              'text/html': new Blob([richHtml(nb, r)], { type: 'text/html' }),
+              'text/plain': new Blob([nb.plain], { type: 'text/plain' })
+            })]);
+          }, function () { if (seq === copySeq) writeSystem(nb); });
+        }).catch(noop);
       });
     }
 
@@ -361,10 +430,12 @@ VT.Clipboard = (function () {
         if (why) { e.preventDefault(); app.toast(why + '。切り取りはできません（コピーはできます）'); return; }
       }
       if (!e.clipboardData) return;
+      takePicture(b); // now: a cut deletes the boxes below
       e.clipboardData.setData('text/plain', b.plain);
       e.clipboardData.setData('text/html', b.html);
       e.preventDefault();
       remember(b);
+      writeRich(b, copySeq, function () { app.toast('画像（PNG）にできなかったため、ふつうのコピーだけにしました'); }); // + the PNG, a moment later
       C.lastCopy = { nodes: b.nodes, edges: b.edges };
       if (cut && b.cellsOnly) app.toast(b.summary + 'をコピーしました（セルは切り取らずに残します）');
       else if (cut) {
@@ -392,8 +463,10 @@ VT.Clipboard = (function () {
       if (viaCommand('copy')) return true;
       var b = buildAny();
       if (!b) { app.toast('コピーする箱を選んでください'); return false; }
+      takePicture(b);
       remember(b);
-      writeSystem(b, function () { app.toast('ブラウザが許可していないため、この画面の中だけにコピーしました'); });
+      var denied = function () { app.toast('ブラウザが許可していないため、この画面の中だけにコピーしました'); };
+      if (!writeRich(b, copySeq, function () { writeSystem(b, denied); })) writeSystem(b, denied);
       app.toast(b.summary + 'をコピーしました');
       return true;
     };
@@ -404,8 +477,9 @@ VT.Clipboard = (function () {
       if (viaCommand('cut')) return true;
       var b = buildAny();
       if (!b) { app.toast('切り取る箱を選んでください'); return false; }
+      takePicture(b);
       remember(b);
-      writeSystem(b);
+      if (!writeRich(b, copySeq, function () { writeSystem(b); })) writeSystem(b);
       if (b.cellsOnly) { app.toast(b.summary + 'をコピーしました（セルは切り取らずに残します）'); return true; }
       app.history.mark();
       app.deleteSelection();
@@ -433,7 +507,7 @@ VT.Clipboard = (function () {
         e.preventDefault(); e.stopImmediatePropagation();
         if (rows.grid) C.pasteRows(rows, pointer);
         else A.addText(rowsText(rows, text), pointer); // one cell / one column / ragged: text (a URL -> a link node); Excel's picture of the cells is NOT pasted
-      } else if (text && mem && mem.plain === text && !files) { // the browser dropped the HTML flavour: it is still our own table copy
+      } else if (text && mem && mem.table && mem.plain === text) { // the browser dropped the HTML flavour: it is still our own table copy (its TSV; the picture may ride along as a file)
         e.preventDefault(); e.stopImmediatePropagation();
         C.paste(mem.text, pointer);
       } else if (!text && !files && mem) { // the clipboard gave us nothing: this tab's own last copy
@@ -635,7 +709,7 @@ VT.Clipboard = (function () {
       if (!cb || !cb.readText) { if (!fromMemory('ブラウザが許可していないため、この画面でコピーしたものを貼り付けました')) legacy(); return; }
       cb.readText().then(function (t) {
         if (t && t.indexOf(MARK) === 0) C.paste(t, cp);
-        else if (t && mem && mem.plain === t) C.paste(mem.text, cp); // our own table copy (the TSV): paste the whole thing back
+        else if (t && mem && mem.table && mem.plain === t) C.paste(mem.text, cp); // our own table copy (the TSV): paste the whole thing back
         else if (cb.read) { // the HTML flavour: VThink's payload in the <table>, or an Excel table
           cb.read().then(function (items) {
             var html = '', jobs = items.map(function (it) { return it.types.indexOf('text/html') >= 0 ? it.getType('text/html').then(function (bl) { return bl.text(); }).then(function (h) { html += h; }) : null; });
@@ -670,8 +744,30 @@ VT.Clipboard = (function () {
       return items;
     };
 
-    // 画像としてコピー（PNG）: only the picture of the selection (未実装 until the renderer lands)
-    C.copyImage = function () { app.toast('画像としてコピー（PNG）は未実装です'); return false; };
+    // 画像としてコピー（PNG）: ONLY the picture of the selection (image/png; every app pastes it as a picture, a table too).
+    // Pasting it back into VThink gives a picture attachment, not the boxes.
+    C.copyImage = function () {
+      app.editor.commit();
+      var b = closure().order.length ? build() : null;
+      if (!b) { app.toast('画像にする箱を選んでください'); return false; }
+      if (!canWriteItems()) { app.toast('このブラウザでは画像をコピーできません'); return false; }
+      if (!takePicture(b)) { app.toast('画像にできるものがありません'); return false; }
+      copySeq++; // ends a pending "embed the attachments and rewrite the clipboard" of an earlier copy
+      var seq = copySeq, png = VT.ClipImage.rasterize(b.snap), p;
+      png.catch(noop);
+      try { p = navigator.clipboard.write([new ClipboardItem({ 'image/png': png.then(function (r) { return r.blob; }) })]); } catch (err) { p = Promise.reject(err); }
+      app.toast('画像を作っています…');
+      p.then(function () {
+        return png.then(function (r) {
+          if (seq === copySeq) C.lastImage = pictureInfo(r, 'image');
+          app.toast('画像（PNG ' + r.pw + '×' + r.ph + ' px）をコピーしました。ほかのアプリに貼り付けられます');
+        });
+      }, function (err) {
+        if (seq === copySeq) C.lastImage = { kind: 'image', error: String(err && err.message || err) };
+        app.toast('画像（PNG）をコピーできませんでした');
+      });
+      return true;
+    };
 
     C.MARK = MARK;
     C.build = build;

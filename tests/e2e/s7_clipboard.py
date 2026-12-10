@@ -505,8 +505,9 @@ def run():
             check(not pa.locator('.ctx-menu .ctx-item[data-key="clip-copy"].disabled').count(), "コピー is enabled")
             pa.locator('.ctx-menu .ctx-item[data-key="clip-copy"]').click()
             pa.wait_for_function("() => VT.app.clipboard.lastCopy && VT.app.clipboard.lastCopy.nodes === 1")
-            txt = pa.evaluate("() => navigator.clipboard.readText()")
-            check(txt.startswith("vthink-clip:"), "the menu's コピー wrote VThink boxes to the system clipboard")
+            cbm = clip_read(pa)
+            check("data-vthink-clip=" in (cbm.get("text/html") or "") and "vthink-clip" not in (cbm.get("text/plain") or ""),
+                  "the menu's コピー wrote VThink boxes to the system clipboard (payload in the HTML, readable text in text/plain)")
             nbm = len(N(pa))
             pa.mouse.click(700, 600, button="right")
             pa.locator('.ctx-menu .ctx-item[data-key="paste"]').click()
