@@ -14,6 +14,7 @@ import math
 import shutil
 import sys
 import tempfile
+import time
 
 from playwright.sync_api import sync_playwright
 
@@ -66,6 +67,14 @@ def w2s(page, x, y):
 def s2w(page, x, y):
     c = page.evaluate("() => VT.app.camera")
     return (x - c["x"]) / c["k"], (y - c["y"]) / c["k"]
+
+
+def until(pred, secs=15):
+    """Poll pred() until it holds (Bob gets a change a moment later, longer on a loaded machine); its last value."""
+    end = time.time() + secs
+    while not pred() and time.time() < end:
+        time.sleep(0.1)
+    return pred()
 
 
 def near(a, b, tol=1.5):
@@ -189,7 +198,7 @@ def run():
             sx, sy = w2s(pa, *n["world"][0])
             check(near(sx, 300) and near(sy, 300), "end 1 stays")
             settle(pa)
-            check(nodes_of(pb)[lid]["world"] == n["world"], "Bob sees the reshaped line")
+            check(until(lambda: nodes_of(pb)[lid]["world"] == n["world"]), "Bob sees the reshaped line")
             pb.wait_for_function("document.querySelectorAll('#layer-locks .lock-outline').length === 0")
             check(True, "the lock is released")
 
@@ -223,7 +232,7 @@ def run():
             after_w = nodes_of(pa)[lid]["world"]
             check(near(after_w[0][0] - before_w[0][0], 40) and near(after_w[0][1] - before_w[0][1], 60) and near(after_w[1][0] - before_w[1][0], 40), f"moved by (40,60): {before_w} -> {after_w}")
             settle(pa)
-            check(nodes_of(pb)[lid]["world"] == after_w, "Bob sees the move")
+            check(until(lambda: nodes_of(pb)[lid]["world"] == after_w), "Bob sees the move")
 
             step("Shift while dragging a handle snaps to 15 degrees")
             h2 = [h for h in handles(pa) if h["idx"] == 1][0]
@@ -299,7 +308,7 @@ def run():
             check(near(new[2][0] - old[2][0], 50) and near(new[2][1] - old[2][1], 30), f"vertex 2 moved by (50,30): {old[2]} -> {new[2]}")
             check(all(near(new[i][0], old[i][0], 0.1) and near(new[i][1], old[i][1], 0.1) for i in (0, 1, 3, 4, 5)), "the other vertices stayed")
             settle(pa)
-            check(nodes_of(pb)[pid]["world"] == new, "Bob sees the move")
+            check(until(lambda: nodes_of(pb)[pid]["world"] == new), "Bob sees the move")
             undo(pa)
             settle(pa)
             check(nodes_of(pa)[pid]["world"] == old, "Ctrl+Z: back to the old shape in one step")
@@ -354,7 +363,7 @@ def run():
             ok = all(near(a[0] - w1["x"], (b[0] - w0["x"]) * kx, 0.6) and near(a[1] - w1["y"], (b[1] - w0["y"]) * ky, 0.6) for a, b in zip(w1["world"], w0["world"]))
             check(ok, "every vertex scaled proportionally")
             settle(pa)
-            check(nodes_of(pb)[pid]["world"] == w1["world"], "Bob sees the scaled polygon")
+            check(until(lambda: nodes_of(pb)[pid]["world"] == w1["world"]), "Bob sees the scaled polygon")
             undo(pa)
             settle(pa)
             check(near(nodes_of(pa)[pid]["w"], w0["w"], 0.5), "Ctrl+Z scales it back")

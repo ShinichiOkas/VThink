@@ -8,6 +8,8 @@ box -> diagonal line (from the box's handle onto the stroke), triangle -> box (f
 curved), an orthogonal line keeps every segment horizontal / vertical, Bob computes the same path. With the sheet setting
 「新しい線は最初から直交にする」 a new line to the triangle is orthogonal from the start and ends on it.
 Inside an image group: a memo and the marks over a picture, the same three shapes of line.
+From an inner node (a range of a memo's text, anchorId) to a diagonal line mark: the range end stays at its text row, the
+mark end on the line, for all three shapes.
 
 Run: .venv\\Scripts\\python tests/e2e/s7_shape_routes.py   (free port + temp data dir)
 Screenshots go to tests/e2e/out/s7_shape_routes_*.png.
@@ -22,6 +24,7 @@ from host import Host, join
 from stage1_smoke import OUT, check, step
 from stage3_attachments import PNG1
 from stage3_groups import make_box
+import s7_inner_node as inner
 
 SHEET = "shaperoutes"
 TOL = 1.5  # world units: an end this close to the outline is ON it
@@ -354,6 +357,59 @@ def run():
             set_route(pa, pb, e5, "ortho")
             set_route(pa, pb, e6, "curve")
             shot(pa, "04_image_group")
+
+            # ------------------------------------------------------------------ from an inner node (a range of a memo's text)
+            step("9. (another sheet) a memo with an inner node BETA; a line from the range to a diagonal line mark")
+            url2 = host.sheet_url(SHEET + "2")
+            join(pa, url2, "Alice")
+            join(pb, url2, "Bob")
+            memo = inner.make(pa, "create-memo", 330, 200)
+            text = "first line here\nsecond BETA line"
+            pa.keyboard.type(text.split("\n")[0])
+            pa.keyboard.press("Shift+Enter")
+            pa.keyboard.type(text.split("\n")[1])
+            inner.commit(pa)
+            pa.mouse.dblclick(*inner.center_of(pa, memo))
+            inner.wait_editor(pa)
+            inner.select_keys(pa, text.index("BETA"), 4)
+            inner.make_inner(pa)
+            inner.commit(pa)
+            iid = pa.evaluate("id => (VT.app.model.doc.contents[VT.app.model.doc.nodes[id].contentId].text.match(/\\{@([a-z0-9]+)\\}/) || [])[1]", memo)
+            check(bool(iid), f"the memo has an inner node: {iid}")
+            before = set(all_ids(pa))
+            tool(pa, "draw-line")
+            pa.mouse.move(700, 150)
+            pa.mouse.down()
+            pa.mouse.move(800, 275, steps=5)
+            pa.mouse.move(900, 400, steps=5)
+            pa.mouse.up()
+            settle(pa)
+            IL = [i for i in all_ids(pa) if i not in before][0]
+            pa.keyboard.press("Escape")
+            pa.mouse.click(1100, 700)
+            settle(pa, 500)
+            pa.mouse.click(*inner.center_of(pa, memo))
+            hh = pa.evaluate("""id => { const r = document.querySelector(`.node[data-node-id="${id}"] .inner-handle[data-end="r"]`).getBoundingClientRect();
+                return {x: r.x + r.width / 2, y: r.y + r.height / 2}; }""", memo)
+            before_e = set(edge_ids(pa))
+            pa.mouse.move(hh["x"], hh["y"], steps=3)
+            pa.mouse.down()
+            pa.mouse.move(760, 240, steps=10)
+            pa.mouse.move(800, 275, steps=10)
+            pa.mouse.up()
+            pa.wait_for_function("n => Object.keys(VT.app.model.doc.edges).length === n", arg=len(before_e) + 1)
+            e7 = [e for e in edge_ids(pa) if e not in before_e][0]
+            ed = pa.evaluate("id => VT.app.model.doc.edges[id]", e7)
+            check(ed["from"]["nodeId"] == memo and ed["from"].get("anchorId") == iid and ed["to"]["nodeId"] == IL, f"range -> line mark: {ed['from']} -> {ed['to']}")
+            hl = inner.hls(pa, memo, iid)[0]
+            row = hl["ly"] - 1 + (hl["lh"] + 2) / 2
+            for rt in ("straight", "ortho", "curve"):
+                if rt != "straight":
+                    set_route(pa, pb, e7, rt)
+                check_ends(pa, pb, e7, ("box", memo, "mark", IL), rt, "inner node BETA -> line")
+                ok, info = inner.end_on_text_row(pa, e7, "from", memo, row)
+                check(ok, f"inner node BETA -> line [{rt}]: the range end stays on the memo border at the BETA row: {info}")
+            shot(pa, "05_inner_node")
 
             check(not errors, f"no page errors: {errors[:3]}")
             print("S7 SHAPE ROUTES: OK", flush=True)

@@ -14,6 +14,7 @@ import math
 import shutil
 import sys
 import tempfile
+import time
 
 from playwright.sync_api import sync_playwright
 
@@ -38,6 +39,14 @@ def watch_errors(page, who):
 
 def tool(page, key):
     page.locator(f'#tool-palette .tp-btn[data-tool="{key}"]').click()
+
+
+def until(pred, secs=15):
+    """Poll pred() until it holds (Bob gets a change a moment later, longer on a loaded machine); its last value."""
+    end = time.time() + secs
+    while not pred() and time.time() < end:
+        time.sleep(0.1)
+    return pred()
 
 
 def near(a, b, tol=1.0):
@@ -219,7 +228,7 @@ def run():
             dx, dy = g1["x"] - g0["x"], g1["y"] - g0["y"]
             check(near(dx, 80 / k, 1) and near(dy, 40 / k, 1), f"the picture moved by ~({dx:.0f},{dy:.0f})")
             check(near(l1["x"] - l0["x"], dx) and near(p1["y"] - p0["y"], dy) and near(m1["x"] - m0["x"], dx), "line, polygon and memo moved with it")
-            check(N(pb, L)["x"] == l1["x"] and N(pb, M)["y"] == m1["y"], "Bob sees the same")
+            check(until(lambda: N(pb, L)["x"] == l1["x"] and N(pb, M)["y"] == m1["y"]), "Bob sees the same")
             pa.keyboard.press("Control+z")
             settle(pa, 250)
             check(N(pa, G)["x"] == g0["x"] and N(pa, L)["x"] == l0["x"] and N(pa, M)["y"] == m0["y"], "Ctrl+Z: everything is back (one step)")
@@ -274,7 +283,7 @@ def run():
             check(near(c0[0], c1[0], 0.003) and near(c0[1], c1[1], 0.003), f"the memo's centre keeps its relative place {c0} -> {c1}")
             pts = edge_pts(pa, e1)
             check(on_outline(pa, P, pts["x2"], pts["y2"]) < 0.8, "the line to the polygon follows too")
-            check(N(pb, P)["world"] == p1["world"] and N(pb, G)["w"] == g1["w"], "Bob sees the same")
+            check(until(lambda: N(pb, P)["world"] == p1["world"] and N(pb, G)["w"] == g1["w"]), "Bob sees the same")
             shot(pa, "05_resized_follow")
             pa.keyboard.press("Control+z")
             settle(pa, 250)
