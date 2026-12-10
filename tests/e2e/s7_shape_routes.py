@@ -354,6 +354,11 @@ def run():
             ed = pa.evaluate("id => VT.app.model.doc.edges[id]", e6)
             check(ed["from"]["nodeId"] == GL and ed["to"]["nodeId"] == GP, f"line -> triangle: {ed['from']} -> {ed['to']}")
             three_routes(pa, pb, e6, ("mark", GL, "mark", GP), "line -> triangle (image group)")
+            # the picture (the group) -> its own line mark: the group's end leaves toward the inside, the mark end is on the line
+            e8 = link_tool(pa, (sx + 300, sy + 190), (sx + 170, sy + 100))
+            ed = pa.evaluate("id => VT.app.model.doc.edges[id]", e8)
+            check(ed["from"]["nodeId"] == G and ed["to"]["nodeId"] == GL, f"picture -> its line mark: {ed['from']} -> {ed['to']}")
+            three_routes(pa, pb, e8, ("box", G, "mark", GL), "picture -> its own line mark")
             set_route(pa, pb, e5, "ortho")
             set_route(pa, pb, e6, "curve")
             shot(pa, "04_image_group")
