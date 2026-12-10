@@ -10,7 +10,8 @@ Alice (host) and Bob (guest), real mouse and keys:
   4. Alice edits the cell -> the node follows (Alice and Bob); Ctrl+Z undoes the cell AND the node in one step; Ctrl+Y redoes both.
   5. Alice edits the node -> the cell follows; Bob (guest) edits the cell -> Alice's node follows.
   6. the node emptied -> it goes back to "no name" and the cell is emptied (never the literal "no name" in a cell).
-  7. delete the line -> no more sync (values stay).
+  6b. a second box on the same cell: the cell and the first box take its value (all on one cell stay equal).
+  7. delete the line -> no more sync for that box (values stay); the other box on the cell still follows.
   8. save (JSON) -> open on a new sheet: the line still ends on the cell and the sync works there.
   9. copy the table + the box (click, Shift+click, Ctrl+C) and paste (Ctrl+V): the pasted cell and the pasted box sync with each other.
 
@@ -183,7 +184,14 @@ def run():
             pa.keyboard.press("Control+z")
             check(wait_text(pa, n2, "Elder") == "Elder" and wait_text(pa, cB, "Elder") == "Elder", "Ctrl+Z brings 'Elder' back on both")
 
-            step("7. delete the line between n1 and the Apple cell -> no more sync")
+            step("6b. a second box 'Kiwi' on the Apricot cell: the cell AND the first box become Kiwi (all on the cell stay equal)")
+            n3 = make_box(pa, 900, 620, "Kiwi")
+            click_empty(pa)
+            link(pa, n3, cA)
+            check(wait_text(pa, cA, "Kiwi") == "Kiwi" and wait_text(pa, n1, "Kiwi") == "Kiwi", f"cell and first box are Kiwi ({text(pa, cA)!r}, {text(pa, n1)!r})")
+            check(wait_text(pb, n1, "Kiwi") == "Kiwi", "Bob sees the first box as Kiwi")
+
+            step("7. delete the line between n1 and the cell -> n1 no longer syncs (the Kiwi box still does)")
             pts = edge_dom(pa, e1)
             mid = {"x": (pts[0]["x"] + pts[-1]["x"]) / 2, "y": (pts[0]["y"] + pts[-1]["y"]) / 2}
             click_empty(pa)
@@ -193,8 +201,9 @@ def run():
             wait_js(pa, "id => !VT.app.model.doc.edges[id]", e1)
             retype_cell(pa, cA, "Fig")
             time.sleep(0.5)
-            check(text(pa, cA) == "Fig" and text(pa, n1) == "Apricot", f"the cell is Fig, the box stays Apricot ({text(pa, n1)!r})")
-            check(text(pb, n1) == "Apricot", "Bob's box stays Apricot")
+            check(wait_text(pa, n3, "Fig") == "Fig", f"the still-connected Kiwi box follows the cell ({text(pa, n3)!r})")
+            check(text(pa, cA) == "Fig" and text(pa, n1) == "Kiwi", f"the cell is Fig, the disconnected box stays Kiwi ({text(pa, n1)!r})")
+            check(text(pb, n1) == "Kiwi", "Bob's disconnected box stays Kiwi")
             shot(pa, "04_disconnected")
 
             step("8. save -> open on a new sheet: the line is still on the cell and syncs")
