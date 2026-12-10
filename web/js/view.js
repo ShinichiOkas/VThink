@@ -198,6 +198,7 @@ VT.View.prototype.renderNodes = function (model, ui, cam) {
     if (kind.render) kind.render(this, g, n, model, ui, cam); // the kind's face: picture, folded corner, Markdown, class compartments
     if (g.lastChild !== mark) g.appendChild(mark); // the avatar mark stays on top of the picture
     if (VT.Kinds.resizableOf(n, model.doc.contents[n.contentId])) VT.Resize.render(this, g, n, ui, cam); // corner handles of a selected resizable node (kinds.js); just below the mark
+    if (kind.rotatable) VT.Rotate.render(this, g, n, ui, cam); // the round rotation handle of a selected icon (kinds.js)
     VT.Kinds.decorate(this, g, n, model, ui, cam); // extra drawings of any node: the attached badge (kinds.js H0, badges.js)
   }
   for (var oid in this.nodeEls) {

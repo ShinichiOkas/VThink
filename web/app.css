@@ -181,6 +181,8 @@ html, body {
 .rz-handle { fill: #fff; stroke: #2b7de9; }
 .rz-nw, .rz-se { cursor: nwse-resize; }
 .rz-ne, .rz-sw { cursor: nesw-resize; }
+.rot-stem { stroke: #2b7de9; }
+.rot-handle { fill: #fff; stroke: #2b7de9; cursor: grab; }
 .rz-tip rect { fill: #1f4f99; opacity: 0.92; }
 .rz-tip text { font-size: 12px; fill: #fff; font-weight: 600; }
 .att-icon { fill: #f3f6fb; stroke: #6b7a90; stroke-width: 1.2; stroke-linejoin: round; }

@@ -142,13 +142,13 @@ def run():
             pb.wait_for_function("document.querySelectorAll('#people .chip').length === 2")
 
             # ---------------------------------------------------------------- palette
-            step("Alice opens the palette from the toolbar: 162 icons, category tabs, マイアイコン tab")
+            step("Alice opens the palette from the toolbar: 176 icons (162 of the library + 14 arrows), category tabs, マイアイコン tab")
             pa.click("#btn-icons")
             pa.wait_for_selector("#icon-panel .ip-item")
-            pa.wait_for_function("document.querySelectorAll('#icon-panel .ip-item').length === 162")
+            pa.wait_for_function("document.querySelectorAll('#icon-panel .ip-item').length === 176")
             tabs = pa.evaluate("Array.from(document.querySelectorAll('#icon-panel .ip-tab')).map(t => t.textContent)")
             check(tabs[0] == "すべて" and "AI" in tabs and "人物" in tabs and any(t.startswith("マイアイコン") for t in tabs), f"tabs {tabs}")
-            check(pa.inner_text("#icon-panel .ip-count") == "162 件", "count shows 162 件")
+            check(pa.inner_text("#icon-panel .ip-count") == "176 件", "count shows 176 件")
             pa.wait_for_function("Array.from(document.querySelectorAll('#icon-panel .ip-item img')).slice(0, 20).every(i => i.complete && i.naturalWidth > 0)")
             shot(pa, "01_palette")
             # the probe really sees a request that leaves the page (so 'no hit' below means something)
@@ -169,7 +169,7 @@ def run():
             pa.fill("#icon-panel .ip-search", "")
             pa.click('#icon-panel .ip-tab[data-cat="people"]')
             n_people = panel_count(pa)
-            check(0 < n_people < 162, f"tab 人物 -> {n_people} icons")
+            check(0 < n_people < 176, f"tab 人物 -> {n_people} icons")
             pa.click('#icon-panel .ip-tab[data-cat="all"]')
             shot(pa, "02_search")
 
