@@ -58,6 +58,8 @@ VT.Route = {
   // `nested`: this line joins a group and a box inside it: an end that is not fixed has no stub (the two are close).
   end: function (n, en, toward, inward, nested) {
     var Geo = VT.Geo, NV = Geo.NORMALS, anchor = en.anchor, side, p, d, fixed = !!(anchor && NV[anchor]);
+    var kind = VT.Kinds.get(n);
+    if (kind.edgeAnchor) return this.shapeEnd(n, kind, toward, nested);
     if (fixed) {
       side = anchor; p = Geo.anchorPoint(n, side, en.t); d = NV[side];
     } else if (inward) {
@@ -69,6 +71,26 @@ VT.Route = {
     }
     var len = !fixed && nested ? 0 : Geo.STUB;
     return { p: p, d: d, side: side, s: { x: p.x + d.x * len, y: p.y + d.y * len } };
+  },
+
+  // The end on a shape kind with an outline (line, polygon: shapes.js, kind hook edgeAnchor; it has no n/e/s/w sides, so a
+  // fixed anchor is ignored as in VT.Geo.endPoint): p = the outline point nearest to the centre of `toward`, as for the
+  // straight line. `dn` = the unit vector from p toward that centre: for the nearest point of a segment it is the outline's
+  // normal (or lies between the two normals at a vertex), so leaving along it never crosses the shape right away. The curve
+  // leaves along dn; the orthogonal route along the axis nearest to it (d; a tie, e.g. a 45 degree line, takes the side
+  // facing `toward`, so the side does not flicker while a box is dragged).
+  shapeEnd: function (n, kind, toward, nested) {
+    var Geo = VT.Geo, NV = Geo.NORMALS, tc = { x: toward.x + toward.w / 2, y: toward.y + toward.h / 2 };
+    var p = kind.edgeAnchor.call(kind, n, tc), vx = tc.x - p.x, vy = tc.y - p.y, l = Math.hypot(vx, vy);
+    var face = this.facing(n, toward), side, dn;
+    if (l < 1e-6) { side = face; dn = NV[side]; } // `toward` touches the outline: the side of the box facing it
+    else {
+      dn = { x: vx / l, y: vy / l };
+      var ax = Math.abs(dn.x), ay = Math.abs(dn.y), hs = dn.x >= 0 ? 'e' : 'w', vs = dn.y >= 0 ? 's' : 'n';
+      side = Math.abs(ax - ay) < 1e-3 ? (face === hs || face === vs ? face : hs) : (ax > ay ? hs : vs);
+    }
+    var d = NV[side], len = nested ? 0 : Geo.STUB;
+    return { p: p, d: d, dn: dn, side: side, s: { x: p.x + d.x * len, y: p.y + d.y * len } };
   },
 
   // ---------- the whole line ----------
@@ -83,6 +105,15 @@ VT.Route = {
     if (ia || ib) { // a group and a box inside it: the group's end leaves toward the inside (unless its anchor is fixed)
       if (ia) { ea = this.end(a, e.from, b, true, true); eb = this.end(b, e.to, { x: ea.p.x, y: ea.p.y, w: 0, h: 0 }, false, true); }
       else { eb = this.end(b, e.to, a, true, true); ea = this.end(a, e.from, { x: eb.p.x, y: eb.p.y, w: 0, h: 0 }, false, true); }
+    } else if (VT.Kinds.get(a).edgeAnchor || VT.Kinds.get(b).edgeAnchor) {
+      // a shape (line, polygon) end sits on its outline nearest to the other end's reference point, as on the straight line
+      // (VT.Geo.refPoint: a fixed end's stub, another shape's outline point, else the box centre); a box end then faces that
+      // point on the outline, not the shape's bounding box
+      var ka = VT.Kinds.get(a).edgeAnchor, kb = VT.Kinds.get(b).edgeAnchor, pt = function (q) { return { x: q.x, y: q.y, w: 0, h: 0 }; };
+      if (ka) ea = this.end(a, e.from, pt(Geo.refPoint(b, e.to.anchor, e.to.t, Geo.center(a))));
+      if (kb) eb = this.end(b, e.to, pt(Geo.refPoint(a, e.from.anchor, e.from.t, Geo.center(b))));
+      if (!ka) ea = this.end(a, e.from, pt(eb.p));
+      if (!kb) eb = this.end(b, e.to, pt(ea.p));
     } else {
       ea = this.end(a, e.from, b); eb = this.end(b, e.to, a);
     }
@@ -305,7 +336,9 @@ VT.Route.curvePath = function (model, e) {
   var ea = es.ea, eb = es.eb, P = [ea.p], wps = Array.isArray(e.waypoints) ? e.waypoints : [], i;
   for (i = 0; i < wps.length; i++) if (wps[i] && isFinite(wps[i].x) && isFinite(wps[i].y)) P.push({ x: +wps[i].x, y: +wps[i].y });
   P.push(eb.p);
-  return { pts: this.spline(P, ea.d, { x: -eb.d.x, y: -eb.d.y }), curve: true };
+  // a shape end (shapeEnd) leaves along the outline's normal itself (dn), not the axis the orthogonal route snaps it to
+  var da = ea.dn || ea.d, db = eb.dn || eb.d;
+  return { pts: this.spline(P, da, { x: -db.x, y: -db.y }), curve: true };
 };
 
 // Points P[0..n-1] -> a smooth polyline. d0 = the unit direction the curve leaves P[0] in, d1 = the one it arrives at P[n-1] in.
