@@ -37,7 +37,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
 
 from host import Host, join, ROOT, NODE
 from stage1_smoke import OUT, check, step
@@ -148,26 +148,58 @@ def popups(ctx):
     return box
 
 
-def open_check(ctx, page, fn, url_start, what, timeout=6000):
-    with ctx.expect_page(timeout=timeout) as pi:
-        fn()
-    np = pi.value
+def pump_pages(ctx, ms):
+    """Wait up to ms while Playwright delivers its events. A popup reaches the sync API's "page" listeners only
+    while a Playwright call is running; time.sleep() delivers nothing, so a late tab would show up in a LATER step."""
     try:
-        np.wait_for_load_state("domcontentloaded", timeout=10000)
-    except Exception:
+        ctx.wait_for_event("page", timeout=ms)
+    except PWTimeout:
         pass
-    check(np.url.startswith(url_start), f"{what}: a NEW tab opened on {np.url}")
-    np.close()
 
 
-def no_popup(ctx, fn, what, wait=0.9):
+def no_stale_tab(ctx, what):
+    pump_pages(ctx, 50)
+    urls = [p.url for p in ctx.pages[1:]]
+    check(not urls, f"{what}: no tab left over from an earlier step ({urls})")
+
+
+def open_check(ctx, page, fn, url_start, what, timeout=6000, settle=700):
+    no_stale_tab(ctx, what)
     box = []
     h = lambda p: box.append(p)
     ctx.on("page", h)
-    fn()
-    time.sleep(wait)
-    ctx.remove_listener("page", h)
-    check(not box, f"{what}: no tab opened")
+    try:
+        with ctx.expect_page(timeout=timeout) as pi:
+            fn()
+        np = pi.value
+        try:
+            np.wait_for_load_state("domcontentloaded", timeout=10000)
+        except Exception:
+            pass
+        pump_pages(ctx, settle)  # a second tab from the same click shows up here, not in the next step
+    finally:
+        ctx.remove_listener("page", h)
+    urls = [p.url for p in box]
+    for p in box:
+        p.close()
+    check(len(box) == 1, f"{what}: exactly one new tab ({urls})")
+    check(np.url.startswith(url_start), f"{what}: a NEW tab opened on {np.url}")
+
+
+def no_popup(ctx, fn, what, wait=1.5):
+    no_stale_tab(ctx, what)
+    box = []
+    h = lambda p: box.append(p)
+    ctx.on("page", h)
+    try:
+        fn()
+        pump_pages(ctx, int(wait * 1000))  # returns at the first tab, if any
+    finally:
+        ctx.remove_listener("page", h)
+    urls = [p.url for p in box]
+    for p in box:
+        p.close()
+    check(not box, f"{what}: no tab opened ({urls})")
 
 
 def png_color(page, href):
@@ -393,14 +425,18 @@ def run():
                 """(id) => { const g = document.querySelector('.node[data-node-id="' + id + '"]'); const lab = g.querySelector('text.label'); const t = lab.textContent;
                     const i = t.indexOf('http') + 8; const p = lab.getStartPositionOfChar(i); const e = lab.getEndPositionOfChar(i); const m = lab.getScreenCTM();
                     const pt = lab.ownerSVGElement.createSVGPoint(); pt.x = (p.x + e.x) / 2; pt.y = p.y - 5; const q = pt.matrixTransform(m);
-                    const pt2 = lab.ownerSVGElement.createSVGPoint(); pt2.x = p.x - 3 + 0; pt2.y = p.y - 5; const q2 = pt2.matrixTransform(m);
-                    return {x: q.x, y: q.y, hx: q2.x, hy: q2.y}; }""", tn["id"])
+                    const ws = lab.getStartPositionOfChar(1), we = lab.getEndPositionOfChar(1);
+                    const pt2 = lab.ownerSVGElement.createSVGPoint(); pt2.x = (ws.x + we.x) / 2; pt2.y = ws.y - 5; const q2 = pt2.matrixTransform(m);
+                    const pc = lab.ownerSVGElement.createSVGPoint(); pc.x = pt2.x; pc.y = pt2.y;
+                    return {x: q.x, y: q.y, hx: q2.x, hy: q2.y, hchar: lab.getCharNumAtPosition(pc), url0: t.indexOf('http')}; }""", tn["id"])
+            # the "words around the URL" point is the middle of the 'e' of "see" (it once was 28 px left of URL char 8: still ON the URL)
+            check(0 <= pos["hchar"] < pos["url0"], f"the words point is on the word 'see' (char {pos['hchar']}, the URL starts at {pos['url0']})")
             no_popup(ctx_a, lambda: pa.mouse.click(pos["x"], pos["y"]), "plain click on a URL in a box")
             pa.keyboard.down("Control")
             open_check(ctx_a, pa, lambda: pa.mouse.click(pos["x"], pos["y"]), u1, "Ctrl+click on the URL inside the text")
             pa.keyboard.up("Control")
             pa.keyboard.down("Control")
-            no_popup(ctx_a, lambda: pa.mouse.click(pos["hx"] - 25, pos["y"]), "Ctrl+click on the words around the URL")
+            no_popup(ctx_a, lambda: pa.mouse.click(pos["hx"], pos["hy"]), "Ctrl+click on the words around the URL")
             pa.keyboard.up("Control")
             clear_nodes(pa)
 
