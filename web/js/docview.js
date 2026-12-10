@@ -23,7 +23,7 @@ VT.DocView = (function () {
   var D = {
     MIN_H: 90,                       // a file node at least this tall is shown as a document
     DEFAULT: { w: 380, h: 440 },     // size of a NEW md / html file node
-    MIN: { w: 160, h: 120 },         // smallest size the user can give it (the node is resizable, see nodekinds.js)
+    MIN: { w: 160, h: 120 },         // smallest size the user can give it (every file node is resizable, see nodekinds.js 'file')
     MAX_BYTES: 2 * 1024 * 1024,
     CAP_H: 36, PAD: 9,               // the ring of PAD px around the page is the node's own: grab it to move (the outer 4 px start a line, as on any box)
     cache: {},

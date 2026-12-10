@@ -5,7 +5,7 @@ bottom-right one -> the aspect ratio is kept (400x250) and Bob sees the new size
 drags, Bob sees her colour frame + name tag "サイズ変更中" and cannot grab the picture. Ctrl+Z / Ctrl+Y
 bring the old / new size back for both. Shift = free aspect (and the hint says so). Dragging past the
 minimum stops at 24 px. Bob resizes too (top-left handle: the opposite corner stays put). A file
-node gets no handles. Dragging a handle never moves the picture or draws a line.
+node gets handles too (since S7: every attachment is resizable, s7_file_resize.py). Dragging a handle never moves the picture or draws a line.
 
 Run: .venv\\Scripts\\python tests/e2e/s6_image_resize.py   (free port + temp data dir)
 Screenshots go to tests/e2e/out/s6_*.png.
@@ -199,15 +199,15 @@ def run():
             after = doc_node(pb, nid)
             check(abs(after["x"] - before["x"] - 50) < 1.5 and after["w"] == before["w"], f"body drag moves without resizing: {before} -> {after}")
 
-            step("a file node gets no resize handles")
+            step("a file node gets the corner handles too (every attachment is resizable; details in s7_file_resize.py)")
             drop_files(pa, 300, 650, [("memo.txt", "text/plain", TXT)])
             wait_att(pa, "file", 1)
             wait_att(pb, "file", 1)
             fid = att_nodes(pa, "file")[0]["id"]
-            check(pa.evaluate("id => !document.querySelector(`.node[data-node-id=\"${id}\"] .rz-handle`)", fid), "no handles on the selected file node")
+            check(pa.evaluate("id => document.querySelectorAll(`.node[data-node-id=\"${id}\"] .rz-handle`).length", fid) == 4, "4 handles on the selected file node")
             fb = att_nodes(pb, "file")[0]
             pb.mouse.click(fb["cx"], fb["cy"])
-            check(pb.evaluate("id => !document.querySelector(`.node[data-node-id=\"${id}\"] .rz-handle`)", fid), "none for Bob either")
+            check(pb.evaluate("id => document.querySelectorAll(`.node[data-node-id=\"${id}\"] .rz-handle`).length", fid) == 4, "and for Bob")
 
             step("two boxes selected -> no handles (only a single picture shows them)")
             pa.mouse.click(att_nodes(pa, "image")[0]["cx"], att_nodes(pa, "image")[0]["cy"])

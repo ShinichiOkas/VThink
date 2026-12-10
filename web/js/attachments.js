@@ -48,20 +48,26 @@ VT.Attach = {
     var dv = VT.DocView && VT.DocView.isView(n, c) ? VT.DocView.get(c) : null, dvOk = !!dv && dv.state === 'ok';
     var card = n.type === 'file' && VT.Thumbs && n.h >= VT.Thumbs.MIN_H, th = card ? (dv ? { state: dv.state, kind: dv.kind, id: dv.id } : VT.Thumbs.get(c)) : null;
     var guest = !!(VT.GuestFiles && VT.GuestFiles.isGuest(c.hash)); // the host's page: a file a guest added gets a 「ゲストから」 mark (guestfiles.js)
-    var key = c.hash + '|' + n.type + (n.type === 'image' || dvOk ? '' : '|' + n.w + '|' + n.h) + (card ? '|card' + (th ? th.id + th.state : '') : '') + (dvOk ? '|dv' : '') + (guest ? '|guest' : '');
+    // every file node is resizable (nodekinds.js 'file'): a card / document page is laid out again in place (no rebuild while dragging);
+    // the one-line row is cheap and redrawn for its size
+    var key = c.hash + '|' + n.type + (n.type === 'image' || dvOk || card ? '' : '|' + n.w + '|' + n.h) + (card ? '|card' + (th ? th.id + th.state : '') : '') + (dvOk ? '|dv' : '') + (guest ? '|guest' : '');
     if (n.type === 'image' && g._faceKey === key && g._img) {
       g._img.setAttribute('width', Math.max(1, n.w - 4)); g._img.setAttribute('height', Math.max(1, n.h - 4));
       return;
     }
     if (dvOk && g._faceKey === key && g._dv) { VT.DocView.resize(g._dv, n); return; } // a resized page: no rebuild (scroll position / loaded page stay)
+    if (card && !dvOk && g._faceKey === key && g._card) { // a resized thumbnail card: the parts move, the picture is not loaded again
+      if (g._cardWH !== n.w + 'x' + n.h) { g._cardWH = n.w + 'x' + n.h; VT.Thumbs.layoutCard(g._card, n, VT.Attach.caption(c, n)); }
+      return;
+    }
     if (g._faceKey === key) return;
     g._faceKey = key;
-    g._dv = null;
+    g._dv = null; g._card = null;
     if (g._face) g.removeChild(g._face);
     var f = g._face = view.el('g', { 'class': 'att-face att-' + n.type, 'data-hash': c.hash }, g);
     if (dvOk) {
       f.setAttribute('data-thumb', 'doc'); f.setAttribute('data-thumb-kind', 'doc-' + dv.kind);
-      g._dv = VT.DocView.render(view, f, n, c, dv, { name: VT.Attach.fit(c.name || 'file', n.w - 16), size: VT.Attach.fmtSize(c.size || 0) });
+      g._dv = VT.DocView.render(view, f, n, c, dv, VT.Attach.caption(c, n));
     } else if (n.type === 'image') {
       var pad = 2;
       var img = view.el('image', {
@@ -74,7 +80,8 @@ VT.Attach = {
     } else if (card) {
       f.setAttribute('data-thumb', th ? th.state : 'none');
       if (th && th.kind) f.setAttribute('data-thumb-kind', th.kind);
-      VT.Thumbs.renderCard(view, f, n, c, th, { name: VT.Attach.fit(c.name || 'file', n.w - 16), size: VT.Attach.fmtSize(c.size || 0) });
+      g._card = VT.Thumbs.renderCard(view, f, n, c, th, VT.Attach.caption(c, n));
+      g._cardWH = n.w + 'x' + n.h;
     } else {
       // document icon with a folded corner
       var ix = 10, iy = (n.h - 32) / 2;
@@ -85,12 +92,25 @@ VT.Attach = {
       var nt = view.el('text', { 'class': 'att-name', x: 46, y: n.h / 2 - 3 }, f);
       nt.textContent = VT.Attach.fit(name, n.w - 56);
       var st = view.el('text', { 'class': 'att-size', x: 46, y: n.h / 2 + 13 }, f);
-      st.textContent = VT.Attach.fmtSize(c.size || 0) + VT.Attach.FILE_HINT;
+      var sz = VT.Attach.fmtSize(c.size || 0);
+      st.textContent = VT.Text.measureSmall(sz + VT.Attach.FILE_HINT) <= n.w - 52 ? sz + VT.Attach.FILE_HINT : sz; // a narrowed row drops the hint
     }
     if (guest) { f.setAttribute('data-guest', '1'); VT.GuestFiles.renderMark(view, f); }
   },
 
-  // (resizing a picture: the generic corner handles of kinds.js VT.Resize; the image kind is `resizable` + `keepAspect`)
+  // the name / size under a card or a document page, fitted to the node's width
+  caption: function (c, n) { return { name: VT.Attach.fit(c.name || 'file', n.w - 16), size: VT.Attach.fmtSize(c.size || 0) }; },
+
+  // (resizing: the generic corner handles of kinds.js VT.Resize; the image kind is `resizable` + `keepAspect`, the file kind `resizable`)
+
+  // The size a NEW file node of this file gets (also 「元の大きさに戻す」, nodekinds.js): an .md / .html = a document page (docview.js),
+  // a file expected to get a thumbnail = a card (thumbs.js; svgPic: the svg was decoded), else the one-line row fitted to its name.
+  defaultFileSize: function (name, mime, size, svgPic) {
+    var A = VT.Attach, sizeLine = A.fmtSize(size || 0) + A.FILE_HINT;
+    if (VT.DocView && VT.DocView.expects(name, mime)) return { w: VT.DocView.DEFAULT.w, h: VT.DocView.DEFAULT.h };
+    if (svgPic || (VT.Thumbs && VT.Thumbs.expectsThumb(name, mime))) return { w: VT.Thumbs.BIG.w, h: VT.Thumbs.BIG.h };
+    return { w: Math.max(180, Math.min(320, Math.max(VT.Text.measure(name || 'file').w + 44, VT.Text.measureSmall(sizeLine) + 60))), h: A.FILE_H };
+  },
 
   // Shorten a name (keeping its end, usually the extension) to fit `px` at 14px.
   fit: function (name, px) {
@@ -120,7 +140,7 @@ VT.Attach = {
     g._faceKey = key; g._img = null; g._dv = null;
     if (g._face) g.removeChild(g._face);
     var f = g._face = view.el('g', { 'class': 'att-face att-broken', 'data-broken': '1' }, g);
-    var narrow = n.w < 180; // a small box: icon on top, the words centred under it
+    var narrow = n.w < 180 && n.h >= 76; // a small box: icon on top, the words centred under it (a low one keeps the row layout)
     var ix = narrow ? n.w / 2 - 13 : 10, iy = narrow ? Math.max(4, n.h / 2 - 40) : Math.max(4, (n.h - 32) / 2);
     view.el('path', { 'class': 'att-icon att-icon-broken', d: 'M' + ix + ',' + iy + ' h17 l9,9 v23 h-26 z M' + (ix + 6) + ',' + (iy + 12) + ' l14,14 M' + (ix + 20) + ',' + (iy + 12) + ' l-14,14' }, f);
     var tx = narrow ? n.w / 2 : 46, ty = narrow ? iy + 50 : n.h / 2 - 3, anchor = narrow ? 'middle' : 'start', room = narrow ? n.w - 8 : n.w - 56;
@@ -215,11 +235,8 @@ VT.Attach = {
           var s = Math.min(1, A.MAX_SIDE / Math.max(d.w, d.h));
           w = Math.max(24, Math.round(d.w * s)); h = Math.max(24, Math.round(d.h * s));
         } else {
-          var sizeLine = A.fmtSize(info.size) + A.FILE_HINT;
-          w = Math.max(180, Math.min(320, Math.max(VT.Text.measure(name).w + 44, VT.Text.measureSmall(sizeLine) + 60)));
-          h = A.FILE_H;
-          if (VT.DocView && VT.DocView.expects(name, f.type)) { w = VT.DocView.DEFAULT.w; h = VT.DocView.DEFAULT.h; } // an .md / .html is shown as a scrollable document (docview.js)
-          else if (svgPic || (VT.Thumbs && VT.Thumbs.expectsThumb(name, f.type))) { w = VT.Thumbs.BIG.w; h = VT.Thumbs.BIG.h; } // a thumbnail card (thumbs.js), not the one-line file row
+          var ds = A.defaultFileSize(name, f.type, info.size, !!svgPic); // document page / thumbnail card / one-line row
+          w = ds.w; h = ds.h;
         }
         var cid = VT.newId('c'), nid = VT.newId('n');
         app.history.mark(); // one dropped file = one undo step

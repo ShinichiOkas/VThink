@@ -21,7 +21,7 @@ document at once; a short one-line file row stays a row. Test: `tests/e2e/s7_doc
   (the outer 4 px of the border start a line, as on every box). A click on a Markdown page selects the node (a click inside an HTML page cannot: the frame is opaque;
   right-click, right-drag pan and Space-pan do not start over an HTML page either - use the ring / caption). A file dragged in from the desktop over an HTML page
   reaches the canvas (a shield covers the pages during a drag).
-  The document node is **resizable** (corner handles; min 160 x 120) - the only file node that is. Double click on the caption / ring = take the file out (as before); the
+  The document node is **resizable** (corner handles; min 160 x 120); since 2026-12-10 every other file node is too (min 120 x 44, tests/e2e/s7_file_resize.py). Double click on the caption / ring = take the file out (as before); the
   right-click menu is unchanged.
 - **Size limit**: only the first **2 MB** of a file are shown ("先頭 2 MB のみ" in the caption); the file itself is stored and taken out whole.
 - **Guests**: the page is fetched through the same `GET /blob/<hash>?sheet=` the guest listener already allows (own sheet only); no new route.

@@ -135,7 +135,7 @@
 
 ### 1.8 リサイズ
 
-- 目的: 依頼「画像ノードのサイズが変更できること」「枠の角をドラッグでリサイズ可能に」、メモのリサイズ。
+- 目的: 依頼「画像ノードのサイズが変更できること」「枠の角をドラッグでリサイズ可能に」、メモのリサイズ、「添付ファイルのノードをmdファイルのノードと同様にサイズ変更できるようにしてください」（2026-12-10）。
 - 共通（`VT.Resize`、kinds.js）: 選んだノードの四隅（と辺）に取っ手。最小は種類の `minSize`（既定 60×36）、最大は 4000。ドラッグ中は大きさを表示する。1 回のドラッグは Undo 1 回（のはず。§3 R2）。ロックは `resize`。
 - 種類ごとの違い:
 
@@ -147,6 +147,7 @@
 | 枠・グループ | 自由 | — | 子は動かない |
 | 多角形 | 自由 | — | 点を比で動かす（`pw`/`ph`） |
 | 文章・クラス | 自由 | — | 中身より小さくはしない（クラス）。文章は 160×80 まで縮む |
+| ファイル（添付） | 自由 | — | md/html の文書表示は 160×120 まで。ほかは 120×44 まで（高さ 90 以上はカード、未満は 1 行）。絵は縦横比を保って枠に収める。右クリック「元の大きさに戻す」（文書表示を除く） |
 
 - レイアウトの効いたグループの中では、描かれた位置ではなく保存の位置（`sx`/`sy`）で書き戻す。
 - ロックを失ったら大きさを元に戻す（interaction.js `cancel`）。
@@ -262,7 +263,7 @@
 | 内部ノード | inner.js, innerui.js, richtext.js:244 | s7_inner_node |
 | グループ・化身 | groups.js | stage3_groups, ux_menu_groups |
 | 枠 | frames.js, groups.js, view.js（`renderGroups`） | s6_frames, s7_frame_resize_curve |
-| リサイズ | kinds.js（`VT.Resize`）, interaction.js:257-277 | s6_image_resize, s7_memo_resize, s7_frame_resize_curve |
+| リサイズ | kinds.js（`VT.Resize`）, interaction.js:257-277 | s6_image_resize, s7_memo_resize, s7_frame_resize_curve, s7_file_resize |
 | 表のリサイズ | tableresize.js | s7_table_resize |
 | 表 | table.js, tableui.js, tableview.js | stage5_table |
 | 図形 | shapes.js, shapetools.js | s7_shapes |

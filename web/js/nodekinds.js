@@ -277,10 +277,35 @@ var VT = window.VT || (window.VT = {});
   // a picture can be resized (corner handles, VT.Resize in kinds.js): ratio kept unless Shift, shortest side 24 (the floor of a new picture)
   K.define('image', { parent: 'attachment', label: '画像', resizable: true, keepAspect: true,
     minSize: function () { return { w: 24, h: 24 }; } });
-  // a file node is not resizable (a thumbnail card is the fixed size of web/js/thumbs.js) EXCEPT a .md / .html shown as a document (docview.js):
-  // that one is a scrollable viewer, the user sizes it to read
+  // every file node is resizable by its corners, like a picture but with a free ratio (VT.Resize, kinds.js):
+  //   a .md / .html shown as a document (docview.js): a scrollable viewer, the user sizes it to read (min 160 x 120, as before)
+  //   any other file: a node at least Thumbs.MIN_H (90) tall is a card whose picture / first lines / big icon fit the new box
+  //   (thumbs.js layoutCard, ratio kept); a lower one is the one-line row (icon + name + size). One minimum for both
+  //   (FILE_MIN) so a drag may cross from row to card and back (the limits are read again at every move).
+  // 「元の大きさに戻す」 (right-click) gives back the size a new node of the file gets (VT.Attach.defaultFileSize); one undo step.
+  var FILE_MIN = { w: 120, h: 44 };
+  function fileDefault(n, c) {
+    if (!c || !VT.Attach.okHash(c.hash)) return { w: Math.max(n.w, 180), h: VT.Attach.FILE_H };
+    return VT.Attach.defaultFileSize(c.name, c.mime, c.size, VT.Thumbs && VT.Thumbs.kindOf(c) === 'svg');
+  }
   K.define('file', { parent: 'attachment', label: 'ファイル',
-    resizable: function (n, c) { return !!(VT.DocView && VT.DocView.isView(n, c)); },
-    minSize: function (n, c) { return VT.DocView && VT.DocView.isView(n, c) ? VT.DocView.MIN : { w: 60, h: 36 }; } });
+    resizable: true,
+    minSize: function (n, c) { return VT.DocView && VT.DocView.isView(n, c) ? VT.DocView.MIN : FILE_MIN; },
+    menu: function (ctx, items, id) {
+      var app = ctx.app, n = app.model.node(id), c = n && app.model.doc.contents[n.contentId];
+      if (!n || (VT.DocView && VT.DocView.isView(n, c))) return; // a document page keeps its menu as it was (docview.js)
+      var d = fileDefault(n, c);
+      if (d.w === n.w && d.h === n.h) return;
+      var why = ctx.lockReason([id]), at = -1;
+      items.forEach(function (it, i) { if (it.key === 'download') at = i; });
+      items.splice(at >= 0 ? at + 1 : items.length, 0, ctx.gate(why, { key: 'file-size-reset', label: '元の大きさに戻す', action: function () {
+        var cur = app.model.node(id);
+        if (!cur) return;
+        var s = fileDefault(cur, app.model.doc.contents[cur.contentId]);
+        app.model.apply({ type: 'updateNode', id: id, patch: { w: s.w, h: s.h } }); // the top-left corner stays
+        app.requestRender();
+      } }));
+    }
+  });
 
 })();

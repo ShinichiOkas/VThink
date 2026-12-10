@@ -219,33 +219,59 @@ VT.Thumbs = (function () {
   };
 
   // ---------- the card of a file node (called by attachments.js renderFace) ----------
-  var CAP_H = 36;
+  // The card is resizable (corner handles, kinds.js VT.Resize; nodekinds.js 'file'): renderCard builds the parts once and returns a
+  // handle; layoutCard(handle, n, caption) only moves / sizes them for a new n.w / n.h (the <image> is not recreated while dragging).
+  // A picture (svg / raster / video frame / Office PNG) fits the box keeping its ratio; the first lines of a text file grow with the
+  // card (never smaller than at the default size); the big file icon of a card without a picture is scaled to the box.
+  var CAP_H = 36, PAD = 4;
+  T.CAP_H = CAP_H;
+  var TEXT_BASE = { w: 220 - PAD * 2 - 4, h: 170 - PAD - CAP_H - 4 }; // the text area of a default-size card (BIG): its text is drawn 1:1
   T.renderCard = function (view, f, n, c, entry, caption) {
-    var pad = 4, aw = Math.max(8, n.w - pad * 2), ah = Math.max(8, n.h - pad - CAP_H);
-    view.el('rect', { 'class': 'att-thumb-bg', x: pad, y: pad, width: aw, height: ah, rx: 3, ry: 3 }, f);
+    var h = { f: f };
+    h.bg = view.el('rect', { 'class': 'att-thumb-bg', rx: 3, ry: 3 }, f);
     if (entry && entry.state === 'ok' && entry.href) {
-      var im = view.el('image', { 'class': 'att-thumb-img', x: pad + 2, y: pad + 2, width: Math.max(1, aw - 4), height: Math.max(1, ah - 4), preserveAspectRatio: 'xMidYMid meet', href: entry.href }, f);
+      var im = h.img = view.el('image', { 'class': 'att-thumb-img', preserveAspectRatio: 'xMidYMid meet', href: entry.href }, f);
       im.addEventListener('load', function () { im.setAttribute('data-loaded', '1'); });
       im.addEventListener('error', function () { im.setAttribute('data-error', '1'); });
     } else if (entry && entry.state === 'ok' && entry.lines) {
-      var box = view.el('svg', { x: pad + 2, y: pad + 2, width: Math.max(1, aw - 4), height: Math.max(1, ah - 4) }, f); // a nested <svg> clips to its box
+      var box = h.lines = view.el('svg', { 'class': 'att-thumb-text', preserveAspectRatio: 'xMinYMin meet' }, f); // a nested <svg> clips to its box
       entry.lines.forEach(function (l, i) {
         var t = view.el('text', { 'class': 'att-thumb-line', x: 5, y: 12 + i * 11.5 }, box);
         t.textContent = l || ' ';
       });
     } else {
       // no picture (yet / ever): the classic document icon, big, in the middle
-      var s = Math.max(0.8, Math.min(2.2, Math.min(aw, ah) / 70)), iw = 36 * s, ih = 32 * s;
-      var g = view.el('g', { transform: 'translate(' + (pad + aw / 2 - iw / 2) + ',' + (pad + ah / 2 - ih / 2) + ') scale(' + s + ')' }, f);
+      var g = h.icon = view.el('g', { 'class': 'att-thumb-icon' }, f);
       view.el('path', { 'class': 'att-icon', d: 'M0,0 h17 l9,9 v23 h-26 z M17,0 v9 h9' }, g);
       var ext = extOf(c.name).toUpperCase();
       if (ext) { var et = view.el('text', { 'class': 'att-ext', x: 13, y: 26, 'text-anchor': 'middle' }, g); et.textContent = ext; }
-      if (entry && entry.state === 'pending') { var gt = view.el('text', { 'class': 'att-gen', x: pad + 6, y: pad + ah - 6 }, f); gt.textContent = 'サムネイル生成中…'; }
+      if (entry && entry.state === 'pending') { h.gen = view.el('text', { 'class': 'att-gen' }, f); h.gen.textContent = 'サムネイル生成中…'; }
     }
-    var nt = view.el('text', { 'class': 'att-name', x: n.w / 2, y: n.h - 20, 'text-anchor': 'middle' }, f);
-    nt.textContent = caption.name;
-    var st = view.el('text', { 'class': 'att-size', x: n.w / 2, y: n.h - 6, 'text-anchor': 'middle' }, f);
-    st.textContent = caption.size;
+    h.name = view.el('text', { 'class': 'att-name', 'text-anchor': 'middle' }, f);
+    h.size = view.el('text', { 'class': 'att-size', 'text-anchor': 'middle' }, f);
+    h.size.textContent = caption.size;
+    T.layoutCard(h, n, caption);
+    return h;
+  };
+  T.layoutCard = function (h, n, caption) {
+    var aw = Math.max(8, n.w - PAD * 2), ah = Math.max(8, n.h - PAD - CAP_H);
+    function put(el, a) { Object.keys(a).forEach(function (k) { el.setAttribute(k, a[k]); }); }
+    put(h.bg, { x: PAD, y: PAD, width: aw, height: ah });
+    var inner = { x: PAD + 2, y: PAD + 2, width: Math.max(1, aw - 4), height: Math.max(1, ah - 4) };
+    if (h.img) put(h.img, inner);
+    if (h.lines) {
+      var k = Math.max(1, Math.min(inner.width / TEXT_BASE.w, inner.height / TEXT_BASE.h)); // bigger card = bigger text, never below 1:1
+      put(h.lines, inner);
+      h.lines.setAttribute('viewBox', '0 0 ' + (inner.width / k) + ' ' + (inner.height / k));
+    }
+    if (h.icon) {
+      var s = Math.max(0.8, Math.min(2.2, Math.min(aw, ah) / 70)), iw = 36 * s, ih = 32 * s;
+      h.icon.setAttribute('transform', 'translate(' + (PAD + aw / 2 - iw / 2) + ',' + (PAD + ah / 2 - ih / 2) + ') scale(' + s + ')');
+    }
+    if (h.gen) put(h.gen, { x: PAD + 6, y: PAD + ah - 6 });
+    put(h.name, { x: n.w / 2, y: n.h - 20 });
+    put(h.size, { x: n.w / 2, y: n.h - 6 });
+    h.name.textContent = caption.name;
   };
 
   // ---------- host setting ("サムネイルを Office で作る"): the right-click menu 表示 > ... (menus.js) ----------
