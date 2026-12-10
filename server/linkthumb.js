@@ -5,7 +5,7 @@
 //        202 {state:'pending'}                          queued / being made: ask again in a moment
 //        200 {state:'none', why}                        no picture / title will come (off, private address, no browser, failed ...)
 //   GET  /linkthumb/<sha256>.png?sheet=<name>[&v=..]    the cached picture only (never starts work)
-//   GET  /api/linkthumbs                                 {enabled, private, detected, browser}                     (host page only)
+//   GET  /api/linkthumbs                                 {enabled, private, detected, browser, profileDirs}        (host page only)
 //   POST /api/linkthumbs {enabled?, private?}            host settings, header X-VThink: 1 required                (host page only)
 //
 // How: the host's own Microsoft Edge (or Chrome) is started headless with a throw-away profile and takes ONE screenshot of the page
@@ -260,14 +260,28 @@ async function findBrowser() {
   return null;
 }
 
-function killTree(pid) { return new Promise((ok) => execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 10000 }, () => ok())); }
-// anything still running that was started with OUR profile folder (the browser's helper processes outlive a killed parent)
+// Stopping the browser, and why its profile folder can stay locked after it was killed:
+// a killed process is torn down by its own last thread, at the process's own priority, and keeps its open files (the profile folder) until then.
+// Edge runs its processes at low priority (efficiency mode); on a busy PC (all cores taken by normal-priority work) that teardown starves
+// for minutes (seen: > 4 min, the folder could not be removed). Raising the dying process to HIGH lets it finish at once.
+// Only processes of OUR browser are touched: the child we spawned (by its pid while Node still holds its handle, so the pid cannot be reused)
+// and processes whose command line contains our own throw-away profile folder name. Never by image name: the user's own Edge is never touched.
+function hurry(pid) { try { os.setPriority(pid, os.constants.priority.PRIORITY_HIGH); } catch (e) { /* gone already / not allowed */ } }
+function killTree(pid) { return new Promise((ok) => execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 30000 }, () => ok())); }
+// everything still running - or still being torn down - that was started with OUR profile folder (helper processes outlive a killed parent):
+// raised to HIGH priority (see above) and stopped. Resolves to how many such processes were found (-1: the query did not finish).
+// The folder name goes in through an environment variable, so this PowerShell's own command line never contains it.
 function sweep(marker) {
   return new Promise((ok) => {
-    const q = "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*" + marker + "*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }";
-    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', q], { windowsHide: true, timeout: 20000 }, () => ok());
+    const q = "$m = $env:VTHINK_LINK_MARKER; $n = 0; Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains($m) } | " +
+      "ForEach-Object { $n++; try { Invoke-CimMethod -InputObject $_ -MethodName SetPriority -Arguments @{ Priority = [uint32]128 } | Out-Null } catch { }; Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; 'found=' + $n";
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', q], { windowsHide: true, timeout: 60000, env: Object.assign({}, process.env, { VTHINK_LINK_MARKER: marker }) },
+      (err, out) => { const m = /found=(\d+)/.exec(String(out || '')); ok(m ? +m[1] : -1); });
   });
 }
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms).unref());
+const CLEAN_GIVE_UP_MS = 30 * 60 * 1000;  // a profile folder that still cannot be removed after this is left to the janitor (every 10 min, and at start-up)
+const STALE_MS = 10 * 60 * 1000;          // the janitor removes vthink-link-* folders older than this (no job runs that long: SHOT_MS)
 
 // ---------------------------------------------------------------- the module
 function create(opts) {
@@ -295,6 +309,7 @@ function create(opts) {
   const state = new Map();           // hash -> 'queued' | 'running'
   const queue = [];
   let busy = false, activePid = 0;
+  const profileDirs = new Set();     // our throw-away browser profile folders that still exist (a job's, or one still being removed)
 
   function loadMeta(hash) {
     if (metas.has(hash)) return metas.get(hash);
@@ -315,7 +330,15 @@ function create(opts) {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vthink-link-'));
     const marker = path.basename(tmp);
     const out = path.join(tmp, 'shot.png');
-    let proxy = null, ok = false, blocked = 0;
+    let proxy = null, ok = false, blocked = 0, ch = null, exited = false;
+    profileDirs.add(tmp);
+    // kill the browser we started (and its children: /T) while it still runs; after its own exit its pid is not ours any more (the sweep then finds what is left)
+    const stopBrowser = async () => {
+      if (!ch || exited) return;
+      hurry(ch.pid);
+      await killTree(ch.pid);
+      if (!exited) { try { ch.kill('SIGKILL'); } catch (e) { /* gone */ } }
+    };
     try {
       proxy = await startProxy(allowPrivate);
       const args = [
@@ -326,20 +349,21 @@ function create(opts) {
         '--force-device-scale-factor=0.5', '--window-size=1280,800', '--virtual-time-budget=8000', '--screenshot=' + out, url.href
       ];
       await new Promise((done) => {
-        const ch = spawn(browser, args, { windowsHide: true, stdio: 'ignore' });
+        ch = spawn(browser, args, { windowsHide: true, stdio: 'ignore' });
         activePid = ch.pid;
-        let finished = false;
+        let finished = false, stopping = false;
         const end = () => { if (!finished) { finished = true; clearTimeout(timer); clearInterval(poll); done(); } };
-        const timer = setTimeout(async () => { console.error('linkthumb: time limit for ' + hashOf(url.href).slice(0, 8) + ': stopping the browser'); await killTree(ch.pid); end(); }, SHOT_MS);
+        const stopThenEnd = async () => { if (stopping) return; stopping = true; clearInterval(poll); await stopBrowser(); end(); }; // once (a loaded PC takes seconds per taskkill)
+        const timer = setTimeout(() => { console.error('linkthumb: time limit for ' + hashOf(url.href).slice(0, 8) + ': stopping the browser'); stopThenEnd(); }, SHOT_MS);
         // the browser writes the PNG and then lingers (open connections, background work): once the file is there and stopped growing, we are done with it
         let lastSize = -1;
-        const poll = setInterval(async () => {
+        const poll = setInterval(() => {
           let sz = -1;
           try { sz = fs.statSync(out).size; } catch (e) { /* not yet */ }
-          if (sz > 0 && sz === lastSize) { await killTree(ch.pid); end(); } else lastSize = sz;
+          if (sz > 0 && sz === lastSize) stopThenEnd(); else lastSize = sz;
         }, 400);
-        ch.on('exit', end);
-        ch.on('error', end);
+        ch.on('exit', () => { exited = true; activePid = 0; end(); });
+        ch.on('error', () => { exited = true; activePid = 0; end(); });
       });
       dbg("browser done"); blocked = proxy.stats.blocked;
       if (blocked) console.error('linkthumb: the page asked for a refused address (' + proxy.stats.blockedHosts.slice(0, 3).join(', ') + '): no picture');
@@ -347,30 +371,40 @@ function create(opts) {
       return ok ? fs.readFileSync(out) : null;
     } finally {
       dbg("cleanup start"); if (proxy) proxy.close();
-      if (activePid) await killTree(activePid);
+      await stopBrowser();
       activePid = 0;
-      // the profile folder goes; when a helper process of the browser still holds it, look for such processes by OUR folder name (never by image name) and stop them
-      // (in the background: a loaded PC takes a while to let go of the folder; the next job does not wait for it)
+      // the profile folder goes; when a process of the browser still holds it, look for such processes by OUR folder name (never by image name),
+      // hurry and stop them, and try again until it is gone
+      // (in the background: a loaded PC takes a while to let go of the folder; the picture is not held back for it)
       removeFolder(tmp, marker);
     }
   }
-  function removeFolder(dir, marker) {
-    let tries = 0, swept = false;
-    const attempt = () => {
-      try { fs.rmSync(dir, { recursive: true, force: true }); dbg('cleaned'); return; } catch (e) { /* still in use */ }
-      if (++tries > 60) { console.error('linkthumb: could not remove ' + dir); return; }
-      if (tries === 3 && !swept) { swept = true; sweep(marker).then(() => setTimeout(attempt, 1000)); return; }
-      setTimeout(attempt, 1500).unref();
-    };
-    attempt();
+  async function removeFolder(dir, marker) {
+    const t0 = Date.now();
+    let sweeps = 0, lastErr = null;
+    for (;;) {
+      try { fs.rmSync(dir, { recursive: true, force: true }); profileDirs.delete(dir); dbg('cleaned ' + marker + ' (' + sweeps + ' sweeps, ' + (Date.now() - t0) + ' ms)'); return; } catch (e) { lastErr = e; }
+      if (Date.now() - t0 > CLEAN_GIVE_UP_MS) break;
+      const found = await sweep(marker);
+      sweeps++;
+      dbg('folder ' + marker + ' still in use (' + lastErr.code + ' ' + lastErr.path + '); sweep found ' + found);
+      await sleep(Math.min(500 * 2 ** Math.min(sweeps, 7), 60000));
+    }
+    profileDirs.delete(dir);
+    console.error('linkthumb: could not remove ' + dir + ' (' + lastErr.code + ' ' + lastErr.path + '); the janitor tries again later');
   }
-  // folders of earlier runs that could not be removed (the server was stopped in between)
-  fs.readdir(os.tmpdir(), (err, names) => {
-    (names || []).filter((n) => /^vthink-link-/.test(n)).forEach((n) => {
-      const d = path.join(os.tmpdir(), n);
-      try { if (Date.now() - fs.statSync(d).mtimeMs > 10 * 60 * 1000) fs.rmSync(d, { recursive: true, force: true }); } catch (e) { /* leave it */ }
+  // folders that could not be removed (the server was stopped in between, or a process held them too long): at start-up and every 10 minutes
+  function janitor() {
+    fs.readdir(os.tmpdir(), (err, names) => {
+      (names || []).filter((n) => /^vthink-link-/.test(n)).forEach((n) => {
+        const d = path.join(os.tmpdir(), n);
+        if (profileDirs.has(d)) return;
+        try { if (Date.now() - fs.statSync(d).mtimeMs > STALE_MS) fs.rmSync(d, { recursive: true, force: true }); } catch (e) { /* still in use: next round */ }
+      });
     });
-  });
+  }
+  janitor();
+  setInterval(janitor, STALE_MS).unref();
 
   async function runJob(job) {
     T0 = Date.now(); dbg("job start");
@@ -482,7 +516,7 @@ function create(opts) {
       return true;
     }
     if (hostPage && p === '/api/linkthumbs') {
-      if (req.method === 'GET') { json(res, 200, caps()); return true; }
+      if (req.method === 'GET') { json(res, 200, Object.assign(caps(), { profileDirs: profileDirs.size })); return true; } // (profileDirs: tests wait for the background clean-up)
       if (req.method === 'POST') {
         if (req.headers['x-vthink'] !== '1') { json(res, 403, { error: 'missing header' }); return true; }
         readBody(req, (body) => {
