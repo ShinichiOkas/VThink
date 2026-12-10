@@ -3,8 +3,10 @@
 // sheet and, on request, in "マイアイコン" of the palette), and the placing function the palette (iconpalette.js) uses.
 //
 // The node:    type 'icon'   node attrs: rot (degrees clockwise, only the picture turns; missing = 0), flipX / flipY (true = the picture
-//              is mirrored in its own frame, inside the turn: 左右反転 / 上下反転, VT.Rotate.flipTransform / flipPatch), icon ('<catalog id>' | 'b:<sha256 of a sanitized SVG blob>'), icolor ('#rrggbb',
-//              missing = the icon's own colours); the content holds the label (text). Frameless and transparent by default
+//              is mirrored in its own frame, inside the turn: 左右反転 / 上下反転, VT.Rotate.flipTransform / flipPatch), icolor ('#rrggbb',
+//              missing = the icon's own colours); the CONTENT holds the label (text) and which icon it is: `icon` ('<catalog id>' |
+//              'b:<sha256 of a sanitized SVG blob>', contentFields { icon }, read as content.icon; older data had it on the node, which
+//              saveload.js / clipboard.js still collect as a blob). Frameless and transparent by default
 //              (look), the box is exactly the icon square, the label is drawn below it. Resizable, ratio kept (VT.Resize).
 //              Block arrows (content icon 'arrow_<name>', the 「矢印」 category) are the exception: free ratio (Shift keeps it), drawn by
 //              VT.ArrowShapes from the box's w x h (a long arrow has a long shaft, not a squashed head), and turned in their own frame

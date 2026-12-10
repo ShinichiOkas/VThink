@@ -1,7 +1,9 @@
 // Markdown / HTML attachments shown AS DOCUMENTS inside their file node (instead of a thumbnail of the first lines).
 //
 //   .md .markdown   rendered by VT.Markdown, the very renderer of the doc kind (nodekinds.js): same look (class md-doc), no raw HTML,
-//                   links inert (a click on a link does nothing, as on a doc node).
+//                   links open as on a doc node: a click on a link never navigates the app page (its default is stopped here), and
+//                   linknode.js (L.targetAt: an `.md-doc a[href]` under the pointer) opens an http / https link in a new tab (a mailto: link
+//                   in this tab); the same click also selects the node. (No hand cursor over such a link: linknode.js shows it on doc nodes only.)
 //   .html .htm      shown by a sandboxed <iframe srcdoc> (sandbox="" = no scripts, no same-origin, no forms, no popups, no top navigation)
 //                   whose document starts with a CSP <meta> (default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:),
 //                   inside an app page whose own CSP <meta> says frame-src about: data: blob: (index.html), and whose source was first rebuilt by
@@ -171,7 +173,7 @@ VT.DocView = (function () {
       VT.Text.applyTo(d, VT.Text.styleOf(c));
       d.style.fontSize = '14px';
       d.innerHTML = VT.Markdown.render(entry.text || ''); // escaped + whitelisted tags only (markdown.js)
-      var stop = function (e) { if (e.target.closest && e.target.closest('a')) e.preventDefault(); }; // links are inert, as on a doc node
+      var stop = function (e) { if (e.target.closest && e.target.closest('a')) e.preventDefault(); }; // the page never follows a link itself; linknode.js opens it (new tab), as on a doc node
       d.addEventListener('click', stop); d.addEventListener('auxclick', stop);
       wrap.appendChild(d);
     } else {
