@@ -4,6 +4,10 @@ Same conventions as the library (web/icons/README.md): 96x96 grid, drawing area 
 evenodd), M/L/Z only. Every arrow is a single non-self-intersecting outline (evenodd would punch holes in overlaps); the
 striped arrow's bars are separate, non-overlapping outlines.
 
+A PLACED arrow is not drawn from these files: web/js/arrowshapes.js builds the same outlines from the box's w x h (a long arrow has a
+long shaft and the same head). At a square box it must give exactly these files (tests/e2e/s7_arrow_stretch.py compares them), so a
+change of geometry here goes into arrowshapes.js too.
+
 Writes web/icons/svg/arrow_<name>.svg and puts the arrows (in PowerPoint's order, with their Japanese names) into
 web/icons/catalog.json, with the category {"id": "arrow", "label": "矢印", "bare": true} ("bare": placed without a label
 under it, like a PowerPoint block arrow). Run it last, after tools/make-icon-catalog.ps1 and tools/iconlib/merge_ja.py:

@@ -288,7 +288,9 @@ VT.Interaction.prototype.startRotate = function (e, h, wp) {
   if (!app.presence.acquire([h.nodeId], 'rotate').length) { drop(this); return; }
   var cx = n.x + n.w / 2, cy = n.y + n.h / 2;
   this.mode = 'rotate';
-  this.drag = { nodeId: h.nodeId, cx: cx, cy: cy, start: VT.Rotate.of(n), a0: Math.atan2(wp.y - cy, wp.x - cx), startScreen: this.screenPt(e), moved: false };
+  // rect: the box at the start in STORED terms (sdelta as in startResize): a stretched block arrow's box swaps w / h as it turns (VT.Rotate.patch)
+  var sd = { x: n.sx == null ? 0 : n.x - n.sx, y: n.sy == null ? 0 : n.y - n.sy };
+  this.drag = { nodeId: h.nodeId, cx: cx, cy: cy, start: VT.Rotate.of(n), rect: { x: n.x - sd.x, y: n.y - sd.y, w: n.w, h: n.h }, a0: Math.atan2(wp.y - cy, wp.x - cx), startScreen: this.screenPt(e), moved: false };
   app.sel.only('node', h.nodeId);
   app.requestRender();
 };
@@ -337,7 +339,7 @@ VT.Interaction.prototype.onMove = function (e) {
     if (!rn) { this.cancel(); return; }
     if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
     d.moved = true;
-    var rk = VT.Kinds.get(rn), keeps = VT.Resize.keeps(rn, rk), keep = keeps && !shiftOf(e);
+    var rk = VT.Kinds.get(rn), aspect = VT.Resize.aspectOf(rn, rk), keeps = aspect === true, keep = VT.Resize.keepsNow(rn, rk, shiftOf(e));
     var r = VT.Resize.rect(d.start, d.corner, { x: wp.x + d.off.x, y: wp.y + d.off.y }, VT.Resize.limits(rn, app.model.doc.contents[rn.contentId]), keep);
     var rpatch = { x: r.x - d.sdelta.x, y: r.y - d.sdelta.y, w: r.w, h: r.h };
     if (d.autoFix) rpatch.fixed = true; // an auto-size frame becomes a manual-size one at the first move
@@ -345,7 +347,8 @@ VT.Interaction.prototype.onMove = function (e) {
     var rop = { type: 'updateNode', id: d.nodeId, patch: rpatch }, fops = d.kids ? VT.ImageGroup.followOps(app, d, r) : null; // the marks of an image group, in the same transaction
     app.model.apply(fops && fops.length ? { type: 'batch', ops: [rop].concat(fops) } : rop);
     var tx = d.corner.charAt(1) === 'e' ? r.x + r.w : r.x, ty = d.corner.charAt(0) === 's' ? r.y + r.h : r.y;
-    app.ui.resizeTip = { x: tx, y: ty, text: r.w + ' × ' + r.h + (keeps ? (shiftOf(e) ? '  縦横比: 自由' : '  縦横比を保つ（Shift で自由）') : '') };
+    app.ui.resizeTip = { x: tx, y: ty, text: r.w + ' × ' + r.h + (keeps ? (shiftOf(e) ? '  縦横比: 自由' : '  縦横比を保つ（Shift で自由）') :
+      aspect === 'shift' ? (shiftOf(e) ? '  縦横比を保つ' : '  （Shift で縦横比を保つ）') : '') };
     app.requestRender();
   } else if (this.mode === 'rotate') {
     var on = app.model.node(d.nodeId);
@@ -354,7 +357,7 @@ VT.Interaction.prototype.onMove = function (e) {
     d.moved = true;
     var turn = (Math.atan2(wp.y - d.cy, wp.x - d.cx) - d.a0) * 180 / Math.PI;
     var ang = VT.Rotate.angle(d.start, turn, shiftOf(e));
-    if (VT.Rotate.of(on) !== ang) app.model.apply({ type: 'updateNode', id: d.nodeId, patch: { rot: ang || null } });
+    if (VT.Rotate.of(on) !== ang) app.model.apply({ type: 'updateNode', id: d.nodeId, patch: VT.Rotate.patch(on, d.rect, d.start, ang) });
     app.ui.resizeTip = { x: wp.x, y: wp.y, text: ang + '°' + (shiftOf(e) ? '' : '  （Shift で 15° 刻み）') };
     app.requestRender();
   } else if (this.mode === 'bend') {
@@ -579,7 +582,8 @@ VT.Interaction.prototype.cancel = function () {
   if (mode === 'rotate' && d) { // lost the lock to someone else: put the angle back
     this.app.presence.release();
     this.app.ui.resizeTip = null;
-    if (d.moved && this.app.model.node(d.nodeId)) this.app.model.apply({ type: 'updateNode', id: d.nodeId, patch: { rot: d.start || null } });
+    var rn0 = this.app.model.node(d.nodeId);
+    if (d.moved && rn0) this.app.model.apply({ type: 'updateNode', id: d.nodeId, patch: VT.Rotate.patch(rn0, d.rect, d.start, d.start) });
   }
   if (mode === 'resize' && d) { // lost the lock to someone else (or the picture is gone): put the size back
     this.app.presence.release();

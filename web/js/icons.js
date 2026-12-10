@@ -5,6 +5,9 @@
 // The node:    type 'icon'   node attrs: rot (degrees clockwise, only the picture turns; missing = 0), icon ('<catalog id>' | 'b:<sha256 of a sanitized SVG blob>'), icolor ('#rrggbb',
 //              missing = the icon's own colours); the content holds the label (text). Frameless and transparent by default
 //              (look), the box is exactly the icon square, the label is drawn below it. Resizable, ratio kept (VT.Resize).
+//              Block arrows (content icon 'arrow_<name>', the 「矢印」 category) are the exception: free ratio (Shift keeps it), drawn by
+//              VT.ArrowShapes from the box's w x h (a long arrow has a long shaft, not a squashed head), and turned in their own frame
+//              (VT.Rotate.frame / patch: nearer 90° / 270° the box is the turned frame, so a long right arrow turned 90° is a long down arrow).
 // Never drawn from raw SVG: every icon text is parsed by svgsanitize.js and rebuilt from an allow-list.
 var VT = window.VT || (window.VT = {});
 
@@ -79,7 +82,9 @@ VT.Icons = (function () {
     content: { text: '' }, // an emptied label stays empty (no "no name")
     contentFields: { icon: '' }, // which icon ('<catalog id>' | 'b:<hash>'): content key, so avatars share it
     size: function () { return { w: I.DEFAULT_SIZE, h: I.DEFAULT_SIZE }; },
-    resizable: true, keepAspect: true, ownLabel: true,
+    resizable: true, ownLabel: true,
+    keepAspect: function (n, c) { return c && VT.ArrowShapes.has(c.icon) ? 'shift' : true; }, // block arrows stretch freely (Shift keeps the ratio)
+    turnsFrame: function (n, c) { return !!(c && VT.ArrowShapes.has(c.icon)); }, // ... and turn in their own frame (VT.Rotate.frame)
     rotatable: true, // node attr `rot` (degrees): the picture turns about the box centre, the box and the label do not (VT.Rotate, kinds.js)
     minSize: function () { return { w: 24, h: 24 }; },
     maxSize: function () { return { w: 1200, h: 1200 }; },
@@ -90,12 +95,14 @@ VT.Icons = (function () {
       return { x: n.x + n.w / 2 - w / 2, y: n.y + n.h + 2, w: w, h: lines * st.lineH + 8, align: 'center', padX: 4, padY: 2, size: st.size, lineH: st.lineH };
     },
     render: function (view, g, n, model) {
-      var c = model.doc.contents[n.contentId] || {}, st = VT.Text.styleOf(c), ent = I.get(c.icon);
-      var rot = VT.Rotate.transform(n, n.w, n.h);
-      var key = [c.icon, n.icolor || '', ent ? ent.state : 'loading', n.w, n.h, rot, c.text, VT.Text.styleSig(st)].join('\u0001');
+      var c = model.doc.contents[n.contentId] || {}, st = VT.Text.styleOf(c), arrow = VT.ArrowShapes.has(c.icon), ent = arrow ? null : I.get(c.icon);
+      var fr = arrow ? VT.Rotate.frame(n, n.w, n.h) : null, rot = fr ? fr.transform : VT.Rotate.transform(n, n.w, n.h);
+      var key = [c.icon, n.icolor || '', arrow ? 'arrow' : ent ? ent.state : 'loading', n.w, n.h, rot, c.text, VT.Text.styleSig(st)].join('\u0001');
       K.face(view, g, key, function (f) {
         f.setAttribute('class', 'kind-face icon-face');
-        if (ent && ent.state === 'ok') I.draw(view, rot ? view.el('g', { 'class': 'icon-rot', transform: rot }, f) : f, ent, n.w, n.h, n.icolor);
+        var into = rot ? view.el('g', { 'class': 'icon-rot', transform: rot }, f) : f;
+        if (arrow) I.drawArrow(view, into, c.icon, fr.w, fr.h, n.icolor);
+        else if (ent && ent.state === 'ok') I.draw(view, into, ent, n.w, n.h, n.icolor);
         else {
           view.el('rect', { 'class': 'icon-missing', x: 2, y: 2, width: Math.max(1, n.w - 4), height: Math.max(1, n.h - 4), rx: 6, ry: 6 }, f);
           if (ent) { var q = view.el('text', { 'class': 'icon-missing-mark', x: n.w / 2, y: n.h / 2 + 6, 'text-anchor': 'middle' }, f); q.textContent = '?'; }
@@ -119,13 +126,31 @@ VT.Icons = (function () {
       var color = ctx.gate(why, { key: 'icolor', label: 'アイコン色', submenu: ctx.colorItems('icolor', cur, function (v) { app.setNodeAttr([id], { icolor: v }); }, why) });
       var extra = [];
       var iconId = (app.model.doc.contents[n.contentId] || {}).icon || '';
-      if (VT.Rotate.of(n)) extra.push(ctx.gate(why, { key: 'icon-unrotate', label: '回転を戻す', action: function () { app.setNodeAttr([id], { rot: null }); } }));
+      if (VT.Rotate.of(n)) extra.push(ctx.gate(why, { key: 'icon-unrotate', label: '回転を戻す', action: function () {
+        var m = app.model.node(id); // a stretched block arrow turned near 90° gets its box back the long way (VT.Rotate.patch)
+        if (m) I.patchNode(id, VT.Rotate.patch(m, I.storedRect(m), VT.Rotate.of(m), 0));
+      } }));
+      if (VT.ArrowShapes.has(iconId) && (n.w !== I.DEFAULT_SIZE || n.h !== I.DEFAULT_SIZE)) extra.push(ctx.gate(why, { key: 'icon-size-reset', label: '元の大きさに戻す', action: function () {
+        var m = app.model.node(id), r = m && I.storedRect(m); // the square of a new arrow, about the same centre (the turn is kept)
+        if (m) I.patchNode(id, { x: Math.round(r.x + r.w / 2 - I.DEFAULT_SIZE / 2), y: Math.round(r.y + r.h / 2 - I.DEFAULT_SIZE / 2), w: I.DEFAULT_SIZE, h: I.DEFAULT_SIZE });
+      } }));
       if (BLOB_RE.test(iconId)) extra.push({ key: 'icon-register', label: 'マイアイコンに登録', action: function () { I.registerMineFromNode(id); } });
       extra.push({ key: 'icon-palette', label: 'アイコンパレットを開く', action: function () { VT.IconPalette && VT.IconPalette.open(); } });
       items.splice.apply(items, [atLink < 0 ? items.length : atLink + 1, 0].concat(extra)); // after 線を引く… (later index first, so atBg stays valid)
       items.splice(atBg + 1, 0, color); // right after 背景色
     }
   });
+
+  // A block arrow (VT.ArrowShapes) drawn for a w x h frame: the same nested <svg class="icon-art"> with one path as a bundled icon.
+  I.drawArrow = function (view, parent, iconId, w, h, color) {
+    var a = VT.ArrowShapes.draw(iconId, w, h);
+    var svg = view.el('svg', { 'class': 'icon-art', x: 0, y: 0, width: Math.max(1, w), height: Math.max(1, h), viewBox: a.vb.join(' '), preserveAspectRatio: 'none' }, parent);
+    view.el('path', { fill: /^#[0-9a-fA-F]{3,8}$/.test(color || '') ? color : '#000000', 'fill-rule': 'evenodd', d: a.d }, svg);
+    return svg;
+  };
+  // the node's box in STORED terms (a node in a mind map / tree / grid group is drawn away from its stored x / y: sx / sy)
+  I.storedRect = function (n) { return { x: n.sx == null ? n.x : n.sx, y: n.sy == null ? n.y : n.sy, w: n.w, h: n.h }; };
+  I.patchNode = function (id, patch) { VT.app.setNodeAttr([id], patch); }; // one undo step, refused (toast) while someone else holds it
 
   // ---------- placing ----------
   // A new icon node centred at world (wx, wy). `id` an icon id; `name` the label.

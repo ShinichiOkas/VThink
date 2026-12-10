@@ -218,13 +218,24 @@ VT.Kinds = {
 // soft-locked ('resize') while dragging; the new x/y/w/h go through Model.apply (one undo step per drag).
 //   resizable true            offers the handles
 //   keepAspect true           the aspect ratio is kept unless Shift is held (pictures); other kinds are free
+//              or a function (n, content) -> true | false | 'shift'   per node; 'shift' = free, Shift keeps the ratio (block arrows, icons.js)
 //   minSize(n, content)       smallest size (default 60 x 36);  maxSize(n, content)  largest (default 4000 square)
 VT.Resize = {
   MAX_SIDE: 4000,
   CORNERS: ['nw', 'ne', 'se', 'sw'],
-  // does a drag of a corner keep the aspect ratio? a picture kind always; an image group (n.imgg, imagegroup.js) too
-  keeps: function (n, k) { return !!(k && k.keepAspect) || !!(n && n.imgg); },
-  hint: function (k, n) { return VT.Resize.keeps(n, k) ? 'ドラッグでサイズ変更（縦横比を保つ・Shift で自由）' : 'ドラッグでサイズ変更'; },
+  aspectOf: function (n, k) {
+    var ka = k && k.keepAspect;
+    if (typeof ka === 'function') { var m = VT.app && VT.app.model, c = m && n ? m.doc.contents[n.contentId] : null; ka = ka(n, c); }
+    return ka === 'shift' ? 'shift' : !!ka || !!(n && n.imgg);
+  },
+  // does a drag of a corner keep the aspect ratio (unless Shift)? a picture kind always; an image group (n.imgg, imagegroup.js) too
+  keeps: function (n, k) { return VT.Resize.aspectOf(n, k) === true; },
+  // is the ratio kept for this drag? `shift` = Shift held: it turns a keeping kind free and a 'shift' kind (block arrows) keeping
+  keepsNow: function (n, k, shift) { var a = VT.Resize.aspectOf(n, k); return a === 'shift' ? !!shift : a && !shift; },
+  hint: function (k, n) {
+    var a = VT.Resize.aspectOf(n, k);
+    return a === 'shift' ? 'ドラッグでサイズ変更（縦横自由・Shift で縦横比を保つ）' : a ? 'ドラッグでサイズ変更（縦横比を保つ・Shift で自由）' : 'ドラッグでサイズ変更';
+  },
 
   limits: function (n, content) {
     var k = VT.Kinds.get(n), max = k.maxSize ? k.maxSize(n, content) : null;
@@ -311,6 +322,35 @@ VT.Rotate = {
   },
   // the transform that turns a w x h picture by the node's angle about its centre ('' = not turned)
   transform: function (n, w, h) { var r = VT.Rotate.of(n); return r ? 'rotate(' + r + ' ' + w / 2 + ' ' + h / 2 + ')' : ''; },
+
+  // ---- pictures that stretch (block arrows, icons.js: kind hook `turnsFrame(n, content)`) ----
+  // Their picture is drawn in its own frame, turned. Nearer to 90° / 270° than to 0° / 180° the frame is the box turned (h x w), so the
+  // axis-aligned box (handles, line ends, selection) is where the turned picture is: a long right arrow turned 90° is a long down
+  // arrow in a tall box. A turn that crosses 45° / 135° / … swaps the box's w and h about its centre (VT.Rotate.patch), so the
+  // picture keeps its own length while it turns. Square boxes never swap.
+  swapped: function (deg) { var a = ((deg % 360) + 360) % 360; return (a > 45 && a < 135) || (a > 225 && a < 315); },
+  turnsFrame: function (n) {
+    var k = n && VT.Kinds.get(n), m = VT.app && VT.app.model;
+    return !!(k && k.turnsFrame && k.turnsFrame(n, m && n ? m.doc.contents[n.contentId] : null));
+  },
+  // {w, h, transform} of the picture of node n in its w x h box: the frame it is drawn in and how that frame is placed
+  frame: function (n, w, h) {
+    var r = VT.Rotate.of(n), sw = VT.Rotate.turnsFrame(n) && VT.Rotate.swapped(r);
+    var fw = sw ? h : w, fh = sw ? w : h, t = r ? 'rotate(' + r + ' ' + w / 2 + ' ' + h / 2 + ')' : '';
+    if (fw !== w || fh !== h) t += (t ? ' ' : '') + 'translate(' + (w - fw) / 2 + ' ' + (h - fh) / 2 + ')';
+    return { w: fw, h: fh, transform: t };
+  },
+  // The node patch that turns n (box `start` {x, y, w, h} at angle `from`, in stored terms) to `ang` (0 = straight): rot, and for a
+  // stretching picture whose swap state changes, the box with w and h swapped about the same centre.
+  patch: function (n, start, from, ang) {
+    var p = { rot: ang || null };
+    if (!VT.Rotate.turnsFrame(n) || start.w === start.h) return p;
+    if (VT.Rotate.swapped(from) !== VT.Rotate.swapped(ang)) {
+      p.w = start.h; p.h = start.w;
+      p.x = Math.round(start.x + (start.w - start.h) / 2); p.y = Math.round(start.y + (start.h - start.w) / 2);
+    } else { p.x = start.x; p.y = start.y; p.w = start.w; p.h = start.h; } // back on the start's side within one drag
+    return p;
+  },
   render: function (view, g, n, ui, cam) {
     var lk = ui.locks && ui.locks[n.id];
     var show = !!ui.selection.nodes[n.id] && Object.keys(ui.selection.nodes).length === 1 &&
