@@ -12,6 +12,7 @@ Alice (host) and Bob (guest), real mouse and keys:
   6. the node emptied -> it goes back to "no name" and the cell is emptied (never the literal "no name" in a cell).
   7. delete the line -> no more sync (values stay).
   8. save (JSON) -> open on a new sheet: the line still ends on the cell and the sync works there.
+  9. copy the table + the box (click, Shift+click, Ctrl+C) and paste (Ctrl+V): the pasted cell and the pasted box sync with each other.
 
 Run: .venv\\Scripts\\python tests/e2e/s7_cell_sync.py     (screenshots: tests/e2e/out/s7_cellsync_*.png)
 """
@@ -27,7 +28,7 @@ from playwright.sync_api import sync_playwright
 from host import Host, join
 from stage1_smoke import OUT, check, step, wait_editor
 from stage3_groups import box, click_empty, make_box, node_id, wait_js, watch_errors, errors
-from stage5_table import cell_id, create_table, drag, edge_list, edge_dom, edit_cell, handle_pt, part_rect, text
+from stage5_table import cell_id, create_table, drag, edge_list, edge_dom, edit_cell, handle_pt, part_rect, prect, text
 from s7_saveload import pick, save_via_menu
 
 SHEET = "cellsync"
@@ -106,6 +107,7 @@ def run():
         try:
             browser = pw.chromium.launch()
             ca = browser.new_context(viewport=VIEW, accept_downloads=True)
+            ca.grant_permissions(["clipboard-read", "clipboard-write"])
             cb = browser.new_context(viewport=VIEW)
             pa, pb = ca.new_page(), cb.new_page()
             watch_errors(pa, "Alice")
@@ -208,6 +210,35 @@ def run():
             retype_cell(pa, cB, "Grape")
             check(wait_text(pa, n2, "Grape") == "Grape", f"on the opened sheet the node follows the cell ({text(pa, n2)!r})")
             shot(pa, "05_after_open")
+
+            step("9. copy the table + the box with the line (click, Shift+click, Ctrl+C) and paste (Ctrl+V): the copies sync with each other")
+            click_empty(pa)
+            n_before = set(pa.evaluate("() => Object.keys(VT.app.model.doc.nodes)"))
+            e_before = set(pa.evaluate("() => Object.keys(VT.app.model.doc.edges)"))
+            tr = prect(pa, tid)  # the opened sheet is zoomed to fit: click the table's title bar, Shift+click the box
+            pa.mouse.click(tr["x"] + tr["w"] / 2, tr["y"] + 6)
+            bb = box(pa, n2)
+            pa.keyboard.down("Shift")
+            pa.mouse.click(bb["cx"], bb["cy"])
+            pa.keyboard.up("Shift")
+            sel = pa.evaluate("() => VT.app.sel.nodeIds().sort()")
+            check(tid in sel and n2 in sel, f"the table and the box are selected {sel}")
+            pa.keyboard.press("Control+c")
+            pa.mouse.move(90, 600, steps=3)
+            pa.keyboard.press("Control+v")
+            wait_js(pa, "n => Object.keys(VT.app.model.doc.nodes).length > n", len(n_before))
+            new_edges = [e for e in edge_list(pa) if e["id"] not in e_before]
+            pe = [e for e in new_edges if "#x:" in e["a"] or "#x:" in e["b"]]
+            check(len(pe) == 1, f"the pasted line goes from the pasted box to a pasted cell {new_edges}")
+            pcell = pe[0]["a"] if "#x:" in pe[0]["a"] else pe[0]["b"]
+            pnode = pe[0]["b"] if pcell == pe[0]["a"] else pe[0]["a"]
+            check(pcell.split("#")[0] != tid and pnode not in n_before, "both ends are the copies")
+            check(text(pa, pcell) == "Grape" and text(pa, pnode) == "Grape", "the copies hold the same value")
+            click_empty(pa)
+            retype_cell(pa, pcell, "Hazel")
+            check(wait_text(pa, pnode, "Hazel") == "Hazel", f"editing the pasted cell updates the pasted box ({text(pa, pnode)!r})")
+            check(text(pa, n2) == "Grape" and text(pa, cB) == "Grape", "the originals are untouched")
+            shot(pa, "06_pasted")
 
             check(not errors, f"no page errors {errors}")
             print("\nS7 cell sync: ALL OK", flush=True)
