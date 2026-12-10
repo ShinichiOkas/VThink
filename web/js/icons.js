@@ -2,7 +2,7 @@
 // the bundled icon set (web/icons/svg + catalog.json), icons the user imports (sanitized SVG, kept as a blob of the
 // sheet and, on request, in "マイアイコン" of the palette), and the placing function the palette (iconpalette.js) uses.
 //
-// The node:    type 'icon'   node attrs: icon ('<catalog id>' | 'b:<sha256 of a sanitized SVG blob>'), icolor ('#rrggbb',
+// The node:    type 'icon'   node attrs: rot (degrees clockwise, only the picture turns; missing = 0), icon ('<catalog id>' | 'b:<sha256 of a sanitized SVG blob>'), icolor ('#rrggbb',
 //              missing = the icon's own colours); the content holds the label (text). Frameless and transparent by default
 //              (look), the box is exactly the icon square, the label is drawn below it. Resizable, ratio kept (VT.Resize).
 // Never drawn from raw SVG: every icon text is parsed by svgsanitize.js and rebuilt from an allow-list.
@@ -80,6 +80,7 @@ VT.Icons = (function () {
     contentFields: { icon: '' }, // which icon ('<catalog id>' | 'b:<hash>'): content key, so avatars share it
     size: function () { return { w: I.DEFAULT_SIZE, h: I.DEFAULT_SIZE }; },
     resizable: true, keepAspect: true, ownLabel: true,
+    rotatable: true, // node attr `rot` (degrees): the picture turns about the box centre, the box and the label do not (VT.Rotate, kinds.js)
     minSize: function () { return { w: 24, h: 24 }; },
     maxSize: function () { return { w: 1200, h: 1200 }; },
     fit: function () { return { w: 0, h: 0 }; }, // editing the label never changes the icon's size
@@ -90,10 +91,11 @@ VT.Icons = (function () {
     },
     render: function (view, g, n, model) {
       var c = model.doc.contents[n.contentId] || {}, st = VT.Text.styleOf(c), ent = I.get(c.icon);
-      var key = [c.icon, n.icolor || '', ent ? ent.state : 'loading', n.w, n.h, c.text, VT.Text.styleSig(st)].join('\u0001');
+      var rot = VT.Rotate.transform(n, n.w, n.h);
+      var key = [c.icon, n.icolor || '', ent ? ent.state : 'loading', n.w, n.h, rot, c.text, VT.Text.styleSig(st)].join('\u0001');
       K.face(view, g, key, function (f) {
         f.setAttribute('class', 'kind-face icon-face');
-        if (ent && ent.state === 'ok') I.draw(view, f, ent, n.w, n.h, n.icolor);
+        if (ent && ent.state === 'ok') I.draw(view, rot ? view.el('g', { 'class': 'icon-rot', transform: rot }, f) : f, ent, n.w, n.h, n.icolor);
         else {
           view.el('rect', { 'class': 'icon-missing', x: 2, y: 2, width: Math.max(1, n.w - 4), height: Math.max(1, n.h - 4), rx: 6, ry: 6 }, f);
           if (ent) { var q = view.el('text', { 'class': 'icon-missing-mark', x: n.w / 2, y: n.h / 2 + 6, 'text-anchor': 'middle' }, f); q.textContent = '?'; }
@@ -117,6 +119,7 @@ VT.Icons = (function () {
       var color = ctx.gate(why, { key: 'icolor', label: 'アイコン色', submenu: ctx.colorItems('icolor', cur, function (v) { app.setNodeAttr([id], { icolor: v }); }, why) });
       var extra = [];
       var iconId = (app.model.doc.contents[n.contentId] || {}).icon || '';
+      if (VT.Rotate.of(n)) extra.push(ctx.gate(why, { key: 'icon-unrotate', label: '回転を戻す', action: function () { app.setNodeAttr([id], { rot: null }); } }));
       if (BLOB_RE.test(iconId)) extra.push({ key: 'icon-register', label: 'マイアイコンに登録', action: function () { I.registerMineFromNode(id); } });
       extra.push({ key: 'icon-palette', label: 'アイコンパレットを開く', action: function () { VT.IconPalette && VT.IconPalette.open(); } });
       items.splice.apply(items, [atLink < 0 ? items.length : atLink + 1, 0].concat(extra)); // after 線を引く… (later index first, so atBg stays valid)

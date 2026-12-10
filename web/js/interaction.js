@@ -63,6 +63,8 @@ VT.Interaction.prototype.hit = function (target) {
   if (sph) return { kind: 'node', nodeId: sph.getAttribute('data-node-id') };
   var rzh = t.closest('.rz-handle'); // corner handle of a selected resizable node (kinds.js VT.Resize)
   if (rzh) return { kind: 'resize', nodeId: rzh.getAttribute('data-node-id'), corner: rzh.getAttribute('data-corner') };
+  var roh = t.closest('.rot-handle'); // the rotation handle of a selected icon (kinds.js VT.Rotate)
+  if (roh) return { kind: 'rotate', nodeId: roh.getAttribute('data-node-id') };
   var gg = t.closest('.group-grab'); // a group's outline or title strip
   if (gg) return { kind: 'group', nodeId: gg.getAttribute('data-node-id') };
   var ih = t.closest('.inner-handle'); // an end handle of an inner node (a marked range of a node's text, innerui.js): a line starts here
@@ -190,6 +192,7 @@ VT.Interaction.prototype.onDown = function (e) {
     return;
   }
   if (h.kind === 'resize') { this.startResize(e, h, wp); return; }
+  if (h.kind === 'rotate') { this.startRotate(e, h, wp); return; }
   // someone else is dragging/editing this box (or moving a group it is in): it is visible
   // but cannot be grabbed (spec 6)
   var grab = h.kind === 'node' || h.kind === 'group';
@@ -276,6 +279,20 @@ VT.Interaction.prototype.startResize = function (e, h, wp) {
   app.requestRender();
 };
 
+// Grab the rotation handle of a selected icon: the picture turns about the box centre by the angle the pointer travels round it
+// (Shift = 15° steps). Soft-locked ('rotate') while dragging; every move is one updateNode of `rot`, the whole drag one undo step.
+VT.Interaction.prototype.startRotate = function (e, h, wp) {
+  var app = this.app, n = app.model.node(h.nodeId);
+  var drop = function (self) { try { self.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ } };
+  if (!n || !VT.Kinds.get(n).rotatable || app.deniedByLock(h.nodeId)) { drop(this); return; }
+  if (!app.presence.acquire([h.nodeId], 'rotate').length) { drop(this); return; }
+  var cx = n.x + n.w / 2, cy = n.y + n.h / 2;
+  this.mode = 'rotate';
+  this.drag = { nodeId: h.nodeId, cx: cx, cy: cy, start: VT.Rotate.of(n), a0: Math.atan2(wp.y - cy, wp.x - cx), startScreen: this.screenPt(e), moved: false };
+  app.sel.only('node', h.nodeId);
+  app.requestRender();
+};
+
 VT.Interaction.prototype.startPan = function (sp) {
   var c = this.app.camera;
   this.mode = 'pan';
@@ -329,6 +346,16 @@ VT.Interaction.prototype.onMove = function (e) {
     app.model.apply(fops && fops.length ? { type: 'batch', ops: [rop].concat(fops) } : rop);
     var tx = d.corner.charAt(1) === 'e' ? r.x + r.w : r.x, ty = d.corner.charAt(0) === 's' ? r.y + r.h : r.y;
     app.ui.resizeTip = { x: tx, y: ty, text: r.w + ' × ' + r.h + (keeps ? (shiftOf(e) ? '  縦横比: 自由' : '  縦横比を保つ（Shift で自由）') : '') };
+    app.requestRender();
+  } else if (this.mode === 'rotate') {
+    var on = app.model.node(d.nodeId);
+    if (!on) { this.cancel(); return; }
+    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
+    d.moved = true;
+    var turn = (Math.atan2(wp.y - d.cy, wp.x - d.cx) - d.a0) * 180 / Math.PI;
+    var ang = VT.Rotate.angle(d.start, turn, shiftOf(e));
+    if (VT.Rotate.of(on) !== ang) app.model.apply({ type: 'updateNode', id: d.nodeId, patch: { rot: ang || null } });
+    app.ui.resizeTip = { x: wp.x, y: wp.y, text: ang + '°' + (shiftOf(e) ? '' : '  （Shift で 15° 刻み）') };
     app.requestRender();
   } else if (this.mode === 'bend') {
     var be = app.model.edge(d.edgeId);
@@ -433,6 +460,9 @@ VT.Interaction.prototype.onUp = function (e) {
     app.ui.resizeTip = null;
     if (d && d.autoFix && d.moved) app.toast('枠を手動サイズにしました（「枠を自動サイズに戻す」で戻せます）');
     if (d && d.fixFlag && d.moved) app.toast('メモを手動サイズにしました（右クリック「自動サイズに戻す」で戻せます）');
+  } else if (mode === 'rotate') {
+    app.presence.release();
+    app.ui.resizeTip = null;
   } else if (mode === 'tresize') {
     this.endTableResize();
   } else if (mode === 'marquee') {
@@ -546,6 +576,11 @@ VT.Interaction.prototype.cancel = function () {
   if (mode === 'bend' && d) { this.app.ui.bend = null; this.app.presence.release(d.edgeId); } // nothing was written yet
   if (mode === 'move' && d) { this.app.presence.release(); this.app.abortMove(); }
   if (mode === 'tresize' && d) this.cancelTableResize(d);
+  if (mode === 'rotate' && d) { // lost the lock to someone else: put the angle back
+    this.app.presence.release();
+    this.app.ui.resizeTip = null;
+    if (d.moved && this.app.model.node(d.nodeId)) this.app.model.apply({ type: 'updateNode', id: d.nodeId, patch: { rot: d.start || null } });
+  }
   if (mode === 'resize' && d) { // lost the lock to someone else (or the picture is gone): put the size back
     this.app.presence.release();
     this.app.ui.resizeTip = null;
@@ -566,7 +601,7 @@ VT.Interaction.prototype.dropFromGroup = function (nodeId) {
   var d = this.drag;
   if ((this.mode === 'reconnect' || this.mode === 'bend') && d && d.edgeId === nodeId) { this.cancel(); return true; } // lost the line to someone else
   if (this.mode === 'tresize' && d && d.tableId === nodeId) { this.cancel(); return true; } // a table being resized was grabbed by someone else first
-  if (this.mode === 'resize' && d && d.nodeId === nodeId) { this.cancel(); return true; } // a picture being resized was grabbed by someone else first
+  if ((this.mode === 'resize' || this.mode === 'rotate') && d && d.nodeId === nodeId) { this.cancel(); return true; } // a picture being resized was grabbed by someone else first
   if (this.mode !== 'move' || !d || !d.group) return false;
   var before = d.group.length;
   d.group = d.group.filter(function (g) { return g.id !== nodeId; });

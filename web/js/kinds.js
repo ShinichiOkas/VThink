@@ -293,6 +293,51 @@ VT.Resize = {
   }
 };
 
+// ---------- rotating (icons): a kind with `rotatable: true` draws its picture turned by the node attr `rot` ----------
+// `rot` = degrees clockwise, 0 < rot < 360 (missing = 0). Only the PICTURE turns (the kind's render does it, about the box
+// centre); the box, its corner handles, its line anchors and the label stay axis-aligned (a turned picture keeps its box).
+// A selected rotatable node shows a round handle above its centre, turned with the picture (render below); dragging it is
+// interaction.js mode 'rotate' (Shift = 15° steps, one undo step per drag); 「回転を戻す」 is in the kind's menu.
+VT.Rotate = {
+  DIST: 26, // screen px from the box's edge to the handle
+  STEP: 15, // Shift snaps to this
+  of: function (n) { var r = n && +n.rot; return r && isFinite(r) ? ((r % 360) + 360) % 360 : 0; },
+  // the angle (normalized, whole degrees; Shift = 15° steps) for a node whose drag started at `start` degrees, `delta` degrees turned
+  angle: function (start, delta, snap) {
+    var a = start + delta;
+    a = snap ? Math.round(a / VT.Rotate.STEP) * VT.Rotate.STEP : Math.round(a);
+    a = ((a % 360) + 360) % 360;
+    return a;
+  },
+  // the transform that turns a w x h picture by the node's angle about its centre ('' = not turned)
+  transform: function (n, w, h) { var r = VT.Rotate.of(n); return r ? 'rotate(' + r + ' ' + w / 2 + ' ' + h / 2 + ')' : ''; },
+  render: function (view, g, n, ui, cam) {
+    var lk = ui.locks && ui.locks[n.id];
+    var show = !!ui.selection.nodes[n.id] && Object.keys(ui.selection.nodes).length === 1 &&
+      !(lk && lk.clientID !== ui.me) && ui.editingId !== n.id;
+    if (!g._rot) {
+      if (!show) return;
+      var rg = g._rot = view.el('g', { 'class': 'rot' });
+      view.el('line', { 'class': 'rot-stem' }, rg);
+      var hd = view.el('circle', { 'class': 'rot-handle', 'data-node-id': n.id }, rg);
+      view.el('title', null, hd).textContent = 'ドラッグで回転（Shift で 15° 刻み）・右クリック「回転を戻す」で 0° に';
+    }
+    g._rot.style.display = show ? '' : 'none';
+    if (!show) return;
+    if (g._rot.parentNode !== g || g._rot.nextSibling !== g._mark) g.insertBefore(g._rot, g._mark);
+    // the handle sits in the picture's "up" direction, beyond the box's corners (never on a corner handle); the stem starts at the box edge
+    var d = VT.Rotate.DIST / cam.k, cx = n.w / 2, cy = n.h / 2, a = VT.Rotate.of(n) * Math.PI / 180;
+    var ux = Math.sin(a), uy = -Math.cos(a);
+    var edge = Math.min(Math.abs(ux) > 1e-6 ? cx / Math.abs(ux) : Infinity, Math.abs(uy) > 1e-6 ? cy / Math.abs(uy) : Infinity);
+    var far = Math.max(edge + d, Math.sqrt(cx * cx + cy * cy) + d * 0.6);
+    var stem = g._rot.childNodes[0], c = g._rot.childNodes[1];
+    stem.setAttribute('x1', cx + ux * edge); stem.setAttribute('y1', cy + uy * edge); stem.setAttribute('x2', cx + ux * far); stem.setAttribute('y2', cy + uy * far);
+    stem.setAttribute('stroke-width', 1.5 / cam.k);
+    c.setAttribute('cx', cx + ux * far); c.setAttribute('cy', cy + uy * far); c.setAttribute('r', 6 / cam.k);
+    c.setAttribute('stroke-width', 1.5 / cam.k);
+  }
+};
+
 // ---------- text renderers (H0): how a kind's body text is measured and laid out in the node's <text> ----------
 // A kind names one in its `textRenderer` (a registered name, or an object with the same two functions):
 //   measure(text, style, content) -> {w, h, lines}     size the node needs for the text (content: the node's content, may be null)

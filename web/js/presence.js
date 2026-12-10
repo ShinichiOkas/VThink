@@ -12,7 +12,7 @@ var VT = window.VT || (window.VT = {});
 VT.COLORS = ['#e5484d', '#2b7de9', '#30a46c', '#f76b15', '#8e4ec6', '#d6409f', '#0d9488', '#a18072', '#3e63dd', '#ca8a04'];
 
 // what a lock holder is doing, for the name tag / tooltip: 'move' (also the default), 'edit', 'resize'
-VT.lockWord = function (kind) { return kind === 'edit' ? '編集中' : kind === 'resize' ? 'サイズ変更中' : '移動中'; };
+VT.lockWord = function (kind) { return kind === 'edit' ? '編集中' : kind === 'resize' ? 'サイズ変更中' : kind === 'rotate' ? '回転中' : '移動中'; };
 
 VT.Presence = function (app, awareness) {
   this.app = app;

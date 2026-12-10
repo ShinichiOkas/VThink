@@ -17,7 +17,7 @@ VT.ClipImage = (function () {
   var NS = 'http://www.w3.org/2000/svg', XLINK = 'http://www.w3.org/1999/xlink';
   var SCALE = 3, MAX_SIDE = 8192, MAX_PIXELS = 32 * 1000 * 1000, MARGIN = 12, LOAD_MS = 20000;
   var SKIP_LAYERS = { 'layer-locks': 1, 'layer-guides': 1, 'layer-cursors': 1, 'layer-table-over': 1, 'layer-edge-ends': 1, 'temp-line': 1 };
-  var STRIP = '.handle, .edge-band, .hit, .group-hit, .rz-wrap, .rz, .avatar-mark, .lock-outline, .lock-tag, .drop-anchor, title';
+  var STRIP = '.handle, .edge-band, .hit, .group-hit, .rz-wrap, .rz, .rot, .avatar-mark, .lock-outline, .lock-tag, .drop-anchor, title';
 
   function b64bytes(bytes) {
     var s = '', i, CH = 0x8000;
