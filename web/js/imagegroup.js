@@ -75,7 +75,7 @@ VT.ImageGroup = (function () {
       if (want !== el) L.insertBefore(el, want); // keep the order, never re-insert an element that is already in place
       prev = el;
       el.setAttribute('x', n.x); el.setAttribute('y', n.y); el.setAttribute('width', Math.max(1, n.w)); el.setAttribute('height', Math.max(1, n.h));
-      var href = c && c.hash ? VT.Attach.blobUrl(c, false) : '';
+      var href = c && VT.Attach.okHash(c.hash) ? VT.Attach.blobUrl(c, false) : '';
       if (el.getAttribute('href') !== href) { el.removeAttribute('data-loaded'); el.setAttribute('href', href); }
     });
     for (id in view.imggEls) if (!seen[id]) { L.removeChild(view.imggEls[id]); delete view.imggEls[id]; }
@@ -128,7 +128,7 @@ VT.ImageGroup = (function () {
 
   IG.open = function (id) {
     var n = app.model.node(id), c = n && app.model.doc.contents[n.contentId];
-    if (c && c.hash) window.open(VT.Attach.blobUrl(c, false), '_blank');
+    if (c && VT.Attach.okHash(c.hash)) window.open(VT.Attach.blobUrl(c, false), '_blank');
   };
 
   IG.convert = function (id) {

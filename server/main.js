@@ -38,7 +38,8 @@ function parseArgs(argv) {
     else if (a === '--share-watch-ms') o.shareWatchMs = parseInt(argv[++i], 10);
     else if (a === '--share-live-ms') o.shareLiveMs = parseInt(argv[++i], 10);
     else if (a === '--share-test') o.shareTest = true;             // test: enables /api/share/_sim (fake IP change)
-    else if (a === '--no-office') o.noOffice = true;               // test / host choice: never use Microsoft Office for thumbnails
+    else if (a === '--no-office') o.noOffice = true;
+    else if (a === '--snapshot-ms') o.snapshotMs = parseInt(argv[++i], 10); // test: how often a sheet being edited is snapshotted (default 5 min)               // test / host choice: never use Microsoft Office for thumbnails
     else if (a === '--help' || a === '-h') o.help = true;
     else if (!a.startsWith('--')) o.sheet = a;
     else { console.error('unknown option: ' + a); process.exit(2); }
@@ -87,24 +88,88 @@ const VENDOR_JS = buildVendorBundle();
 const MSG_SYNC = 0;
 const MSG_AWARENESS = 1;
 const SAVE_DEBOUNCE_MS = 200;
+const MASS_DELETE_MIN = 5;   // a change removing at least this many boxes AND at least half of them (or all) is snapshotted first
+const MAX_PENDING = 100000;  // updates kept since the last save (for the snapshot before a big delete)
+const snapshots = require('./snapshots').create({ SHEETS_DIR, SHEET_RE, intervalMs: opts.snapshotMs });
+snapshots.stamp = require('./snapshots').stamp;
 
 const sheets = new Map(); // name -> Sheet
 
 function sheetFile(name) { return path.join(SHEETS_DIR, name + '.yjs'); }
 
+// Sheet ids are case-insensitive (C-05): Windows file names are, so /s/default and /s/Default must be ONE Y.Doc, not two documents
+// fighting over default.yjs. The canonical spelling is the one that already exists (an open sheet, else a file on disk), else as given
+// (the same rule as 新規シート, which keeps the typed case but refuses a case-insensitive duplicate: server/sheets.js).
+function canonSheet(name) {
+  if (sheets.has(name)) return name;
+  const lower = String(name).toLowerCase();
+  for (const k of sheets.keys()) if (k.toLowerCase() === lower) return k;
+  let names = [];
+  try { names = fs.readdirSync(SHEETS_DIR); } catch (e) { /* no directory yet */ }
+  for (const f of names) {
+    if (!f.endsWith('.yjs')) continue;
+    const id = f.slice(0, -4);
+    if (SHEET_RE.test(id) && id.toLowerCase() === lower) return id;
+  }
+  return name;
+}
+
+// a file that cannot be read is NEVER opened as an empty sheet that the first edit would save over (C-04): it is moved aside to
+// <id>.corrupt-<time>.yjs (not a sheet name, so not listed) and the host page is told where it is. If it cannot even be moved,
+// the sheet is not saved at all this session (noSave) - the original stays untouched either way.
+function keepCorruptAside(name, file, err) {
+  const base = name + '.corrupt-' + snapshots.stamp(new Date()).replace(/-\d{3}$/, '');
+  let keptAs = base + '.yjs';
+  for (let i = 2; fs.existsSync(path.join(SHEETS_DIR, keptAs)); i++) keptAs = base + '-' + i + '.yjs'; // never replace an earlier kept file
+  const notice = { kind: 'corrupt', at: Date.now(), error: String(err && err.message || err), keptAs, file: path.join(SHEETS_DIR, keptAs), noSave: false };
+  try { fs.renameSync(file, notice.file); }
+  catch (e) {
+    console.error('could not move ' + file + ' aside: ' + e.message + ' (this sheet will not be saved this session)');
+    notice.keptAs = name + '.yjs'; notice.file = file; notice.noSave = true;
+  }
+  console.error('failed to load ' + file + ': ' + notice.error + ' -> kept as ' + notice.file);
+  return notice;
+}
+
 function getSheet(name) {
+  name = canonSheet(name);
   let s = sheets.get(name);
   if (s) return s;
-  const doc = new Y.Doc();
+  let doc = new Y.Doc();
   const file = sheetFile(name);
+  let notice = null, loaded = null;
   if (fs.existsSync(file)) {
-    try { Y.applyUpdate(doc, fs.readFileSync(file)); }
-    catch (e) { console.error('failed to load ' + file + ': ' + e.message); }
+    try {
+      loaded = fs.readFileSync(file);
+      Y.applyUpdate(doc, loaded);
+      if (doc.store.pendingStructs || doc.store.pendingDs) throw new Error('the data is incomplete (missing parts)');
+    } catch (e) {
+      doc.destroy(); doc = new Y.Doc(); loaded = null; // nothing half-read survives
+      notice = keepCorruptAside(name, file, e);
+    }
   }
   const awareness = new awarenessProtocol.Awareness(doc);
   awareness.setLocalState(null); // the server is not a user
-  s = { name, doc, awareness, conns: new Map(), saveTimer: null, dirty: false };
+  const ynodes = doc.getMap('nodes');
+  s = { name, doc, awareness, conns: new Map(), saveTimer: null, dirty: false, notice, noSave: !!(notice && notice.noSave),
+        pending: [], nodeKeys: new Set(ynodes.keys()), massDelete: 0 };
   sheets.set(name, s);
+  if (loaded && ynodes.size > 0 && snapshots.due(name)) snapshots.take(name, 'open', loaded, ynodes.size); // the state as it was opened
+
+  // a change that removes most of the boxes (「クリア」, a big delete, by anyone - a guest too): note it here, the snapshot of the state
+  // BEFORE it is written in the 'update' handler below (Yjs emits 'update' after 'afterTransaction')
+  doc.on('afterTransaction', (tr) => {
+    const keys = tr.changed.get(ynodes);
+    if (!keys) return;
+    const before = s.nodeKeys.size;
+    let removed = 0;
+    for (const k of keys) {
+      if (k == null) continue;
+      if (ynodes.has(k)) s.nodeKeys.add(k);
+      else if (s.nodeKeys.delete(k)) removed++;
+    }
+    if (removed > 0 && (s.nodeKeys.size === 0 || (removed >= MASS_DELETE_MIN && removed * 2 >= before))) s.massDelete = before;
+  });
 
   doc.on('update', (update, origin) => {
     const enc = encoding.createEncoder();
@@ -112,6 +177,8 @@ function getSheet(name) {
     syncProtocol.writeUpdate(enc, update);
     const msg = encoding.toUint8Array(enc);
     for (const ws of s.conns.keys()) send(s, ws, msg);
+    if (s.massDelete) { const n = s.massDelete; s.massDelete = 0; snapshotBefore(s, n); }
+    if (s.pending) { s.pending.push(update); if (s.pending.length > MAX_PENDING) s.pending = null; } // null: lost track (saves keep failing)
     scheduleSave(s);
     guestFiles.onDocUpdate(name, doc); // a guest file uploaded without a name is saved to Downloads once its node is here
   });
@@ -140,16 +207,56 @@ function scheduleSave(s) {
 
 function saveSheet(s) {
   if (!s.dirty) return;
+  if (s.noSave) return; // its file could not be read nor moved aside (C-04): never overwrite it
   s.dirty = false;
   const file = sheetFile(s.name), tmp = file + '.tmp';
+  let state;
   try {
-    fs.writeFileSync(tmp, Y.encodeStateAsUpdate(s.doc));
+    state = Y.encodeStateAsUpdate(s.doc);
+    fs.writeFileSync(tmp, state);
     fs.renameSync(tmp, file);
   } catch (e) {
     s.dirty = true;
     console.error('failed to save ' + file + ': ' + e.message);
+    return;
   }
+  s.pending = []; // the file now holds everything up to here
+  const n = s.doc.getMap('nodes').size;
+  if (n > 0 && snapshots.due(s.name)) snapshots.take(s.name, 'auto', state, n); // an empty sheet is not worth a routine snapshot
 }
+
+// The state just BEFORE the change being applied: the file (last save) + the updates received since then, without the current one.
+function snapshotBefore(s, nodesBefore) {
+  try {
+    const parts = [];
+    if (fs.existsSync(sheetFile(s.name)) && !s.noSave) parts.push(fs.readFileSync(sheetFile(s.name)));
+    if (!s.pending) { console.error('no snapshot before the big delete in ' + s.name + ' (changes since the last save are unknown)'); return; }
+    for (const u of s.pending) parts.push(u);
+    if (!parts.length) return;
+    const pre = parts.length === 1 ? parts[0] : Y.mergeUpdates(parts.map((x) => new Uint8Array(x)));
+    const check = new Y.Doc(); Y.applyUpdate(check, pre);
+    const n = check.getMap('nodes').size; check.destroy();
+    if (n !== nodesBefore) console.error('snapshot before the big delete in ' + s.name + ': ' + n + ' boxes, expected ' + nodesBefore);
+    const name = snapshots.take(s.name, 'clear', pre, n);
+    if (name) console.log('snapshot before a big delete in ' + s.name + ': ' + name);
+  } catch (e) { console.error('failed to snapshot ' + s.name + ' before a big delete: ' + e.message); }
+}
+
+// host page API (server/sheets.js): snapshots of a sheet + the notice about it
+function sheetState(id) {
+  const s = sheets.get(id);
+  if (s) return { state: Y.encodeStateAsUpdate(s.doc), nodes: s.doc.getMap('nodes').size };
+  try {
+    const buf = fs.readFileSync(sheetFile(id));
+    const d = new Y.Doc(); Y.applyUpdate(d, buf); const n = d.getMap('nodes').size; d.destroy();
+    return { state: buf, nodes: n };
+  } catch (e) { return null; }
+}
+const sheetNotes = {
+  notice: (id) => { const s = sheets.get(id); return s && s.notice ? { kind: s.notice.kind, at: s.notice.at, keptAs: s.notice.keptAs, file: s.notice.file, noSave: s.notice.noSave, error: s.notice.error } : null; },
+  dismiss: (id) => { const s = sheets.get(id); if (s) s.notice = null; },
+  takeNow: (id, reason) => { const st = sheetState(id); return st ? snapshots.take(id, reason, st.state, st.nodes) : null; }
+};
 
 function saveAll() {
   for (const s of sheets.values()) {
@@ -245,15 +352,28 @@ function whoOf(sheetName, wsSet) {
   }
   return {};
 }
-const share = require('./share').create({ opts, SHEET_RE, WEB, TYPES, VENDOR_JS, handleBlob: handleBlobGuest, handleThumb, handleLink, sendFile, pingBody, whoOf, onConnection });
+const share = require('./share').create({ opts, SHEET_RE, canonSheet, WEB, TYPES, VENDOR_JS, handleBlob: handleBlobGuest, handleThumb, handleLink, sendFile, pingBody, whoOf, onConnection });
 
-const sheetsApi = require('./sheets').create({ SHEETS_DIR, SHEET_RE, sheets, controlToken: () => share.controlToken }); // host page only: list / create sheets
+const sheetsApi = require('./sheets').create({ SHEETS_DIR, SHEET_RE, sheets, canonSheet, snapshots, sheetNotes, controlToken: () => share.controlToken }); // host page only: list / create sheets
 
+// A request can never stop the server: a malformed URL is a 400, any other failure answers that request with a 500 (C-01 / B-02:
+// a guest-written attachment hash like "%E0%A4%A" made the host page ask for /blob/%E0%A4%A and decodeURIComponent threw).
 const server = http.createServer((req, res) => {
+  try { handleHttp(req, res); }
+  catch (e) {
+    console.error('request failed: ' + (e && e.stack || e));
+    try { if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain' }); res.end(); } catch (e2) { /* ignore */ }
+  }
+});
+function handleHttp(req, res) {
   let url;
   try { url = new URL(req.url, 'http://localhost'); } catch (e) { res.writeHead(400); res.end(); return; }
   if (!share.loopbackHostOk(req)) { res.writeHead(403, { 'Content-Type': 'text/plain' }); res.end('forbidden host'); return; } // DNS rebinding / cross-site
-  const p = decodeURIComponent(url.pathname);
+  let p;
+  try { p = decodeURIComponent(url.pathname); } catch (e) { res.writeHead(400, { 'Content-Type': 'text/plain' }); res.end('bad url'); return; }
+  // "?sheet=" (attachments, thumbnails, link pictures) names the sheet in its canonical case (C-05)
+  const qs = url.searchParams.get('sheet');
+  if (qs && SHEET_RE.test(qs)) { const c = canonSheet(qs); if (c !== qs) url.searchParams.set('sheet', c); }
   if (share.handleControl(req, res, p)) return;
   if (sheetsApi.handle(req, res, p)) return;
   if (handleBlobHost(req, res, p, url)) return;
@@ -274,19 +394,21 @@ const server = http.createServer((req, res) => {
   const m = /^\/s\/([^/]+)\/?$/.exec(p);
   if (m) {
     if (!SHEET_RE.test(m[1])) { res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('bad sheet name (use A-Z a-z 0-9 _ -)'); return; }
+    const c = canonSheet(m[1]);
+    if (c !== m[1]) { res.writeHead(302, { Location: '/s/' + c + url.search, 'Cache-Control': 'no-store' }); res.end(); return; } // /s/Default -> /s/default (C-05)
     sendFile(res, path.join(WEB, 'index.html'));
     return;
   }
   const file = path.normalize(path.join(WEB, p));
   if (!file.startsWith(WEB + path.sep)) { res.writeHead(403); res.end(); return; }
   sendFile(res, file);
-});
+}
 
 const wss = new WebSocketServer({ noServer: true });
 server.on('upgrade', (req, socket, head) => {
   const m = /^\/ws\/([^/?]+)/.exec(req.url || '');
   if (!m || !SHEET_RE.test(m[1]) || !share.loopbackHostOk(req)) { socket.destroy(); return; }
-  wss.handleUpgrade(req, socket, head, (ws) => { share.noteHostWs(ws); onConnection(ws, m[1], { kind: 'host' }); });
+  wss.handleUpgrade(req, socket, head, (ws) => { share.noteHostWs(ws); onConnection(ws, canonSheet(m[1]), { kind: 'host' }); });
 });
 
 function openBrowser(url) {
@@ -353,3 +475,9 @@ process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 process.on('SIGHUP', shutdown);
 process.on('exit', () => { if (!stopping) saveAll(); });
+// last line of defence: an error nobody caught is written to the log and the sheets are saved; the host keeps serving
+// (everyone on the shared drawing would otherwise be cut off, and the sheet that triggered it would crash it again on every open)
+process.on('uncaughtException', (e) => {
+  console.error('uncaught error (the server keeps running): ' + (e && e.stack || e));
+  try { saveAll(); } catch (e2) { /* ignore */ }
+});

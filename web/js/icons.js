@@ -184,6 +184,7 @@ VT.Icons = (function () {
   I.fileNodeToIcon = function (nodeId) {
     var app = VT.app, n = app.model.node(nodeId), c = n && app.model.doc.contents[n.contentId];
     if (!c || !c.hash) return Promise.resolve(null);
+    if (!VT.Attach.okHash(c.hash)) { VT.Attach.brokenToast(); return Promise.resolve(null); }
     var name = (c.name || 'icon').replace(/\.svg$/i, '') || 'icon';
     return fetch(VT.Attach.blobUrl(c, false)).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }).then(function (raw) {
       return I.importText(raw, name);

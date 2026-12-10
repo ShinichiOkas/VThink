@@ -211,13 +211,27 @@ function create(env) {
     return sh.sessions.get(c) || null;
   }
 
+  // whatever a guest sends, a failure answers that request only (500) and never stops the host's server
   function shareHandler(sh) {
+    const inner = shareHandlerInner(sh);
+    return (req, res) => {
+      try { inner(req, res); }
+      catch (e) {
+        console.error('share request failed: ' + (e && e.stack || e));
+        try { if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain' }); res.end(); } catch (e2) { /* ignore */ }
+      }
+    };
+  }
+  function shareHandlerInner(sh) {
     return (req, res) => {
       if (share !== sh) { infoPage(res, 410, REASON_TEXT.ended); return; }
       let url;
       try { url = new URL(req.url, 'http://x'); } catch (e) { res.writeHead(400); res.end(); return; }
       let p;
       try { p = decodeURIComponent(url.pathname); } catch (e) { res.writeHead(400); res.end(); return; }
+      // the sheet id is case-insensitive (C-05): "?sheet=" in another case means this invitation's sheet, written the canonical way
+      const qs = url.searchParams.get('sheet');
+      if (qs && qs !== sh.sheet && qs.toLowerCase() === sh.sheet.toLowerCase()) url.searchParams.set('sheet', sh.sheet);
       res.setHeader('Referrer-Policy', 'no-referrer');
       res.setHeader('X-Content-Type-Options', 'nosniff');
 
@@ -266,7 +280,8 @@ function create(env) {
       }
       const ms = /^\/s\/([^/]+)\/?$/.exec(p);
       if (ms) {
-        if (ms[1] !== sh.sheet) { infoPage(res, 403, 'この招待では開けないシートです。'); return; }
+        if (ms[1].toLowerCase() !== sh.sheet.toLowerCase()) { infoPage(res, 403, 'この招待では開けないシートです。'); return; }
+        if (ms[1] !== sh.sheet) { res.writeHead(302, { Location: '/s/' + sh.sheet, 'Cache-Control': 'no-store' }); res.end(); return; }
         env.sendFile(res, path.join(env.WEB, 'index.html'));
         return;
       }
@@ -319,11 +334,11 @@ function create(env) {
         const origin = req.headers.origin;
         let originOk = true;
         if (origin) { try { originOk = new URL(origin).host === req.headers.host; } catch (e) { originOk = false; } }
-        if (!m || m[1] !== sh.sheet || !session || session.ended || !originOk || (sh.expiresAt && Date.now() >= sh.expiresAt)) { socket.destroy(); return; }
+        if (!m || m[1].toLowerCase() !== sh.sheet.toLowerCase() || !session || session.ended || !originOk || (sh.expiresAt && Date.now() >= sh.expiresAt)) { socket.destroy(); return; }
         wss.handleUpgrade(req, socket, head, (ws) => {
           session.wsSet.add(ws);
           ws.on('close', () => { session.wsSet.delete(ws); session.lastSeen = Date.now(); });
-          env.onConnection(ws, m[1], { kind: 'guest', sid: session.sid });
+          env.onConnection(ws, sh.sheet, { kind: 'guest', sid: session.sid });
         });
       });
       server.once('error', reject);
@@ -377,8 +392,9 @@ function create(env) {
   // ---------- operations ----------
   async function start(body) {
     if (share) throw httpErr(409, 'already open');
-    const sheet = String(body.sheet || '');
+    let sheet = String(body.sheet || '');
     if (!env.SHEET_RE.test(sheet)) throw httpErr(400, 'bad sheet');
+    if (env.canonSheet) sheet = env.canonSheet(sheet); // sheet ids are case-insensitive (Windows file names): share the one that exists (C-05)
     const cands = listInterfaces();
     let c = body.iface ? cands.find((x) => x.address === body.iface) : cands.find((x) => x.preselect);
     if (!c) throw httpErr(400, 'no usable network interface' + (body.iface ? ' (not a candidate)' : ''));
