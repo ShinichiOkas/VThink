@@ -8,6 +8,9 @@ box -> diagonal line (from the box's handle onto the stroke), triangle -> box (f
 curved), an orthogonal line keeps every segment horizontal / vertical, Bob computes the same path. With the sheet setting
 「新しい線は最初から直交にする」 a new line to the triangle is orthogonal from the start and ends on it.
 Inside an image group: a memo and the marks over a picture, the same three shapes of line.
+From a mark's OWN link handle (the one handle a mark shows, like the 4 handles of a box): dragging it draws a new line exactly
+like on a box (the mark stays where it is), for a diagonal line and a filled polygon, on the sheet and inside an image group,
+straight / 直交 / 曲線 (review: the mark's hit area was drawn over its link handle, the drag moved the mark instead).
 From an inner node (a range of a memo's text, anchorId) to a diagonal line mark: the range end stays at its text row, the
 mark end on the line, for all three shapes.
 
@@ -118,9 +121,27 @@ def draw_edge(page, nid, hover, anchor, to):
     return [e for e in edge_ids(page) if e not in before][0]
 
 
+def from_mark_handle(pa, pb, mark, hover, to, what):
+    """Hover the mark, press its own link handle and drag onto the screen point `to`: a new line FROM the mark (its id).
+    The mark does not move; Bob sees the line."""
+    before = N(pa, mark)
+    pa.mouse.move(hover[0], hover[1], steps=3)
+    h = handle(pa, mark)
+    check(h is not None, f"{what}: the mark shows a link handle")
+    top = pa.evaluate("([x, y]) => { const e = document.elementFromPoint(x, y); return e && e.getAttribute('class'); }", [h["x"], h["y"]])
+    check(top is not None and "handle" in top.split(), f"{what}: the topmost element at the mark's link handle is the handle: {top}")
+    eid = draw_edge(pa, mark, hover, None, to)
+    ed = pa.evaluate("id => VT.app.model.doc.edges[id]", eid)
+    check(ed["from"]["nodeId"] == mark, f"{what}: the new line starts at the mark: {ed['from']} -> {ed['to']}")
+    after = N(pa, mark)
+    check(abs(after["x"] - before["x"]) < 0.01 and abs(after["y"] - before["y"]) < 0.01, f"{what}: the mark did not move: {before} -> {after}")
+    pb.wait_for_function("id => !!VT.app.model.doc.edges[id]", arg=eid)
+    return eid
+
+
 def link_tool(page, src, to):
     """The palette's 線 tool: click the source (a mark's stroke / inside), then the target. A new line (its id).
-    (A mark's own link handle is covered by the mark's hit area, so the tool is the way to start a line FROM a mark.)"""
+    (The other way to start a line FROM a mark is its own link handle, like a box: steps 10-11, from_mark_handle.)"""
     before = set(edge_ids(page))
     tool(page, "link")
     page.mouse.move(src[0], src[1], steps=3)
@@ -415,6 +436,96 @@ def run():
                 ok, info = inner.end_on_text_row(pa, e7, "from", memo, row)
                 check(ok, f"inner node BETA -> line [{rt}]: the range end stays on the memo border at the BETA row: {info}")
             shot(pa, "05_inner_node")
+
+            # ------------------------------------------------------------------ from a mark's own link handle
+            step("10. (another sheet) drag from the LINK HANDLE of a diagonal line and of a filled polygon: a new line, like a box")
+            url3 = host.sheet_url(SHEET + "3")
+            join(pa, url3, "Alice")
+            join(pb, url3, "Bob")
+            before = set(all_ids(pa))
+            tool(pa, "draw-line")
+            pa.mouse.move(200, 120)
+            pa.mouse.down()
+            pa.mouse.move(290, 210, steps=5)
+            pa.mouse.move(380, 300, steps=5)
+            pa.mouse.up()
+            settle(pa)
+            HL = [i for i in all_ids(pa) if i not in before][0]
+            before = set(all_ids(pa))
+            tool(pa, "draw-polygon")
+            for x, y in [(560, 120), (760, 140), (650, 330)]:
+                pa.mouse.click(x, y)
+            pa.keyboard.press("Enter")
+            settle(pa)
+            HP = [i for i in all_ids(pa) if i not in before][0]
+            check(N(pa, HL)["type"] == "line" and N(pa, HP)["type"] == "polygon", "a line mark and a polygon mark")
+            check(pa.evaluate("id => !!document.querySelector(`.node[data-node-id='${id}'] .shape-fillhit`)", HP), "the polygon is filled (hit anywhere inside)")
+            pa.keyboard.press("Escape")
+            pa.mouse.click(1220, 760)
+            settle(pa, 500)
+            C = make_box(pa, 420, 560, "C")
+            pa.mouse.click(1220, 760)
+            pb.wait_for_function("ids => ids.every(i => !!VT.app.model.doc.nodes[i])", arg=[HL, HP, C])
+            c = N(pa, C)
+            to_c = w2s(pa, c["x"] + c["w"] / 2, c["y"] + c["h"] / 2)
+            e9 = from_mark_handle(pa, pb, HL, (250, 170), to_c, "line's link handle -> C")
+            check(pa.evaluate("id => VT.app.model.doc.edges[id].to.nodeId", e9) == C, "line -> C")
+            three_routes(pa, pb, e9, ("mark", HL, "box", C), "line's link handle -> C")
+            pa.mouse.click(1220, 760)
+            e10 = from_mark_handle(pa, pb, HP, (680, 200), to_c, "polygon's link handle -> C")
+            check(pa.evaluate("id => VT.app.model.doc.edges[id].to.nodeId", e10) == C, "polygon -> C")
+            three_routes(pa, pb, e10, ("mark", HP, "box", C), "polygon's link handle -> C")
+            shot(pa, "06_from_handle_sheet")
+
+            step("11. inside an image group: drag from the link handle of its line mark and of its polygon mark onto box C")
+            pa.mouse.click(1220, 760)
+            pa.set_input_files("#attach-input", {"name": "figure.png", "mimeType": "image/png", "buffer": PNG1})
+            pa.wait_for_function("() => Object.values(VT.app.model.doc.nodes).some(n => n.type === 'image')", timeout=8000)
+            G3 = pa.evaluate("() => Object.keys(VT.app.model.doc.nodes).find(i => VT.app.model.doc.nodes[i].type === 'image')")
+            pa.wait_for_selector("#imgg-btn", state="visible", timeout=4000)
+            g = N(pa, G3)
+            gx, gy = w2s(pa, g["x"] + g["w"] / 2, g["y"] + g["h"] / 2)
+            tx, ty = 960, 560
+            pa.mouse.move(gx, gy)
+            pa.mouse.down()
+            pa.mouse.move((gx + tx) / 2, (gy + ty) / 2, steps=6)
+            pa.mouse.move(tx, ty, steps=6)
+            pa.mouse.up()
+            settle(pa)
+            pa.click("#imgg-btn")
+            pa.wait_for_function("id => { const n = VT.app.model.doc.nodes[id]; return n.type === 'group' && n.imgg; }", arg=G3)
+            g = N(pa, G3)
+            sx, sy = w2s(pa, g["x"], g["y"])
+            before = set(all_ids(pa))
+            tool(pa, "draw-line")
+            pa.mouse.move(sx + 40, sy + 30)
+            pa.mouse.down()
+            pa.mouse.move(sx + 90, sy + 100, steps=5)
+            pa.mouse.move(sx + 140, sy + 170, steps=5)
+            pa.mouse.up()
+            settle(pa)
+            IGL = [i for i in all_ids(pa) if i not in before][0]
+            before = set(all_ids(pa))
+            tool(pa, "draw-polygon")
+            for dx, dy in [(180, 30), (300, 40), (240, 180)]:
+                pa.mouse.click(sx + dx, sy + dy)
+            pa.keyboard.press("Enter")
+            settle(pa)
+            IGP = [i for i in all_ids(pa) if i not in before][0]
+            pa.keyboard.press("Escape")
+            pa.mouse.click(1220, 760)
+            settle(pa, 500)
+            for nid, kind in ((IGL, "line"), (IGP, "polygon")):
+                n = N(pa, nid)
+                check(n["parent"] == G3 and n["type"] == kind, f"{kind} is a child of the image group: {n}")
+            e11 = from_mark_handle(pa, pb, IGL, (sx + 70, sy + 72), to_c, "image group: line's link handle -> C")
+            check(pa.evaluate("id => VT.app.model.doc.edges[id].to.nodeId", e11) == C, "image group line -> C")
+            three_routes(pa, pb, e11, ("mark", IGL, "box", C), "image group: line's link handle -> C")
+            pa.mouse.click(1220, 760)
+            e12 = from_mark_handle(pa, pb, IGP, (sx + 245, sy + 70), to_c, "image group: polygon's link handle -> C")
+            check(pa.evaluate("id => VT.app.model.doc.edges[id].to.nodeId", e12) == C, "image group polygon -> C")
+            three_routes(pa, pb, e12, ("mark", IGP, "box", C), "image group: polygon's link handle -> C")
+            shot(pa, "07_from_handle_image_group")
 
             check(not errors, f"no page errors: {errors[:3]}")
             print("S7 SHAPE ROUTES: OK", flush=True)

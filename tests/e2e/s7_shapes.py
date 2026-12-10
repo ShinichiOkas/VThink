@@ -225,9 +225,9 @@ def run():
 
             step("dragging the stroke moves the whole line (and Bob sees it)")
             before_w = nodes_of(pa)[lid]["world"]
-            pa.mouse.move(430, 301)
+            pa.mouse.move(380, 301)  # off the middle: the middle of a line is its link handle (drag = a new line, like a box's handle)
             pa.mouse.down()
-            pa.mouse.move(470, 361, steps=6)
+            pa.mouse.move(420, 361, steps=6)
             pa.mouse.up()
             after_w = nodes_of(pa)[lid]["world"]
             check(near(after_w[0][0] - before_w[0][0], 40) and near(after_w[0][1] - before_w[0][1], 60) and near(after_w[1][0] - before_w[1][0], 40), f"moved by (40,60): {before_w} -> {after_w}")
@@ -367,6 +367,51 @@ def run():
             undo(pa)
             settle(pa)
             check(near(nodes_of(pa)[pid]["w"], w0["w"], 0.5), "Ctrl+Z scales it back")
+            pa.mouse.click(900, 700)
+
+            step("a RECTANGLE polygon (its vertices ON the box corners): the NW corner handle is reachable and scales it (review A R5)")
+            before = nodes_of(pa)
+            tool(pa, "draw-polygon")
+            click_pts(pa, [(620, 110), (780, 110), (780, 220), (620, 220)])
+            pa.keyboard.press("Enter")
+            settle(pa)
+            made = new_ids(pa, before)
+            check(len(made) == 1, "one rectangle polygon")
+            rect = made[0]
+            pa.keyboard.press("Escape")
+            pa.mouse.click(900, 700)
+            settle(pa, 500)
+            pa.mouse.click(700, 110)  # on the top side: selects it
+            check(selected(pa) == [rect], f"the rectangle is selected: {selected(pa)}")
+            r0 = nodes_of(pa)[rect]
+            for corner in ("nw", "ne", "se", "sw"):
+                top = pa.evaluate(
+                    """([id, c]) => { const e = document.querySelector(`.node[data-node-id="${id}"] .rz-handle.rz-${c}`); const r = e.getBoundingClientRect();
+                        const t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return t && t.getAttribute('class'); }""", [rect, corner])
+                check(top is not None and "rz-handle" in top.split(), f"the {corner} corner handle is on top (not a vertex handle): {top}")
+            nw = pa.evaluate(
+                """id => { const e = document.querySelector(`.node[data-node-id="${id}"] .rz-handle.rz-nw`); const r = e.getBoundingClientRect();
+                    return {x: r.x + r.width / 2, y: r.y + r.height / 2}; }""", rect)
+            pa.mouse.move(nw["x"], nw["y"])
+            pa.mouse.down()
+            pa.mouse.move(nw["x"] - 20, nw["y"] - 15, steps=5)
+            pa.mouse.move(nw["x"] - 40, nw["y"] - 30, steps=5)
+            pa.mouse.up()
+            settle(pa)
+            r1 = nodes_of(pa)[rect]
+            check(len(r1["world"]) == 4, f"still 4 vertices (no vertex was dragged alone): {r1['world']}")
+            check(near(r1["w"], r0["w"] + 40, 2) and near(r1["h"], r0["h"] + 30, 2), f"the box grew by the drag ({r0['w']:.0f}x{r0['h']:.0f} -> {r1['w']:.0f}x{r1['h']:.0f})")
+            check(near(r1["x"] + r1["w"], r0["x"] + r0["w"], 1) and near(r1["y"] + r1["h"], r0["y"] + r0["h"], 1), "the opposite (SE) corner stayed")
+            kx, ky = r1["w"] / r0["w"], r1["h"] / r0["h"]
+            ok = all(near(a[0] - r1["x"], (b[0] - r0["x"]) * kx, 0.6) and near(a[1] - r1["y"], (b[1] - r0["y"]) * ky, 0.6) for a, b in zip(r1["world"], r0["world"]))
+            check(ok, f"every vertex scaled (the corner vertices stay on the corners): {r1['world']}")
+            check(until(lambda: nodes_of(pb)[rect]["world"] == r1["world"]), "Bob sees the scaled rectangle")
+            undo(pa)
+            settle(pa)
+            check(near(nodes_of(pa)[rect]["w"], r0["w"], 0.5), "Ctrl+Z scales it back")
+            pa.mouse.click(700, 110)
+            pa.keyboard.press("Delete")
+            check(until(lambda: rect not in nodes_of(pa)), "the rectangle is deleted again")
             pa.mouse.click(900, 700)
 
             step("多角形 closed by DOUBLE-CLICK: exactly one node, no 'no name' box, no editor, no popup")

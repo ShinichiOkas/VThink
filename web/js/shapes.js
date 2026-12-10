@@ -168,11 +168,16 @@ VT.Shapes = (function () {
       if (closed) view.el('path', { 'class': 'edge-band shape-band', d: dd, 'data-node-id': n.id }, f); // dragging from the outline draws a line (like a box's border)
     });
     g.style.opacity = n.opacity != null && isFinite(Number(n.opacity)) ? Math.max(0.05, Math.min(1, Number(n.opacity))) : '';
-    // the four midpoint handles of a box are not offered; ONE link handle (drag = draw a line from here) sits on the shape
-    var hs = [g.childNodes[3], g.childNodes[4], g.childNodes[5], g.childNodes[6]];
-    for (var i = 1; i < 4; i++) if (hs[i]) hs[i].style.display = 'none';
-    var lp = S.linkPoint(n);
-    if (hs[0]) { hs[0].style.display = ''; hs[0].setAttribute('cx', lp.x - n.x); hs[0].setAttribute('cy', lp.y - n.y); }
+    // the four midpoint handles of a box are not offered; ONE link handle (drag = draw a line from here, like a box's handle)
+    // sits on the shape. It is its own circle ABOVE the face: the base handles (children 3..6, read by index in view.js) are
+    // below the face, whose hit paths (stroke / filled inside / outline band) would take the press and move the shape instead.
+    for (var i = 3; i < 7; i++) if (g.childNodes[i]) g.childNodes[i].style.display = 'none';
+    var lh = g._lh;
+    if (!lh) lh = g._lh = view.el('circle', { 'class': 'handle shape-link', 'data-node-id': n.id }, g); // no data-anchor: the line leaves from the outline
+    if (lh.previousSibling !== g._face) g.insertBefore(lh, g._face.nextSibling); // the face is rebuilt (appended) when the shape changes
+    var lp = S.linkPoint(n), r = 5 / cam.k;
+    lh.setAttribute('cx', lp.x - n.x); lh.setAttribute('cy', lp.y - n.y); lh.setAttribute('r', r);
+    lh.setAttribute('stroke-width', 1.5 / cam.k);
   }
 
   // ---------- menu items of a shape ----------
@@ -221,6 +226,7 @@ VT.Shapes = (function () {
   }));
   K.define('polygon', Object.assign({}, common, {
     label: '多角形', look: { bcolor: S.DEF_COLOR, bg: S.DEF_COLOR }, resizable: true,
+    rzOutset: 12, // the corner (scale) handles stand off the box: a vertex on a corner would cover them (review A R5)
     size: function () { return { w: 120, h: 90 }; },
     minSize: function () { return { w: 4, h: 4 }; }
   }));
