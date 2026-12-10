@@ -12,6 +12,9 @@ The user's words: 「矢印は横長に伸ばせるようにしてください�
   4. Ctrl+V: the copy is the same tall down arrow.
   5. ファイル > 保存（JSON） -> a new sheet > ファイルから開く…: the same arrow (same box, turn and outline). Reload: the same.
   6. 「回転を戻す」: the long right arrow again (box back the long way); 「元の大きさに戻す」: the 64 x 64 square; Ctrl+Z each.
+  7. all 14 arrows placed 220 x 64 and 64 x 220: each lies in and fills its box; 上矢印 (tall) and 左右矢印 (wide) keep their heads.
+  Also: Shift-drag keeps the ratio (1); the turned arrow resized by its corner grows along its own length (2b); at 120° the box
+  stays tall, at 150° it is wide again (2c).
 
 Run: .venv\\Scripts\\python tests/e2e/s7_arrow_stretch.py   (free port + temp data dir, downloads into the temp dir)
 Screenshots: tests/e2e/out/s7stretch_*.png
@@ -152,8 +155,22 @@ def run():
             pa.keyboard.press("Control+y")
             wait_js(pb, "([id, w]) => VT.app.model.node(id).w === w", [nid, n1["w"]])
             check(path_d(pa, nid) == d_long, "Ctrl+Y: long again")
+            b = box(pa, nid)
+            pa.mouse.click(b["cx"], b["cy"])
+            h = handle_at(pa, nid, ".rz-handle.rz-se")
+            pa.mouse.move(h["x"], h["y"], steps=2)
+            pa.keyboard.down("Shift")
+            pa.mouse.down()
+            pa.mouse.move(h["x"] + 162, h["y"], steps=10)
+            pa.mouse.up()
+            pa.keyboard.up("Shift")
+            ns = node(pa, nid)
+            check(ns["h"] > 64 and abs(ns["w"] / ns["h"] - n1["w"] / n1["h"]) < 0.05, f"with Shift the ratio is kept ({ns['w']}x{ns['h']})")
+            pa.keyboard.press("Control+z")
+            wait_js(pb, "([id, w]) => VT.app.model.node(id).w === w", [nid, n1["w"]])
+            check(node(pa, nid) == n1, "Ctrl+Z: back to the long one")
 
-            other = pa.evaluate("""() => { const ic = VT.Icons.catalog.icons.find(i => i.category !== 'arrow');
+            other =pa.evaluate("""() => { const ic = VT.Icons.catalog.icons.find(i => i.category !== 'arrow');
                 return VT.Icons.place(ic.id, ic.name, 900, 300); }""")
             wait_js(pa, "id => document.querySelector(`.node[data-node-id=\"${id}\"] .icon-art`)", other)
             ob = box(pa, other)
@@ -201,6 +218,41 @@ def run():
             n2w = node(pa, nid)
             on_edge = (abs(end[0] - n2w["x"]) < 3 or abs(end[1] - n2w["y"] - n2w["h"]) < 3) and n2w["x"] - 3 <= end[0] <= n2w["x"] + n2w["w"] + 3 and n2w["y"] - 3 <= end[1] <= n2w["y"] + n2w["h"] + 3
             check(on_edge, f"the line ends on the tall box of the down arrow {end} vs {n2w}")
+
+            step("2b. the turned arrow made longer by its corner: the box grows down, the head stays")
+            b = box(pa, nid)
+            pa.mouse.click(b["cx"], b["cy"])
+            drag_corner(pa, nid, "se", 0, 80)
+            nt = node(pa, nid)
+            check(nt["h"] >= n2["h"] + 70 and nt["w"] == n2["w"] and nt["rot"] == 90, f"taller, same width, still 90 ({nt})")
+            blank(pa)
+            dt = right_arrow_parts([[p[1], p[0]] for p in screen_points(pa, nid)])
+            check(abs(dt["head_len"] - sq["head_len"]) < 1 and abs(dt["head_w"] - sq["head_w"]) < 1 and dt["shaft_len"] > dn["shaft_len"] + 70, f"the shaft got longer, the head did not ({dt})")
+            shot(pa, "02b_rot90_longer")
+            pa.keyboard.press("Control+z")
+            wait_js(pb, "([id, h]) => VT.app.model.node(id).h === h", [nid, n2["h"]])
+            check(node(pa, nid) == n2, "Ctrl+Z: back")
+
+            step("2c. at 120° / 150° the long arrow turns in its own frame (between the right angles it stands out of its axis-aligned box)")
+            b = box(pa, nid)
+            pa.mouse.click(b["cx"], b["cy"])
+            turn_to(pa, nid, 120)
+            n30 = node(pa, nid)
+            check(n30["rot"] == 120 and n30["w"] == n2["w"] and n30["h"] == n2["h"], f"at 120° (nearer 90) the box stays tall ({n30})")
+            blank(pa)
+            shot(pa, "02c_rot120")
+            pa.keyboard.press("Control+z")
+            wait_js(pb, "id => VT.app.model.node(id).rot === 90", nid)
+            b = box(pa, nid)
+            pa.mouse.click(b["cx"], b["cy"])
+            turn_to(pa, nid, 150)
+            n150 = node(pa, nid)
+            check(n150["rot"] == 150 and n150["w"] == n1["w"] and n150["h"] == n1["h"], f"at 150° (nearer 180) the box is wide again ({n150})")
+            blank(pa)
+            shot(pa, "02d_rot150")
+            pa.keyboard.press("Control+z")
+            wait_js(pb, "id => VT.app.model.node(id).rot === 90", nid)
+            check(node(pa, nid) == n2, "Ctrl+Z: 90° and tall again")
 
             # ------------------------------------------------------------ 3
             step("3. red, then Ctrl+C: the PNG has the head only at the bottom")
@@ -290,6 +342,33 @@ def run():
             pa.keyboard.press("Control+z")
             wait_js(pb, "([id, h]) => VT.app.model.node(id).h === h", [nid, n["h"]])
             check(node(pa, nid) == n, "Ctrl+Z: long again")
+
+            # ------------------------------------------------------------ 7
+            step("7. all 14 arrows wide (220 x 64) and tall (64 x 220) on one sheet: heads keep their size")
+            join(pa, host.sheet_url("gallery"), "Alice")
+            ids = pa.evaluate("""names => names.map((a, i) => [
+                VT.Icons.place('arrow_' + a, '', 230 + (i % 4) * 270, 90 + Math.floor(i / 4) * 85, {w: 220, h: 64}),
+                VT.Icons.place('arrow_' + a, '', 120 + i * 85, 600, {w: 64, h: 220})])""", ARROWS)
+            pa.wait_for_function("n => document.querySelectorAll('.node[data-kind=icon] .icon-art path').length === n", arg=2 * len(ARROWS))
+            blank(pa)
+            u = 64 / 96
+
+            def pts_of(a, tall):
+                return screen_points(pa, ids[ARROWS.index(a)][1 if tall else 0])
+            up = pts_of("up", True)                      # 上矢印: tip on top; head base at index 1, tip at 3
+            check(abs((up[1][1] - up[3][1]) - 34 * u) < 1 and abs(up[0][1] - up[1][1]) > 120, f"上矢印 tall: head {up[1][1] - up[3][1]:.1f} px (34/96 of 64), long shaft")
+            lr = pts_of("left-right", False)             # 左右矢印: left tip 0, left base 1, right base 4, right tip 5
+            check(abs((lr[1][0] - lr[0][0]) - 26 * u) < 1 and abs((lr[5][0] - lr[4][0]) - 26 * u) < 1 and lr[4][0] - lr[1][0] > 150,
+                  f"左右矢印 wide: both heads {lr[1][0] - lr[0][0]:.1f} / {lr[5][0] - lr[4][0]:.1f} px (26/96 of 64), long shaft")
+            for a in ARROWS:
+                for tall in (False, True):
+                    p, bx = pts_of(a, tall), box(pa, ids[ARROWS.index(a)][1 if tall else 0])
+                    xs, ys = [q[0] for q in p], [q[1] for q in p]
+                    if not (min(xs) >= bx["x"] - 1 and max(xs) <= bx["x"] + bx["w"] + 1 and min(ys) >= bx["y"] - 1 and max(ys) <= bx["y"] + bx["h"] + 1
+                            and max(xs) - min(xs) > bx["w"] * 0.6 and max(ys) - min(ys) > bx["h"] * 0.4):
+                        check(False, f"{a} {'tall' if tall else 'wide'} fills its box")
+            check(True, "every arrow, wide and tall, lies in and fills its box")
+            shot(pa, "08_gallery")
 
             if errors:
                 raise AssertionError("page errors: " + "; ".join(errors))
