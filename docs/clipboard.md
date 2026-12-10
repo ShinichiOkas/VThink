@@ -9,11 +9,25 @@
 
 ## システムクリップボードの形式
 
-| 選択 | text/plain | text/html |
-| --- | --- | --- |
-| 表を含まない | `vthink-clip:` + JSON（sheet ファイル形式 `vthink-sheet` に `clip` ヘッダ） | 件数の要約だけ |
-| 表を含む（複数なら最初の表） | 表の TSV（Excel 流儀: タブ・改行・`"` を含むセルは `"` で囲み `"` は `""`、行区切りは CRLF、末尾も CRLF） | `<table>`（セル内改行は `<br style="mso-data-placement:same-cell">`、セルの背景色つき）。VThink の内部ペイロードは `<table data-vthink-clip="…">`（base64）に入る |
-| 表のセル／行／列だけを選択 | 選択範囲の外接矩形の TSV | その範囲の `<table>`（内部ペイロードなし） |
+| 選択 | image/png | text/plain | text/html |
+| --- | --- | --- | --- |
+| 表を含まない | 選択の絵（下の「画像（PNG）」） | 箱の文字（選んだ順に 1 行ずつ。文字が無ければ件数の要約） | `<img src="data:image/png;base64,…" width height data-vthink-clip="…">`（PNG ができるまで・できなかったときは `<span data-vthink-clip="…">文字</span>`） |
+| 表を含む（複数なら最初の表） | 選択の絵 | 表の TSV（Excel 流儀: タブ・改行・`"` を含むセルは `"` で囲み `"` は `""`、行区切りは CRLF、末尾も CRLF） | `<table>`（セル内改行は `<br style="mso-data-placement:same-cell">`、セルの背景色つき）。VThink の内部ペイロードは `<table data-vthink-clip="…">`（base64）に入る |
+| 表のセル／行／列だけを選択 | なし | 選択範囲の外接矩形の TSV | その範囲の `<table>`（内部ペイロードなし） |
+| 右クリック「画像としてコピー（PNG）」 | 選択の絵 | なし | なし |
+
+- VThink の内部ペイロード（シートファイル形式 `vthink-sheet` に `clip` ヘッダの JSON を base64）は **text/html の `data-vthink-clip` 属性だけ**に入る。text/plain には入れない（他のアプリに JSON が文字で渡らないように。2026-12-10 変更。以前は text/plain に `vthink-clip:` + JSON）。
+- 書き方: コピーのイベントで text/plain・text/html を同期で置き（すぐ貼っても VThink に戻る）、同じ操作の中で `navigator.clipboard.write` に PNG を Promise で渡した `ClipboardItem`（image/png・text/html・text/plain）を書く。PNG ができたら全部が置き換わる。PNG を作れなかったときは同期で置いた分が残り、「画像（PNG）にできなかったため、ふつうのコピーだけにしました」と出る。後から別のコピーをしたら古い PNG の書き込みは取りやめる。
+- 添付の埋め込みで書き直すとき（下記）も PNG を入れ直す。
+
+## 画像（PNG）（web/js/clipimage.js）
+
+- 依頼（師匠 2026-12-10）:「選択したオブジェクトを高解像度のPNGとしてCTRL＋Cでコピー。他のアプリにペーストできるようにして」
+- 絵の中身: 選んだ箱（グループ・枠・表・画像グループと印・図形・添付のサムネイルや画像・文章・Markdown）と、コピーに入る線だけ。選択の青い枠・取っ手・他の人のロック表示・化身の印は描かない。
+- 大きさ: 表示倍率に関係なく**倍率 100 % の 3 倍**。余白は 12 px（100 % で）。1 辺 8192 px か 3200 万画素を超えるときは収まるまで縮める。背景は白。
+- 作り方: その場で（同期で）表示を倍率 1・選択なしで描き直して選択分の SVG を複製し、すぐ元に戻す（画面はちらつかない）。複製にページの CSS と、画像を data URL にして入れた SVG を canvas に描いて PNG にする（data: URL の SVG なので `<foreignObject>` の Markdown でも canvas は汚れない）。
+- 描けないもの: 文書表示（docview）の中の iframe、別オリジンの画像は抜ける。
+- 貼り先: Windows には PNG・ビットマップ（DIB）・HTML Format・テキストとして載る（Chromium で確認）。HTML を優先するアプリ（Word・Outlook・Teams など）にも絵が渡るよう、表以外の HTML は `<img>` にした。表を含む選択は Excel のために HTML が表のままなので、Office で絵にしたいときは「画像としてコピー（PNG）」を使う。
 
 - VThink へ貼るとき: `vthink-clip:` があるか、html に `data-vthink-clip` があれば内部ペイロードで元通り復元（表＋他の箱＋線）。なければ、text/html に `<table>` があり、かつ表がクリップボードの全部（または text/plain がタブ区切り）のときは HTML の表から新しい表（結合セルは空セルで埋める・セル内改行を保つ）。それ以外のタブ区切りテキストは従来どおり（attachments.js）表、画像は添付、文字は文章ボックス。表にする条件は次の節。
 - 添付（画像・ファイル）: blob はシート単位。別シート（同じホスト）へは元シートから取って貼り先へ送る。小さい添付（1 件 4MB・合計 12MB まで）はコピーの直後にクリップボード側へ base64 で埋め込み直すので、別 PC のホストにも届く。それより大きい別ホストの添付は参照だけが残り、ノードは貼られるが画像は出ない。

@@ -18,6 +18,7 @@ clipboard (the browser's own, shared by the contexts of one headless browser; th
 Run: .venv\\Scripts\\python tests/e2e/s7_clipboard.py     (free port + temp data dir)
 Screenshots: tests/e2e/out/s7clip_*.png
 """
+import re
 import shutil
 import sys
 import tempfile
@@ -81,11 +82,26 @@ def table_grid(page, tid):
 
 
 def clip_read(page):
-    """What is on the system clipboard now: {text/plain, text/html} (the async clipboard API; permission granted by the context)."""
-    return page.evaluate(
-        """async () => { const items = await navigator.clipboard.read(), o = {types: items[0].types};
-                         for (const t of ['text/plain', 'text/html']) if (items[0].types.includes(t)) o[t] = await (await items[0].getType(t)).text();
-                         return o; }""")
+    """What is on the system clipboard now: {text/plain, text/html} (the async clipboard API; permission granted by the context).
+    A copy is written twice (at once, then again with its PNG a moment later): a read that crosses the rewrite is tried again."""
+    for i in range(10):
+        try:
+            return page.evaluate(
+                """async () => { const items = await navigator.clipboard.read(), o = {types: items[0].types};
+                                 for (const t of ['text/plain', 'text/html']) if (items[0].types.includes(t)) o[t] = await (await items[0].getType(t)).text();
+                                 return o; }""")
+        except Exception as e:
+            if "Clipboard data has changed" not in str(e) or i == 9:
+                raise
+            page.wait_for_timeout(300)
+
+
+def same_tsv(got, want):
+    """The TSV as written, or with the line break INSIDE a quoted cell as CRLF (Chromium on Windows writes text/plain through the async
+    clipboard API with CRLF line breaks; Excel reads both)."""
+    if got == want:
+        return True
+    return got is not None and re.sub(r"(?<!\r)\n", "\r\n", want) == got
 
 
 def synth_paste_html(page, plain, html):
@@ -325,7 +341,7 @@ def run():
             pa.wait_for_function("() => VT.app.clipboard.lastCopy")
             cbd = clip_read(pa)
             want = '名前\t備考\tx\r\n"a\tb"\t"line1\nline2"\t\r\n"say ""hi"""\t日本語\tend\r\n'
-            check(cbd.get("text/plain") == want, f"text/plain is the Excel-style TSV {cbd.get('text/plain')!r}")
+            check(same_tsv(cbd.get("text/plain"), want), f"text/plain is the Excel-style TSV {cbd.get('text/plain')!r}")
             html = cbd.get("text/html", "")
             check("<table" in html and html.count("<tr>") == 3 and html.count("<td") == 9, "text/html holds a 3 x 3 <table>")
             check("line1<br" in html and ("say &quot;hi&quot;" in html or "say \"hi\"" in html) and "日本語" in html, "...cell line break is <br>, quotes / text are HTML-escaped " + html[html.find("<tr"):][:700])
@@ -348,7 +364,7 @@ def run():
             pa.evaluate("([a, b]) => { VT.app.sel.clear(); VT.app.sel.add('node', a); VT.app.sel.add('node', b); VT.app.requestRender(); }", [bx, tt])
             key_copy(pa)
             cbd = clip_read(pa)
-            check(cbd.get("text/plain") == want, "mixed selection: text/plain is still the (first) table's TSV")
+            check(same_tsv(cbd.get("text/plain"), want), "mixed selection: text/plain is still the (first) table's TSV")
             n0 = len(N(pa))
             pa.mouse.move(200, 600, steps=3)
             key_paste(pa)
@@ -362,7 +378,7 @@ def run():
             pa.evaluate("ids => { VT.app.sel.clear(); ids.forEach(i => VT.app.sel.add('node', i)); VT.app.requestRender(); }", ids)
             key_copy(pa)
             cbd = clip_read(pa)
-            check(cbd.get("text/plain") == '"a\tb"\t"line1\nline2"\r\n"say ""hi"""\t日本語\r\n', f"cell range TSV {cbd.get('text/plain')!r}")
+            check(same_tsv(cbd.get("text/plain"), '"a\tb"\t"line1\nline2"\r\n"say ""hi"""\t日本語\r\n'), f"cell range TSV {cbd.get('text/plain')!r}")
             nn = len(N(pa))
             pa.mouse.move(1000, 600, steps=3)
             key_paste(pa)   # pasted into VThink = a new 2 x 2 table (TSV)

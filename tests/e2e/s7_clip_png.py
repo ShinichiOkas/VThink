@@ -35,7 +35,18 @@ def E(page):
 
 
 def read_clip(page):
-    """The clipboard's first item: its types, the texts, and the PNG decoded into window.__px (ImageData)."""
+    """The clipboard's first item: its types, the texts, and the PNG decoded into window.__px (ImageData).
+    Small attachments are embedded a moment after the copy (the clipboard is written again): a read crossing that is tried again."""
+    for i in range(10):
+        try:
+            return _read_clip(page)
+        except Exception as e:
+            if "Clipboard data has changed" not in str(e) or i == 9:
+                raise
+            page.wait_for_timeout(300)
+
+
+def _read_clip(page):
     return page.evaluate(
         """async () => { const items = await navigator.clipboard.read(), it = items[0], o = {types: it.types.slice()};
              for (const t of ['text/plain', 'text/html']) if (it.types.includes(t)) o[t] = await (await it.getType(t)).text();

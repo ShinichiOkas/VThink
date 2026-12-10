@@ -363,7 +363,19 @@ VT.Clipboard = (function () {
         C.lastImage = { kind: 'copy', error: String(err && err.message || err) };
         if (onFail) onFail(err);
       });
+      inflight = b.wrote;
       return true;
+    }
+    // A newer copy while an older copy's picture write is still on its way: that write may land AFTER this copy's own data. When it
+    // has landed, put this copy back (a copy with its own picture write is put back by that write, which is issued later).
+    var inflight = null;
+    function guardInflight(b, seq) {
+      var w = inflight;
+      if (!w) return;
+      w.then(function () {
+        if (inflight === w) inflight = null;
+        if (seq === copySeq && !b.wrote && document.hasFocus()) writeSystem(b);
+      });
     }
 
     // Put {plain, html} on the system clipboard through the async API (text + html together), else text only (a selection without a table).
@@ -435,6 +447,7 @@ VT.Clipboard = (function () {
       e.clipboardData.setData('text/html', b.html);
       e.preventDefault();
       remember(b);
+      guardInflight(b, copySeq);
       writeRich(b, copySeq, function () { app.toast('画像（PNG）にできなかったため、ふつうのコピーだけにしました'); }); // + the PNG, a moment later
       C.lastCopy = { nodes: b.nodes, edges: b.edges };
       if (cut && b.cellsOnly) app.toast(b.summary + 'をコピーしました（セルは切り取らずに残します）');
@@ -466,6 +479,7 @@ VT.Clipboard = (function () {
       takePicture(b);
       remember(b);
       var denied = function () { app.toast('ブラウザが許可していないため、この画面の中だけにコピーしました'); };
+      guardInflight(b, copySeq);
       if (!writeRich(b, copySeq, function () { writeSystem(b, denied); })) writeSystem(b, denied);
       app.toast(b.summary + 'をコピーしました');
       return true;
@@ -479,6 +493,7 @@ VT.Clipboard = (function () {
       if (!b) { app.toast('切り取る箱を選んでください'); return false; }
       takePicture(b);
       remember(b);
+      guardInflight(b, copySeq);
       if (!writeRich(b, copySeq, function () { writeSystem(b); })) writeSystem(b);
       if (b.cellsOnly) { app.toast(b.summary + 'をコピーしました（セルは切り取らずに残します）'); return true; }
       app.history.mark();

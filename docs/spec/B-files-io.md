@@ -109,11 +109,14 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 
 システムのクリップボードの形式:
 
-| 選択 | text/plain | text/html |
-| --- | --- | --- |
-| 表を含まない | `vthink-clip:` + JSON（シートファイル形式＋`clip` 見出し） | 件数の要約だけ |
-| 表を含む（複数なら最初の表） | 表の TSV（Excel 流儀。`"` 囲み・CRLF） | `<table>`（セル内改行は `mso-data-placement:same-cell`・背景色つき）。VThink の中身は `<table data-vthink-clip="base64">` |
-| 表のセル・行・列だけ | 選んだ範囲の TSV | その範囲の `<table>`（VThink の中身なし） |
+| 選択 | image/png | text/plain | text/html |
+| --- | --- | --- | --- |
+| 表を含まない | 選択の絵（倍率 100 % の 3 倍・白地・余白 12 px。web/js/clipimage.js） | 箱の文字（1 行ずつ） | `<img src="data:image/png…" data-vthink-clip="base64">`（PNG ができるまでは `<span data-vthink-clip>`） |
+| 表を含む（複数なら最初の表） | 選択の絵 | 表の TSV（Excel 流儀。`"` 囲み・CRLF） | `<table>`（セル内改行は `mso-data-placement:same-cell`・背景色つき）。VThink の中身は `<table data-vthink-clip="base64">` |
+| 表のセル・行・列だけ | なし | 選んだ範囲の TSV | その範囲の `<table>`（VThink の中身なし） |
+| 右クリック「画像としてコピー（PNG）」 | 選択の絵 | なし | なし |
+
+- 2026-12-10（師匠「選択したオブジェクトを高解像度のPNGとしてCTRL＋Cでコピー。他のアプリにペーストできるようにして」）: PNG を足し、VThink の中身を text/plain から text/html の属性へ移した。古い `vthink-clip:` の文字も貼れる。詳細は `docs/clipboard.md`「画像（PNG）」。
 
 - 添付: blob はシートごと。同じホストの別シートへは元のシートから取って送る。小さい添付（1 件 4 MB・合計 12 MB まで）はコピーの直後にクリップボードへ base64 で埋め込み直し、別 PC のホストにも届く。
 - 同じタブのメモリにも直近のコピーを持つ。クリップボードが空・読めないときはそれで貼る。
