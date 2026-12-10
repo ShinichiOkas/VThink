@@ -54,8 +54,8 @@ def bent():
 
 def circular():
     """A thick ring of about 270 degrees, clockwise, ending in a head (PowerPoint's circular arrow)."""
-    cx, cy, ro, ri, a0, a1 = 48, 50, 32, 18, 150, 405   # starts lower left, runs over the top and down the right
-    mid, hw, hl = (ro + ri) / 2, 15, 20
+    cx, cy, ro, ri, a0, a1 = 48, 49, 37, 21, 150, 405   # starts lower left, runs over the top and down the right
+    mid, hw, hl = (ro + ri) / 2, 17, 22
     end = math.radians(a1)
     bx, by = cx + mid * math.cos(end), cy + mid * math.sin(end)          # the head's base centre, on the ring's middle
     rx, ry = math.cos(end), math.sin(end)                                # radial direction there
