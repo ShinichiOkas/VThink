@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server/main.js"
   },
-  "license": "UNLICENSED",
+  "license": "MIT",
   "dependencies": {
     "esbuild": "0.28.2",
     "lib0": "0.2.120",

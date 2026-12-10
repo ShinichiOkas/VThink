@@ -88,3 +88,7 @@
 - `.venv\Scripts\python tests\e2e\stage3_attachments.py` … 画像・ファイルの DnD／貼り付け、線でつなぐ、ほかの人の取り出し、大きすぎの拒否、再起動で残る
 
 どれも自分でサーバーを空きポート・一時フォルダで立てて、終わったら止める。スクリーンショットは `tests/e2e/out/`。
+
+## ライセンス
+
+MIT License。全文は [LICENSE](LICENSE)。
