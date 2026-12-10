@@ -726,16 +726,25 @@ VT.Clipboard = (function () {
         if (t && t.indexOf(MARK) === 0) C.paste(t, cp);
         else if (t && mem && mem.table && mem.plain === t) C.paste(mem.text, cp); // our own table copy (the TSV): paste the whole thing back
         else if (cb.read) { // the HTML flavour: VThink's payload in the <table>, or an Excel table
-          cb.read().then(function (items) {
-            var html = '', jobs = items.map(function (it) { return it.types.indexOf('text/html') >= 0 ? it.getType('text/html').then(function (bl) { return bl.text(); }).then(function (h) { html += h; }) : null; });
-            return Promise.all(jobs).then(function () {
+          // the HTML of the clipboard; a read that crosses a rewrite (the copy's PNG / embedded attachments land a moment later) is tried again
+          var readHtml = function (tries) {
+            return cb.read().then(function (items) {
+              var html = '', jobs = items.map(function (it) { return it.types.indexOf('text/html') >= 0 ? it.getType('text/html').then(function (bl) { return bl.text(); }).then(function (h) { html += h; }) : null; });
+              return Promise.all(jobs).then(function () { return html; });
+            }).catch(function (err) {
+              if (tries > 0 && err && err.name === 'InvalidStateError') return new Promise(function (res) { setTimeout(res, 250); }).then(function () { return readHtml(tries - 1); });
+              throw err;
+            });
+          };
+          readHtml(4).then(function (html) {
+            return Promise.resolve().then(function () {
               var attr = payloadAttr(html), rows = null, raw = null;
               if (attr) { try { raw = new TextDecoder().decode(unb64(attr)); } catch (err) { raw = null; } }
               if (raw) C.paste(MARK + raw, cp);
               else if ((rows = parseHtmlTable(html, t))) { if (rows.grid) C.pasteRows(rows, cp); else A.addText(rowsText(rows, t), cp); }
               else legacy();
             });
-          }, function () { legacy(); });
+          }, function () { legacy(); }).catch(function () { legacy(); });
         } else legacy(); // a picture / tab-separated text / plain text: the old path
       }, function () {
         if (!fromMemory('ブラウザが許可していないため、この画面でコピーしたものを貼り付けました')) legacy();

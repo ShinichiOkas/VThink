@@ -133,7 +133,7 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 | 1 | text/plain が `vthink-clip:` で始まる | VThink の箱（左上をポインタ） | clipboard.js:413-415 |
 | 2 | text/html に `data-vthink-clip` | VThink の箱（表＋他の箱） | clipboard.js:416-419 |
 | 3 | text/html に `<table>` があり、本文が表だけ、または text/plain が表（下の規則） | 表の規則（2 列以上・全行同じ列数）に合えば**表**（結合セルは空で埋める。左上をポインタ）。合わなければ（1 セル・1 列・ぎざぎざ）**文字**として 8〜10 へ（セルの絵は貼らない） | clipboard.js（parseHtmlTable・paste） |
-| 4 | text/plain がこのタブの直前の表コピーの TSV と同じ（ファイルなし） | VThink の箱（元の表に戻す） | clipboard.js:423-425 |
+| 4 | text/plain がこのタブの直前の表コピーの TSV と同じ（コピーの PNG がファイルとして一緒にあってもよい） | VThink の箱（元の表に戻す） | clipboard.js:423-425 |
 | 5 | text/plain もファイルも無く、メモリにコピーがある | メモリのコピー | clipboard.js:426-428 |
 | 6 | text/plain が表の規則に合う（2 列以上・全行同じ列数。`VT.Table.isGrid`） | **表**（ファイルより優先＝Excel の絵は捨てる） | attachments.js → table.js parseTSV |
 | 7 | ファイル・画像がある | 添付（中心をポインタ） | attachments.js:278-284 |
