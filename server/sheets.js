@@ -25,6 +25,7 @@ const MAX_TITLE = 100;
 
 function create(env) {
   const { SHEETS_DIR, SHEET_RE, sheets, controlToken } = env;
+  const canon = env.canonSheet || ((id) => id); // case-insensitive ids (C-05)
 
   function json(res, code, obj) {
     res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -64,7 +65,10 @@ function create(env) {
       out.set(id, { id, title: readTitle(id), mtime: st.mtimeMs, size: st.size });
     }
     for (const id of sheets.keys()) if (!out.has(id)) out.set(id, { id, title: readTitle(id), mtime: Date.now(), size: 0 });
-    return Array.from(out.values()).sort((a, b) => b.mtime - a.mtime || (a.id < b.id ? -1 : 1));
+    // one entry per sheet whatever the case (C-05: two spellings are one sheet; the open one / the first found wins)
+    const seen = new Map();
+    for (const [id, v] of out) { const k = id.toLowerCase(); if (!seen.has(k) || sheets.has(id)) seen.set(k, v); }
+    return Array.from(seen.values()).sort((a, b) => b.mtime - a.mtime || (a.id < b.id ? -1 : 1));
   }
 
   function normTitle(t) { return String(t || '').normalize('NFC').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE); }
@@ -138,6 +142,7 @@ function create(env) {
     let b;
     try { b = JSON.parse(body.toString('utf8')); } catch (e) { throw httpErr(400, 'bad json'); }
     if (!b || !SHEET_RE.test(String(b.from)) || !SHEET_RE.test(String(b.to)) || !Array.isArray(b.hashes)) throw httpErr(400, 'bad request');
+    b.from = canon(String(b.from)); b.to = canon(String(b.to));
     if (!fs.existsSync(path.join(SHEETS_DIR, b.to + '.yjs'))) throw httpErr(404, 'no such sheet');
     const r = copyBlobs(b.from, b.hashes.filter((h) => typeof h === 'string' && HASH_RE.test(h)), b.to);
     return { copied: r.copied, missing: r.missing };

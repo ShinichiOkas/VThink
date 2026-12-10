@@ -89,7 +89,25 @@ const sheets = new Map(); // name -> Sheet
 
 function sheetFile(name) { return path.join(SHEETS_DIR, name + '.yjs'); }
 
+// Sheet ids are case-insensitive (C-05): Windows file names are, so /s/default and /s/Default must be ONE Y.Doc, not two documents
+// fighting over default.yjs. The canonical spelling is the one that already exists (an open sheet, else a file on disk), else as given
+// (the same rule as 新規シート, which keeps the typed case but refuses a case-insensitive duplicate: server/sheets.js).
+function canonSheet(name) {
+  if (sheets.has(name)) return name;
+  const lower = String(name).toLowerCase();
+  for (const k of sheets.keys()) if (k.toLowerCase() === lower) return k;
+  let names = [];
+  try { names = fs.readdirSync(SHEETS_DIR); } catch (e) { /* no directory yet */ }
+  for (const f of names) {
+    if (!f.endsWith('.yjs')) continue;
+    const id = f.slice(0, -4);
+    if (SHEET_RE.test(id) && id.toLowerCase() === lower) return id;
+  }
+  return name;
+}
+
 function getSheet(name) {
+  name = canonSheet(name);
   let s = sheets.get(name);
   if (s) return s;
   const doc = new Y.Doc();
@@ -241,9 +259,9 @@ function whoOf(sheetName, wsSet) {
   }
   return {};
 }
-const share = require('./share').create({ opts, SHEET_RE, WEB, TYPES, VENDOR_JS, handleBlob, handleThumb, handleLink, sendFile, pingBody, whoOf, onConnection });
+const share = require('./share').create({ opts, SHEET_RE, canonSheet, WEB, TYPES, VENDOR_JS, handleBlob, handleThumb, handleLink, sendFile, pingBody, whoOf, onConnection });
 
-const sheetsApi = require('./sheets').create({ SHEETS_DIR, SHEET_RE, sheets, controlToken: () => share.controlToken }); // host page only: list / create sheets
+const sheetsApi = require('./sheets').create({ SHEETS_DIR, SHEET_RE, sheets, canonSheet, controlToken: () => share.controlToken }); // host page only: list / create sheets
 
 // A request can never stop the server: a malformed URL is a 400, any other failure answers that request with a 500 (C-01 / B-02:
 // a guest-written attachment hash like "%E0%A4%A" made the host page ask for /blob/%E0%A4%A and decodeURIComponent threw).
@@ -260,6 +278,9 @@ function handleHttp(req, res) {
   if (!share.loopbackHostOk(req)) { res.writeHead(403, { 'Content-Type': 'text/plain' }); res.end('forbidden host'); return; } // DNS rebinding / cross-site
   let p;
   try { p = decodeURIComponent(url.pathname); } catch (e) { res.writeHead(400, { 'Content-Type': 'text/plain' }); res.end('bad url'); return; }
+  // "?sheet=" (attachments, thumbnails, link pictures) names the sheet in its canonical case (C-05)
+  const qs = url.searchParams.get('sheet');
+  if (qs && SHEET_RE.test(qs)) { const c = canonSheet(qs); if (c !== qs) url.searchParams.set('sheet', c); }
   if (share.handleControl(req, res, p)) return;
   if (sheetsApi.handle(req, res, p)) return;
   if (handleBlob(req, res, p, url)) return;
@@ -279,6 +300,8 @@ function handleHttp(req, res) {
   const m = /^\/s\/([^/]+)\/?$/.exec(p);
   if (m) {
     if (!SHEET_RE.test(m[1])) { res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('bad sheet name (use A-Z a-z 0-9 _ -)'); return; }
+    const c = canonSheet(m[1]);
+    if (c !== m[1]) { res.writeHead(302, { Location: '/s/' + c + url.search, 'Cache-Control': 'no-store' }); res.end(); return; } // /s/Default -> /s/default (C-05)
     sendFile(res, path.join(WEB, 'index.html'));
     return;
   }
@@ -291,7 +314,7 @@ const wss = new WebSocketServer({ noServer: true });
 server.on('upgrade', (req, socket, head) => {
   const m = /^\/ws\/([^/?]+)/.exec(req.url || '');
   if (!m || !SHEET_RE.test(m[1]) || !share.loopbackHostOk(req)) { socket.destroy(); return; }
-  wss.handleUpgrade(req, socket, head, (ws) => { share.noteHostWs(ws); onConnection(ws, m[1], { kind: 'host' }); });
+  wss.handleUpgrade(req, socket, head, (ws) => { share.noteHostWs(ws); onConnection(ws, canonSheet(m[1]), { kind: 'host' }); });
 });
 
 function openBrowser(url) {
