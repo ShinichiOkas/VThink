@@ -12,16 +12,21 @@
 //                    Host only. Sheet settings and named styles are merged in (the file's keys win) and are NOT part of the undo step.
 //   add (取り込む)   all ids are made new (nothing of the sheet is overwritten), the picture is moved to the view centre /
 //                    drop point, the new boxes are selected, ONE Ctrl+Z step. Guests may do it.
-//   attachments      bytes live in the host's blob store (content-addressed). Small ones (<= 10 MB each, 48 MB in all) are
-//                    embedded as base64 in "attachments"; bigger ones stay references (hash) and need the same host blob.
+//   attachments      bytes live in the host's blob store (content-addressed). EVERY attachment the page can read is embedded as
+//                    base64 in "attachments" (host and guest alike: the file alone brings the pictures / files back in any sheet, on
+//                    any host). Only past EMBED_ALL in all (what a browser can still read back as one file) the rest stays a reference
+//                    (hash); loading a reference fetches it from the file's own sheet of the same host when it can.
 var VT = window.VT || (window.VT = {});
 
 VT.SaveLoad = (function () {
   var FORMAT = 'vthink-sheet', VERSION = 1;
   var CORE_MAPS = ['nodes', 'contents', 'edges', 'settings', 'styles'];
-  var MAX_FILE_BYTES = 96 * 1024 * 1024; // text of the whole file
+  // A file is read back as ONE string (Chrome: at most ~512 M characters), so the whole file stays under 500 MB and the embedded
+  // attachments under 360 MB (base64 = 4/3 of the bytes -> 480 MB of text). A single blob is at most 50 MB on the host.
+  var MAX_FILE_BYTES = 500 * 1024 * 1024; // text of the whole file
   var MAX_ENTITIES = 60000;
-  var EMBED_ONE = 10 * 1024 * 1024, EMBED_ALL = 48 * 1024 * 1024;
+  var EMBED_ALL = 360 * 1024 * 1024;
+  var SHEET_RE = /^[A-Za-z0-9_-]{1,64}$/;
   var HASH_RE = /^[0-9a-f]{64}$/;
   var BAD_KEYS = { '__proto__': 1, 'constructor': 1, 'prototype': 1 };
 
@@ -64,11 +69,18 @@ VT.SaveLoad = (function () {
   }
 
   // Every blob (content hash, uploaded icon) the file refers to
+  // An imported SVG icon is "b:<hash>" in its CONTENT's `icon` (icons.js); old data may hold it in the node's `icon`. Both are blobs.
+  function iconHash(v) { return typeof v === 'string' && v.indexOf('b:') === 0 && HASH_RE.test(v.slice(2)) ? v.slice(2) : null; }
   function blobHashes(nodes, contents) {
     var h = {};
-    contents.forEach(function (c) { if (typeof c.hash === 'string' && HASH_RE.test(c.hash)) h[c.hash] = c; });
+    contents.forEach(function (c) {
+      if (typeof c.hash === 'string' && HASH_RE.test(c.hash)) h[c.hash] = c;
+      var ih = iconHash(c.icon);
+      if (ih) h[ih] = h[ih] || { name: (c.text ? String(c.text).split('\n')[0] : 'icon') + '.svg', mime: 'image/svg+xml' };
+    });
     nodes.forEach(function (n) {
-      if (typeof n.icon === 'string' && n.icon.indexOf('b:') === 0 && HASH_RE.test(n.icon.slice(2))) h[n.icon.slice(2)] = h[n.icon.slice(2)] || { name: n.label || 'icon.svg' };
+      var ih = iconHash(n.icon);
+      if (ih) h[ih] = h[ih] || { name: n.label || 'icon.svg', mime: 'image/svg+xml' };
     });
     return h;
   }
@@ -166,10 +178,11 @@ VT.SaveLoad = (function () {
     return a;
   }
 
-  // Fetch the blobs the sheet uses and embed the small ones. Resolves the file object (stats in file._stats, not serialized).
+  // Fetch the blobs the sheet uses and embed them (all of them, up to EMBED_ALL in all). Resolves the file object
+  // (stats in file._stats, not serialized: embedded / tooBig = over EMBED_ALL, a reference only / missing = could not be read).
   function embed(app, file) {
     var hashes = file._hashes; delete file._hashes;
-    var list = Object.keys(hashes).sort(), total = 0, att = {}, embedded = 0, refs = 0, missing = 0;
+    var list = Object.keys(hashes).sort(), total = 0, att = {}, embedded = 0, tooBig = 0, missing = 0;
     var p = Promise.resolve();
     list.forEach(function (h) {
       p = p.then(function () {
@@ -177,13 +190,13 @@ VT.SaveLoad = (function () {
         var declared = typeof info.size === 'number' ? info.size : 0;
         var entry = { name: info.name || null, mime: info.mime || null, size: declared || null, embedded: false };
         att[h] = entry;
-        if (declared > EMBED_ONE || total + declared > EMBED_ALL) { refs++; return null; }
+        if (total + declared > EMBED_ALL) { tooBig++; return null; }
         return fetch('/blob/' + h + '?sheet=' + encodeURIComponent(app.sheet)).then(function (r) {
           if (!r.ok) { missing++; return null; }
           return r.arrayBuffer();
         }).then(function (buf) {
           if (!buf) return;
-          if (buf.byteLength > EMBED_ONE || total + buf.byteLength > EMBED_ALL) { refs++; entry.size = buf.byteLength; return; }
+          if (total + buf.byteLength > EMBED_ALL) { tooBig++; entry.size = buf.byteLength; return; }
           total += buf.byteLength;
           entry.size = buf.byteLength; entry.encoding = 'base64'; entry.data = b64(buf); entry.embedded = true; embedded++;
         }, function () { missing++; });
@@ -191,34 +204,50 @@ VT.SaveLoad = (function () {
     });
     return p.then(function () {
       if (list.length) file.attachments = att;
-      Object.defineProperty(file, '_stats', { value: { embedded: embedded, refs: refs, missing: missing }, enumerable: false });
+      Object.defineProperty(file, '_stats', { value: { embedded: embedded, tooBig: tooBig, missing: missing, refs: tooBig + missing }, enumerable: false });
       return file;
     });
   }
 
-  // Readable JSON: a few lines of header, then one entry (box / content / line) per line.
-  function toText(file) {
-    var parts = [], keys = Object.keys(file);
-    keys.forEach(function (k) {
-      var v = file[k], s;
+  // Readable JSON: a few lines of header, then one entry (box / content / line / attachment) per line.
+  // As a list of string PARTS (each attachment's base64 is its own part): the whole file can be bigger than one JS string may be.
+  function toParts(file) {
+    var out = ['{\n'], keys = Object.keys(file);
+    keys.forEach(function (k, ki) {
+      var v = file[k];
+      out.push('  ' + JSON.stringify(k) + ': ');
       if ((k === 'nodes' || k === 'contents' || k === 'edges') && Array.isArray(v)) {
-        s = v.length ? '[\n' + v.map(function (e) { return '    ' + JSON.stringify(e); }).join(',\n') + '\n  ]' : '[]';
+        out.push(v.length ? '[\n' + v.map(function (e) { return '    ' + JSON.stringify(e); }).join(',\n') + '\n  ]' : '[]');
       } else if (k === 'attachments' && v) {
         var hs = Object.keys(v);
-        s = hs.length ? '{\n' + hs.map(function (h) { return '    ' + JSON.stringify(h) + ': ' + JSON.stringify(v[h]); }).join(',\n') + '\n  }' : '{}';
-      } else s = JSON.stringify(v, null, 2).replace(/\n/g, '\n  ');
-      parts.push('  ' + JSON.stringify(k) + ': ' + s);
+        if (!hs.length) out.push('{}');
+        else {
+          out.push('{\n');
+          hs.forEach(function (h, i) {
+            var a = v[h], data = typeof a.data === 'string' ? a.data : null, rest = {};
+            Object.keys(a).forEach(function (kk) { if (kk !== 'data') rest[kk] = a[kk]; });
+            var head = JSON.stringify(rest);
+            if (data === null) out.push('    ' + JSON.stringify(h) + ': ' + head);
+            else { out.push('    ' + JSON.stringify(h) + ': ' + head.slice(0, -1) + (head.length > 2 ? ',' : '') + '"data":"'); out.push(data); out.push('"}'); } // base64: nothing to escape
+            out.push(i < hs.length - 1 ? ',\n' : '\n');
+          });
+          out.push('  }');
+        }
+      } else out.push(JSON.stringify(v, null, 2).replace(/\n/g, '\n  '));
+      out.push(ki < keys.length - 1 ? ',\n' : '\n');
     });
-    return '{\n' + parts.join(',\n') + '\n}\n';
+    out.push('}\n');
+    return out;
   }
+  function toText(file) { return toParts(file).join(''); }
 
   function stamp(d) {
     function p(n) { return (n < 10 ? '0' : '') + n; }
     return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate());
   }
 
-  function download(name, text) {
-    var blob = new Blob([text], { type: 'application/json' });
+  function download(name, parts) {
+    var blob = new Blob(Array.isArray(parts) ? parts : [parts], { type: 'application/json' });
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
     a.href = url; a.download = name;
@@ -385,16 +414,31 @@ VT.SaveLoad = (function () {
     return Object.keys(tn).map(function (k) { return tn[k]; });
   }
 
-  // the blob of every embedded attachment goes to the host first (content addressed: re-sending is harmless)
-  function uploadAttachments(app, atts) {
-    var hashes = Object.keys(atts).filter(function (h) { return atts[h].data; }), fail = 0, p = Promise.resolve();
-    hashes.forEach(function (h) {
+  // The blob of every attachment goes to this sheet's store first (content addressed: re-sending is harmless). Embedded ones from
+  // the file; a reference only (an older file: over 10 MB was not embedded; or over EMBED_ALL) from the file's own sheet on this host
+  // (the host's page may read any sheet; a guest only its own). Resolves the number of attachments this sheet still lacks.
+  function uploadAttachments(app, atts, srcSheet) {
+    var fail = 0, p = Promise.resolve();
+    function post(h, bytes) {
+      return fetch('/blob?sheet=' + encodeURIComponent(app.sheet), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) { if (!j || j.hash !== h) fail++; }, function () { fail++; });
+    }
+    function getBlob(sheet, h) {
+      return fetch('/blob/' + h + '?sheet=' + encodeURIComponent(sheet)).then(function (r) { return r.ok ? r.arrayBuffer() : null; }, function () { return null; });
+    }
+    Object.keys(atts).forEach(function (h) {
       p = p.then(function () {
         var bytes;
-        try { bytes = unb64(atts[h].data); } catch (e) { fail++; return null; }
-        return fetch('/blob?sheet=' + encodeURIComponent(app.sheet), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes })
-          .then(function (r) { return r.ok ? r.json() : null; })
-          .then(function (j) { if (!j || j.hash !== h) fail++; }, function () { fail++; });
+        if (atts[h].data) {
+          try { bytes = unb64(atts[h].data); } catch (e) { fail++; return null; }
+          return post(h, bytes);
+        }
+        var other = typeof srcSheet === 'string' && SHEET_RE.test(srcSheet) && srcSheet !== app.sheet;
+        return (other ? getBlob(srcSheet, h) : Promise.resolve(null)).then(function (buf) {
+          if (buf) return post(h, buf);
+          return getBlob(app.sheet, h).then(function (mine) { if (!mine) fail++; }); // already here (the same sheet)?
+        });
       });
     });
     return p.then(function () { return fail; });
@@ -493,6 +537,15 @@ VT.SaveLoad = (function () {
       return fetch('/api/share/state', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) { return j.role === 'guest'; }, function () { return false; });
     }
 
+    // what the toast says about the attachments of a saved file
+    function embedNote(st) {
+      var bits = [];
+      if (st.embedded) bits.push('添付 ' + st.embedded + ' 件を同梱');
+      if (st.tooBig) bits.push('添付 ' + st.tooBig + ' 件は合計が大きすぎて入れられず参照のみ');
+      if (st.missing) bits.push('添付 ' + st.missing + ' 件は読み出せず入っていません');
+      return bits.length ? '（' + bits.join('・') + '）' : '';
+    }
+
     // ----- save -----
     S.save = function () {
       if (busy) return Promise.resolve(false);
@@ -502,9 +555,8 @@ VT.SaveLoad = (function () {
       if (nHint) app.toast('保存しています…（添付 ' + nHint + ' 件を読み込み中）');
       return embed(app, file).then(function (f) {
         var name = app.sheet + '-' + stamp(new Date()) + '.vthink.json';
-        download(name, toText(f));
-        var st = f._stats, note = '';
-        if (st.refs || st.missing) note = '（添付 ' + (st.refs + st.missing) + ' 件は参照のみ）';
+        download(name, toParts(f));
+        var st = f._stats, note = embedNote(st);
         app.toast('保存しました: ' + name + '（箱 ' + f.nodes.length + '・線 ' + f.edges.length + '）' + note);
         S.last = { name: name, nodes: f.nodes.length, edges: f.edges.length, stats: st };
         return true;
@@ -528,12 +580,12 @@ VT.SaveLoad = (function () {
           .then(function (h) { return { handle: h }; }, function (e) { return e && e.name === 'AbortError' ? { cancelled: true } : { handle: null }; });
       } catch (e) { return Promise.resolve({ handle: null }); }
     }
-    function writeTarget(target, fileName, text) {
-      if (!target.handle) { download(fileName, text); return Promise.resolve({ name: fileName, picker: false }); }
+    function writeTarget(target, fileName, parts) {
+      if (!target.handle) { download(fileName, parts); return Promise.resolve({ name: fileName, picker: false }); }
       return target.handle.createWritable().then(function (w) {
-        return w.write(text).then(function () { return w.close(); });
+        return w.write(new Blob(parts, { type: 'application/json' })).then(function () { return w.close(); });
       }).then(function () { return { name: target.handle.name || fileName, picker: true }; }, function () {
-        download(fileName, text); // the chosen place could not be written: fall back to a download
+        download(fileName, parts); // the chosen place could not be written: fall back to a download
         return { name: fileName, picker: false };
       });
     }
@@ -552,9 +604,8 @@ VT.SaveLoad = (function () {
         var nHint = Object.keys(file._hashes).length;
         if (nHint) app.toast('保存しています…（添付 ' + nHint + ' 件を読み込み中）');
         return embed(app, file).then(function (f) {
-          return writeTarget(target, fileName, toText(f)).then(function (w) {
-            var st = f._stats, note = '';
-            if (st.refs || st.missing) note = '（添付 ' + (st.refs + st.missing) + ' 件は参照のみ）';
+          return writeTarget(target, fileName, toParts(f)).then(function (w) {
+            var st = f._stats, note = embedNote(st);
             app.toast('保存しました: ' + w.name + '（' + (part ? '選択部分 ' : '') + '箱 ' + f.nodes.length + '・線 ' + f.edges.length + '）' + note);
             S.last = { name: w.name, picker: w.picker, part: part, nodes: f.nodes.length, edges: f.edges.length, stats: st };
             return true;
@@ -610,11 +661,11 @@ VT.SaveLoad = (function () {
             if (!confirm('「' + r.name + '」（' + summary(r.parsed) + '）を開きます。\n現在のシート（箱 ' + cur.nodes + '・線 ' + cur.edges + '）の内容は置き換えられます（参加している全員の画面が置き換わります。Ctrl+Z で元に戻せます）。\nよろしいですか？')) return false;
           }
           app.toast('読み込んでいます…');
-          return uploadAttachments(app, r.parsed.file.attachments).then(function (failed) {
+          return uploadAttachments(app, r.parsed.file.attachments, r.parsed.file.sheetName).then(function (failed) {
             applyReplace(app, r.parsed);
             fit();
             app.requestRender();
-            app.toast('「' + r.name + '」を開きました（' + summary(r.parsed) + '）' + after(r.parsed) + (failed ? '（添付 ' + failed + ' 件を送れませんでした）' : ''));
+            app.toast('「' + r.name + '」を開きました（' + summary(r.parsed) + '）' + after(r.parsed) + (failed ? '（添付 ' + failed + ' 件をこのシートに送れませんでした）' : ''));
             return true;
           });
         });
@@ -625,12 +676,12 @@ VT.SaveLoad = (function () {
     S.importFile = function (file, clientPt) {
       return readFile(file).then(function (r) {
         var at = clientPt ? VT.Attach.clientToWorld(clientPt) : VT.Attach.clientToWorld(null);
-        return uploadAttachments(app, r.parsed.file.attachments).then(function (failed) {
+        return uploadAttachments(app, r.parsed.file.attachments, r.parsed.file.sheetName).then(function (failed) {
           var ids = applyImport(app, r.parsed, at);
           app.sel.clear();
           ids.forEach(function (id) { app.sel.add('node', id); });
           app.requestRender();
-          app.toast('「' + r.name + '」を取り込みました（' + summary(r.parsed) + '）' + after(r.parsed) + (failed ? '（添付 ' + failed + ' 件を送れませんでした）' : '') + '。Ctrl+Z で取り消せます');
+          app.toast('「' + r.name + '」を取り込みました（' + summary(r.parsed) + '）' + after(r.parsed) + (failed ? '（添付 ' + failed + ' 件をこのシートに送れませんでした）' : '') + '。Ctrl+Z で取り消せます');
           return true;
         });
       }).catch(function (e) { fail(file.name || 'file', e); return false; });
@@ -707,7 +758,7 @@ VT.SaveLoad = (function () {
     return S;
   }
 
-  var api = { FORMAT: FORMAT, VERSION: VERSION, snapshot: snapshot, snapshotPart: snapshotPart, buildState: buildState, embed: embed, toText: toText, parse: parse, install: install, applyReplace: applyReplace, applyImport: applyImport };
+  var api = { FORMAT: FORMAT, VERSION: VERSION, iconHash: iconHash, snapshot: snapshot, snapshotPart: snapshotPart, buildState: buildState, embed: embed, toText: toText, toParts: toParts, parse: parse, install: install, applyReplace: applyReplace, applyImport: applyImport };
   return api;
 })();
 

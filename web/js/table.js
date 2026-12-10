@@ -196,7 +196,16 @@ VT.Table = {
     return out;
   },
 
-  // Tab-separated text (Excel / sheets clipboard) -> array of rows of strings; null when it is not a table.
+  // The rule for "pasted text is a table" (agreed 2026-12-10, docs/clipboard.md): at least 2 columns and every row has the same
+  // number of columns. A single cell (1 x 1, also Excel's one-cell HTML table) and a single column are text; tab-indented code
+  // (rows of different lengths) is text.
+  isGrid: function (rows) {
+    if (!rows || !rows.length) return false;
+    var nc = rows[0].length;
+    return nc >= 2 && rows.every(function (r) { return r.length === nc; });
+  },
+
+  // Tab-separated text (Excel / sheets clipboard) -> array of rows of strings; null when it is not a table (isGrid).
   // Handles "quoted" fields (a quoted field may hold tabs and line breaks, "" = a quote).
   parseTSV: function (text) {
     text = String(text).replace(/\r\n?/g, '\n');
@@ -214,7 +223,7 @@ VT.Table = {
     }
     if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
     while (rows.length && rows[rows.length - 1].every(function (c) { return c === ''; })) rows.pop();
-    if (!rows.length) return null;
+    if (!VT.Table.isGrid(rows)) return null;
     return rows;
   },
 
