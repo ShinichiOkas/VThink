@@ -171,7 +171,12 @@ VT.toYMap = toYMap;
 //   {type:'batch', ops:[...]}              (stage 3) several ops in one transaction = one undo step
 VT.Model.prototype.apply = function (op) {
   var self = this;
-  this.ydoc.transact(function () { self.applyOne(op); }, VT.LOCAL);
+  this.ydoc.transact(function () {
+    // table cell <-> node sync (cellsync.js): the mirrored side is written in the SAME transaction = the same Ctrl+Z step
+    var snap = VT.CellSync && VT.CellSync.wants(op) ? VT.CellSync.snapshot(self) : null;
+    self.applyOne(op);
+    if (snap) VT.CellSync.reconcile(self, snap);
+  }, VT.LOCAL);
 };
 
 VT.Model.prototype.applyOne = function (op) {

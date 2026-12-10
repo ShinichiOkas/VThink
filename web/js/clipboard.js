@@ -611,9 +611,11 @@ VT.Clipboard = (function () {
       app.editor.commit();
       app.history.mark();
       ydoc.transact(function () {
+        var snap = VT.CellSync && newEdges.length ? VT.CellSync.snapshot(app.model) : null;
         newContents.forEach(function (c) { YC.set(c.id, toYEntity(c)); });
         newNodes.forEach(function (nn) { YN.set(nn.id, toYEntity(nn)); });
         newEdges.forEach(function (e) { YE.set(e.id, toYEntity(e)); });
+        if (snap) VT.CellSync.reconcile(app.model, snap); // a pasted line between a cell and a node syncs again (cellsync.js)
       }, VT.LOCAL);
       app.history.mark();
       app.sel.clear();
