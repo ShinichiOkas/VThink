@@ -44,6 +44,7 @@ var VT = window.VT || (window.VT = {});
   app.redo = function () { app.editor.commit(); app.sel.clear(); app.history.mark(); return app.history.redo(); };
 
   var view = new VT.View(svg);
+  app.view = view; // clipimage.js draws the selection once more (zoom 1, nothing selected) to make its picture
   var raf = 0;
   app.requestRender = function () {
     view.render(app);

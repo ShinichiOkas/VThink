@@ -109,11 +109,14 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 
 システムのクリップボードの形式:
 
-| 選択 | text/plain | text/html |
-| --- | --- | --- |
-| 表を含まない | `vthink-clip:` + JSON（シートファイル形式＋`clip` 見出し） | 件数の要約だけ |
-| 表を含む（複数なら最初の表） | 表の TSV（Excel 流儀。`"` 囲み・CRLF） | `<table>`（セル内改行は `mso-data-placement:same-cell`・背景色つき）。VThink の中身は `<table data-vthink-clip="base64">` |
-| 表のセル・行・列だけ | 選んだ範囲の TSV | その範囲の `<table>`（VThink の中身なし） |
+| 選択 | image/png | text/plain | text/html |
+| --- | --- | --- | --- |
+| 表を含まない | 選択の絵（倍率 100 % の 3 倍・白地・余白 12 px。web/js/clipimage.js） | 箱の文字（1 行ずつ） | `<img src="data:image/png…" data-vthink-clip="base64">`（PNG ができるまでは `<span data-vthink-clip>`） |
+| 表を含む（複数なら最初の表） | 選択の絵 | 表の TSV（Excel 流儀。`"` 囲み・CRLF） | `<table>`（セル内改行は `mso-data-placement:same-cell`・背景色つき）。VThink の中身は `<table data-vthink-clip="base64">` |
+| 表のセル・行・列だけ | なし | 選んだ範囲の TSV | その範囲の `<table>`（VThink の中身なし） |
+| 右クリック「画像としてコピー（PNG）」 | 選択の絵 | なし | なし |
+
+- 2026-12-10（師匠「選択したオブジェクトを高解像度のPNGとしてCTRL＋Cでコピー。他のアプリにペーストできるようにして」）: PNG を足し、VThink の中身を text/plain から text/html の属性へ移した。古い `vthink-clip:` の文字も貼れる。詳細は `docs/clipboard.md`「画像（PNG）」。
 
 - 添付: blob はシートごと。同じホストの別シートへは元のシートから取って送る。小さい添付（1 件 4 MB・合計 12 MB まで）はコピーの直後にクリップボードへ base64 で埋め込み直し、別 PC のホストにも届く。
 - 同じタブのメモリにも直近のコピーを持つ。クリップボードが空・読めないときはそれで貼る。
@@ -130,7 +133,7 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 | 1 | text/plain が `vthink-clip:` で始まる | VThink の箱（左上をポインタ） | clipboard.js:413-415 |
 | 2 | text/html に `data-vthink-clip` | VThink の箱（表＋他の箱） | clipboard.js:416-419 |
 | 3 | text/html に `<table>` があり、本文が表だけ、または text/plain が表（下の規則） | 表の規則（2 列以上・全行同じ列数）に合えば**表**（結合セルは空で埋める。左上をポインタ）。合わなければ（1 セル・1 列・ぎざぎざ）**文字**として 8〜10 へ（セルの絵は貼らない） | clipboard.js（parseHtmlTable・paste） |
-| 4 | text/plain がこのタブの直前の表コピーの TSV と同じ（ファイルなし） | VThink の箱（元の表に戻す） | clipboard.js:423-425 |
+| 4 | text/plain がこのタブの直前の表コピーの TSV と同じ（コピーの PNG がファイルとして一緒にあってもよい） | VThink の箱（元の表に戻す） | clipboard.js:423-425 |
 | 5 | text/plain もファイルも無く、メモリにコピーがある | メモリのコピー | clipboard.js:426-428 |
 | 6 | text/plain が表の規則に合う（2 列以上・全行同じ列数。`VT.Table.isGrid`） | **表**（ファイルより優先＝Excel の絵は捨てる） | attachments.js → table.js parseTSV |
 | 7 | ファイル・画像がある | 添付（中心をポインタ） | attachments.js:278-284 |
