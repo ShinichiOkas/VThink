@@ -496,6 +496,7 @@ VT.SaveLoad = (function () {
     app.history.mark();
     var ids = [];
     ydoc.transact(function () {
+      var snap = VT.CellSync && f.edges.length ? VT.CellSync.snapshot(app.model) : null;
       f.contents.forEach(function (c) {
         var o = remapDeep(c, map, ''); o.id = map[c.id];
         C.set(o.id, toYEntity(o));
@@ -517,6 +518,7 @@ VT.SaveLoad = (function () {
         if (ystyles.has(key)) { if (JSON.stringify(ystyles.get(key)) === JSON.stringify(s)) return; key = VT.newId('st'); if (s && typeof s === 'object') s = Object.assign({}, s, { id: key }); }
         ystyles.set(key, s);
       });
+      if (snap) VT.CellSync.reconcile(app.model, snap); // an imported line between a cell and a node syncs (cellsync.js)
     }, VT.LOCAL);
     app.history.mark();
     return ids;
