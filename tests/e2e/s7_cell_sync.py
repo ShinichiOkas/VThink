@@ -12,8 +12,11 @@ Alice (host) and Bob (guest), real mouse and keys:
   6. the node emptied -> it goes back to "no name" and the cell is emptied (never the literal "no name" in a cell).
   6b. a second box on the same cell: the cell and the first box take its value (all on one cell stay equal).
   7. delete the line -> no more sync for that box (values stay); the other box on the cell still follows.
+  7b. move a line's end from one cell onto another: the new cell takes the node's value; the old cell no longer drives it.
   8. save (JSON) -> open on a new sheet: the line still ends on the cell and the sync works there.
   9. copy the table + the box (click, Shift+click, Ctrl+C) and paste (Ctrl+V): the pasted cell and the pasted box sync with each other.
+  10. the selection's part file (what 選択部分を名前を付けて保存 writes) -> ファイルを取り込む on an empty sheet: the imported copies sync.
+Bob joins through the share URL (an invited guest).
 
 Run: .venv\\Scripts\\python tests/e2e/s7_cell_sync.py     (screenshots: tests/e2e/out/s7_cellsync_*.png)
 """
@@ -31,6 +34,8 @@ from stage1_smoke import OUT, check, step, wait_editor
 from stage3_groups import box, click_empty, make_box, node_id, wait_js, watch_errors, errors
 from stage5_table import cell_id, create_table, drag, edge_list, edge_dom, edit_cell, handle_pt, part_rect, prect, text
 from s7_saveload import pick, save_via_menu
+from s6_invite import start_via_ui
+from s6_edge_reconnect import end_handle
 
 SHEET = "cellsync"
 VIEW = {"width": 1600, "height": 1000}
@@ -101,7 +106,7 @@ def run():
     tmp = tempfile.mkdtemp(prefix="vthink-cellsync-")
     work = Path(tmp) / "files"
     work.mkdir()
-    host = Host(tmp + "/data").start()
+    host = Host(tmp + "/data", extra_args=["--share-bind", "127.0.0.1", "--share-test"]).start()
     url = host.sheet_url(SHEET)
     browser = None
     with sync_playwright() as pw:
@@ -114,7 +119,10 @@ def run():
             watch_errors(pa, "Alice")
             watch_errors(pb, "Bob")
             join(pa, url, "Alice")
-            join(pb, url, "Bob")
+            share_url = start_via_ui(pa)  # Bob comes in as an invited GUEST through the share URL
+            pa.click("#share-close-on")
+            join(pb, share_url, "Bob")
+            check(pb.locator("#guest-badge").is_visible(), "Bob is a guest")
 
             step("1. Alice makes a 3x3 table and types Apple / Banana")
             tid = create_table(pa, 200, 200)
@@ -206,6 +214,26 @@ def run():
             check(text(pb, n1) == "Kiwi", "Bob's disconnected box stays Kiwi")
             shot(pa, "04_disconnected")
 
+            step("7b. move the Kiwi box's line end from the Fig cell onto the Lime cell: the new cell takes the box's value, the old one stops")
+            cC = cell_id(pa, tid, 2, 0)
+            click_empty(pa)
+            edit_cell(pa, cC, "Lime")
+            e3 = [e for e in edge_list(pa) if n3 in (e["a"], e["b"])][0]
+            end = "to" if e3["b"] == cA else "from"
+            pts = edge_dom(pa, e3["id"])
+            click_empty(pa)
+            pa.mouse.click((pts[0]["x"] + pts[-1]["x"]) / 2, (pts[0]["y"] + pts[-1]["y"]) / 2)
+            hp = end_handle(pa, e3["id"], end)
+            check(hp is not None, "the selected line shows its end handle on the cell")
+            cr = part_rect(pa, cC)
+            drag(pa, hp["x"], hp["y"], cr["cx"], cr["cy"], steps=14)
+            wait_js(pa, "([id, end, c]) => VT.app.model.edge(id)[end].nodeId === c", [e3["id"], end, cC])
+            check(wait_text(pa, cC, "Fig") == "Fig", f"the Lime cell took the box's value Fig ({text(pa, cC)!r})")
+            check(wait_text(pb, cC, "Fig") == "Fig", "Bob sees it")
+            retype_cell(pa, cA, "Mango")
+            time.sleep(0.5)
+            check(text(pa, cA) == "Mango" and text(pa, n3) == "Fig", f"the old cell no longer drives the box ({text(pa, n3)!r})")
+
             step("8. save -> open on a new sheet: the line is still on the cell and syncs")
             f1 = work / "cellsync.vthink.json"
             _, data, _ = save_via_menu(pa, f1)
@@ -248,6 +276,30 @@ def run():
             check(wait_text(pa, pnode, "Hazel") == "Hazel", f"editing the pasted cell updates the pasted box ({text(pa, pnode)!r})")
             check(text(pa, n2) == "Grape" and text(pa, cB) == "Grape", "the originals are untouched")
             shot(pa, "06_pasted")
+
+            step("10. selection save (the part file of the table + the box) -> ファイルを取り込む on an empty sheet: the imported copies sync")
+            click_empty(pa)
+            pa.mouse.click(tr["x"] + tr["w"] / 2, tr["y"] + 6)
+            pa.keyboard.down("Shift")
+            pa.mouse.click(bb["cx"], bb["cy"])
+            pa.keyboard.up("Shift")
+            # the part file exactly as 選択部分を名前を付けて保存 builds it (its save dialog is a native picker: the bytes are taken here)
+            part = pa.evaluate("() => { const f = VT.SaveLoad.snapshotPart(VT.app); delete f._hashes; return JSON.stringify(f); }")
+            pf = work / "part.vthink.json"
+            pf.write_text(part, encoding="utf-8")
+            pdata = json.loads(part)
+            check(any("#x:" in (e["from"]["nodeId"] + e["to"]["nodeId"]) for e in pdata["edges"]), "the part file keeps the line on the cell")
+            join(pa, host.sheet_url("cellsync3"), "Alice")
+            pick(pa, "file-import", pf)
+            wait_js(pa, "() => Object.keys(VT.app.model.doc.edges).length === 1")
+            ie = edge_list(pa)[0]
+            icell = ie["a"] if "#x:" in ie["a"] else ie["b"]
+            inode = ie["b"] if icell == ie["a"] else ie["a"]
+            check(text(pa, icell) == "Grape" and text(pa, inode) == "Grape", "imported: cell and box are both Grape")
+            click_empty(pa)
+            retype_cell(pa, icell, "Olive")
+            check(wait_text(pa, inode, "Olive") == "Olive", f"the imported box follows the imported cell ({text(pa, inode)!r})")
+            shot(pa, "07_imported")
 
             check(not errors, f"no page errors {errors}")
             print("\nS7 cell sync: ALL OK", flush=True)
