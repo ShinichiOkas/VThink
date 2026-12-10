@@ -5,6 +5,7 @@
 - ほかの領域（A 編集の核、C 共同編集・サーバ・安全・試験）は、この領域と交わる所だけ書く。
 - 出典: 意図 = `.pair-agent/requests/*.md`（師匠の原文）・`docs/spec-draft.md`・`docs/*-notes.md`・`docs/saveload-format.md`・`docs/clipboard.md`。振る舞い = コードと `tests/e2e`。
 - 記号: 「（実装が決めた）」= 依頼の原文が黙っていて、実装が決めたこと。
+- 2026-12-11 追記: 2026-12-10 に入った直しと機能（ゲストのファイル〈§1.13〉、壊れた hash、PNG のコピー、貼り付けの表の規則、ゲストの JSON 保存、シート id の大文字小文字、控え）を main `c262c20` のコードと試験に合わせた。`path:line` の行番号は、この追記で書いた所を除き作成時（main `8f0dce3`）のもの。`clipboard.js`・`saveload.js`・`attachments.js`・`server/main.js` などは行が増えたので、ずれている。
 
 ---
 
@@ -26,7 +27,8 @@
 
 **データ**
 - 中身（content）: `{kind:'image'|'file', hash, name, mime, size, w, h}`（w・h は絵の元の大きさ）。ノード: `type:'image'|'file'`、x・y・w・h。
-- バイトはノードを足す**前**に `POST /blob?sheet=<シート>` で送る（SHA-256 で名前が決まる。同じ中身は 1 つ）。置き場は `data/sheets/<シート>.blobs/<hash>`（**シートごと**）。
+- バイトはノードを足す**前**に `POST /blob?sheet=<シート>[&name=<ファイル名>]` で送る（SHA-256 で名前が決まる。同じ中身は 1 つ）。置き場は `data/sheets/<シート>.blobs/<hash>`（**シートごと**）。`name` はゲストのファイルをホストのダウンロードに写すときの名前（§1.13）。
+- `hash` は共有の図の中身なので、ゲストが何でも書ける。画面は `hash` が 64 桁の 16 進（`VT.Attach.okHash`）のときだけ URL にする。外れた添付は「壊れたファイル」のカード（「<名前> · 中身を読めません」）で描き、要求しない。ダブルクリック・取り出しは「このファイルは壊れています（中身の指し先が正しくありません）」のトースト（attachments.js `renderBroken`。C-01、試験 s8_bad_url）。
 - 配信 `GET /blob/<hash>?sheet=`: 先頭のバイトで png/jpeg/gif/webp と分かるものだけ画像として返し、ほかは `application/octet-stream`＋`Content-Disposition: attachment`＋`nosniff`（直接開いても実行されない）。
 
 ### 1.2 ファイルのサムネイル
@@ -45,6 +47,8 @@
 | pdf | 作らない（実装が決めた: 描画部品を同梱しない）。 |
 
 Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み取り専用・ウィンドウなし・マクロ強制無効・クリップボード不使用・1 件ずつ・60 秒で打ち切り。打ち切るのは自分が起動した Office だけ。中身の署名（zip / OLE / RTF）が拡張子と合うときだけ Office に渡す。設定「Office ファイルのサムネイルを作る」（ホストの画面の右クリック→表示。既定 ON。`data/settings.json` の `thumbsEnabled`）。Office が無ければ静かにアイコン。
+
+**ゲストが上げたファイルは Office に渡さない**（2026-12-10・師匠の判断。§1.13）: 中身の hash が「ゲストから」と記録されたファイルは、`GET /thumb/<hash>` が 404 `{state:'none', why:'guest'}` を返し、Office を起こさない。決め手は**ファイルの出どころ**で、頼んだのが誰かではない（ホストの画面から頼んでも同じ）。ホストがそのカードの右クリック「Office でサムネイルを作る（ゲストのファイル）」を選ぶと、そのファイルだけ作る（ホストの画面だけ。Office があって設定が ON のときだけ出る）。既に作った PNG はそのまま返す（server/thumbs.js `officeAllowed`）。
 
 キャッシュ: Office の PNG は `data/thumbs/<hash>.png`（期限なし）。失敗は `data/thumbs/<hash>.fail`（以後その中身は作らない）。ブラウザ側は中身ごとにページの寿命の間だけ持つ。
 
@@ -117,6 +121,7 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 | 右クリック「画像としてコピー（PNG）」 | 選択の絵 | なし | なし |
 
 - 2026-12-10（師匠「選択したオブジェクトを高解像度のPNGとしてCTRL＋Cでコピー。他のアプリにペーストできるようにして」）: PNG を足し、VThink の中身を text/plain から text/html の属性へ移した。古い `vthink-clip:` の文字も貼れる。詳細は `docs/clipboard.md`「画像（PNG）」。
+- PNG の作り方（web/js/clipimage.js）: 表示倍率に関係なく倍率 100 % の 3 倍。余白 12 px（100 % で）。背景は白。1 辺 8192 px か 3200 万画素を超えるときは収まるまで縮める。選択の枠・取っ手・ロックの印・化身の印・回転ハンドルは描かない。画像は data URL にして入れる。PNG にできなかったときは「画像（PNG）にできなかったため、ふつうのコピーだけにしました」と出て、文字と HTML だけが残る。試験 s7_clip_png、ゲストの Ctrl+C は s7_clipboard_guest。
 
 - 添付: blob はシートごと。同じホストの別シートへは元のシートから取って送る。小さい添付（1 件 4 MB・合計 12 MB まで）はコピーの直後にクリップボードへ base64 で埋め込み直し、別 PC のホストにも届く。
 - 同じタブのメモリにも直近のコピーを持つ。クリップボードが空・読めないときはそれで貼る。
@@ -176,10 +181,11 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 | --- | --- | --- |
 | 新規シート… | 名前（既定「無題 yyyy-mm-dd」、同じ日は「(2)」）→ ホストに空のシートを作って切り替え。今のシートは残る（常時保存なので保存確認なし）。 | 灰色 |
 | シートを開く ▶ | ホストのシート一覧（新しい順・40 件まで・今のシートに ✓）。 | 灰色 |
+| 控えから戻す… | ホストが自動で取ったこのシートの控え（時刻・理由・箱の数。新しい順）から 1 つ選んで「戻す」。図全体（nodes・contents・edges。スタイルは重ねる）をその控えで置き換え、全員の画面に届く。ホストの画面では Ctrl+Z 1 回で取り消せる。戻す直前の状態も控えになる。控えの取り方・残し方は C §1.4（2026-12-10、C-02。web/js/snapshots.js、試験 s8_snapshots） | 灰色（「控えから戻せるのはホストだけです」） |
 | 名前を付けて保存… Ctrl+Shift+S | 2 択（前回の選択を記憶）: **VThink のシートとして保存**＝Yjs の状態の複製＋添付をサーバ側でコピーし、新しいシートへ切り替え／**JSON ファイルに書き出す**＝`showSaveFilePicker` があれば本物の保存ダイアログ、無ければダウンロード。 | JSON だけ |
 | 選択部分を名前を付けて保存… | 同じ 2 択。選んだ箱＋グループ・枠の中身すべて＋両端が中にある線＋使う中身・添付。スタイルは含めない。左上を (80,120) に動かす。`partial:{of,nodes,edges}` が付く。 | JSON だけ |
 
-- シート ID は `A-Z a-z 0-9 _ -`（1〜64 字）。名前（タイトル）は自由な文字。名前がそのまま ID に使えて未使用なら ID、だめならサーバが ASCII の ID を作り、タイトルは `data/sheets/<ID>.meta.json` に持つ（Y.Doc には入れない）。同じタイトルは作れない（大文字小文字・NFC を無視して比べる）。
+- シート ID は `A-Z a-z 0-9 _ -`（1〜64 字）。大文字小文字は区別しない（2026-12-10、C-05）: 綴りの違う ID は同じ 1 枚で、既にある綴り（開いているシート、無ければディスクのファイル）が正になる。`/s/<別の綴り>` は正の綴りへ転送し、一覧にも 1 つだけ出る（server/main.js `canonSheet`、試験 s8_sheet_case）。名前（タイトル）は自由な文字。名前がそのまま ID に使えて未使用なら ID、だめならサーバが ASCII の ID を作り、タイトルは `data/sheets/<ID>.meta.json` に持つ（Y.Doc には入れない）。同じタイトルは作れない（大文字小文字・NFC を無視して比べる）。
 - 招待中に別のシートへ移っても、共有は元のシートのまま続く（C 領域）。
 - 名前の変更・シートの削除は無い（依頼にない）。
 
@@ -187,9 +193,11 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 
 | 口 | ホストの画面（127.0.0.1） | 招待の口（ゲスト） | 守り・上限 |
 | --- | --- | --- | --- |
-| `POST /blob?sheet=` | 可 | 自分のシートだけ | 1 件 50 MB（`VTHINK_MAX_BLOB_BYTES`）。合計の上限なし。 |
+| `POST /blob?sheet=[&name=]` | 可 | 自分のシートだけ | 1 件 50 MB（`VTHINK_MAX_BLOB_BYTES`）。合計の上限なし。どちらの待ち受けで受けたかで、上げた人（ホスト／ゲスト）を記録する（§1.13）。 |
 | `GET /blob/<hash>?sheet=[&dl=1&name=]` | 可 | 自分のシートだけ | hash は 64 桁 16 進。画像 4 種だけ inline、他は attachment＋nosniff。 |
-| `GET /thumb/<hash>?sheet=&ext=` | 可 | 自分のシートだけ | そのシートの blob があるときだけ。 |
+| `GET /thumb/<hash>?sheet=&ext=` | 可 | 自分のシートだけ | そのシートの blob があるときだけ。ゲストのファイルは、ホストが許すまで 404 `why:'guest'`（§1.2）。 |
+| `GET /api/blob-origin/<hash>` | 可 | 無い | `{origin, saved, officeAllowed, downloads}`。`origin` は `'guest'`・`'host'`・`null`（§1.13）。 |
+| `POST /api/blob-origin/reveal {sheet, hash, name}`・`POST /api/blob-origin/office {hash}` | 可（`X-VThink: 1`） | 無い | ゲストのファイルだけ（ほかは 404）。reveal はダウンロードの写しをエクスプローラーで見せる。office はそのファイルの Office サムネイルを許す。 |
 | `GET/POST /api/thumbs` | 可（POST は `X-VThink: 1`） | 無い | |
 | `POST /api/link {url, sheet, refresh?, own?}` | 可（`X-VThink: 1`） | 可（sheet の照合なし・社内は常に拒否） | URL 2000 字。待ち 20 件。本文 8 KB。 |
 | `GET /linkthumb/<sha256>.png?sheet=` | 可 | 自分のシート名つきのときだけ | キャッシュを返すだけ。社内ページの絵はホスト＋設定 ON のときだけ。 |
@@ -197,8 +205,9 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 | `GET /api/sheets` | 可（`Sec-Fetch-Site` が他サイトなら 403） | 無い（404） | |
 | `POST /api/sheets/create?title=` | `X-VT-Control`（起動時の秘密）必須 | 無い | 本文（Yjs 状態）256 MB。タイトル 100 字。 |
 | `POST /api/sheets/copy-blobs {from,to,hashes}` | 同上 | 無い | シート名・hash を正規表現で確かめる（パスの抜け道なし）。 |
+| `GET /api/sheets/snapshots?id=`・`GET /api/sheets/snapshot?id=&name=`・`POST /api/sheets/snapshots/take?id=`・`POST /api/sheets/notice/dismiss?id=` | `X-VT-Control` 必須 | 無い | 控えの一覧・中身・「戻す直前」の控え・壊れたファイルの知らせを閉じる（C §1.4・§1.7）。 |
 
-ホストの口の全体の守り（Host／Origin の検査）は C 領域。
+ホストの口の全体の守り（Host／Origin の検査）は C 領域。壊れた %-列のパスは、どちらの待ち受けでも 400 を返す（C-01/B-02）。
 
 ### 1.11 上限・既定値の一覧
 
@@ -215,6 +224,8 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 | リンクの撮影 | 40 秒・640×400・待ち 20・失敗の再試行 10 分 | linkthumb.js:43-45, 326 |
 | リンクのタイトル | 512 KB・10 秒・リダイレクト 5 | linkthumb.js:42, 161-179 |
 | クリップボードの埋め込み | 1 件 4 MB・合計 12 MB | clipboard.js:25 |
+| コピーの PNG | 倍率 100 % の 3 倍・余白 12 px・1 辺 8192 px・3200 万画素まで（超えたら縮める） | clipimage.js（`SCALE` `MARGIN` `MAX_SIDE` `MAX_PIXELS`） |
+| ファイルノードの最小 | 120×44（文書表示は 160×120） | nodekinds.js（`FILE_MIN`）, docview.js |
 | JSON の埋め込み | 全部（合計 360 MB まで） | saveload.js EMBED_ALL |
 | JSON ファイル | 500 MB・60000 件 | saveload.js MAX_FILE_BYTES |
 | シートの状態（作成） | 256 MB | server/sheets.js:22 |
@@ -228,9 +239,23 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 - ゲストは「開く（置き換え）」「新規シート」「シートを開く」「シートとして保存」ができない。JSON の書き出し・取り込みはできる。
 - JSON には添付をすべて入れる（ホストもゲストも。2026-12-10 師匠「招待した側は JSON 保存できて良い。ただしその場合は添付ファイルもダウンロードすること」）。
 - リンクのサムネイルは既定 ON（ホストのブラウザが公開ページを開く）。社内アドレスは既定 OFF。
-- Office のサムネイルは既定 ON（ゲストのファイルもホストの Office で開く）。
+- Office のサムネイルは既定 ON。ただしゲストが上げたファイルは対象外で、ホストが右クリックで明示したファイルだけ作る（2026-12-10・師匠の判断「招待した側が挙げたファイルは、ホスト側にダウンロード保存してください」。§1.2・§1.13）。
 - PDF・HTML のリンク・MD の画像は出さない。
 - シートの名前変更・削除・一覧の 41 件目以降は無い。
+
+### 1.13 ゲストが上げたファイル（2026-12-10）
+
+**目的**: 師匠の判断（`.pair-agent/requests/20261210-fix-review-findings.md`）「招待した側が挙げたファイルは、ホスト側にダウンロード保存してください」。ゲストの添付を、インターネットからのダウンロードと同じに扱う（C-03・B-10）。
+
+- **誰が上げたか**: ホストのサーバが、上げた要求を受けた待ち受けで決める（ループバック = ホスト、共有の待ち受け = ゲスト）。画面や Y.Doc に書かれた物は見ない。記録は中身の hash ごとに `<data>/blob-origins/<hash>.json`。**最初に上げた人**が残る（同じ中身をあとで別の人が上げても変わらない。シートを複製しても hash が同じなのでゲストのまま）。
+- **ダウンロードへの写し**: ゲストが上げた添付は、画像も含めて（例外は下の 2 つ目の小項目）、ホスト PC の `<ダウンロード>\VThink\<シート>\<名前>` に写す（ダウンロードは Windows の既知のフォルダ。読めなければ `%USERPROFILE%\Downloads`）。同名があれば `名前 (2).拡張子` のように番号を付け、上書きしない。写しには Mark-of-the-Web（NTFS の `Zone.Identifier` に `ZoneId=3`）を付ける。名前はパス・ストリーム・デバイス名・制御文字・双方向の制御文字を除いた 1 つのファイル名にする（server/guestfiles.js `safeName`）。
+  - 名前を付けずに送る経路（VThink の箱の貼り付けで運ぶ添付〈clipboard.js〉・JSON の読み込みの添付〈saveload.js〉）は、その `hash` を持つ中身が図に現れた時点で、その中身の `name` で写す（server/guestfiles.js `onDocUpdate`）。ファイルの選択・ドロップ・画像の貼り付け・SVG の取り込みは名前つきで送る。
+  - 例外（コードから。試験なし）: 取り込んだ SVG アイコンの blob を、ゲストが VThink の箱の貼り付けか JSON の読み込みで運んだときは写さない。名前なしで送られ、アイコンの中身は `hash` ではなく `icon: 'b:<hash>'` を持つので、`onDocUpdate` が見つけない。意図した動きかは未確定。
+  - 保存先を変える: 環境変数 `VTHINK_GUEST_DOWNLOADS_DIR`、無ければ `data/settings.json` の `guestDownloadsDir`（環境変数が勝つ）。指定したフォルダの直下に `<シート>\` を作る（`VThink` の段は足さない）。
+- **Office**: ゲストのファイルはホストの Office で自動ではサムネイルにしない（§1.2）。
+- **ホストの画面だけ**: ゲストのファイルのカード・画像の左上に「ゲストから」の印。右クリックに「ダウンロードフォルダで開く」（写しをエクスプローラーで選んで見せる）と、Office のファイルなら「Office でサムネイルを作る（ゲストのファイル）」。ゲストの画面には印もメニューも出ない（印は `GET /api/blob-origin/<hash>` から。この口はループバックにしか無い）。
+- ホストが明示して Office で作るときは COM で開くので、写しの MOTW による保護ビューは効かない（明示した 1 件だけ）。
+- 試験 `tests/e2e/s7_guest_files.py`（Office は起こさない: `VTHINK_THUMB_STUB=1`、エクスプローラーも開かない: `VTHINK_NO_REVEAL=1`、保存先は一時フォルダ）。
 
 ---
 
@@ -255,6 +280,14 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 | 名前を付けて保存（シート／JSON） | web/js/sheets.js:160-231; web/js/saveload.js:518-574; server/sheets.js:136-144 | s7_sheets.py 3, 4 |
 | 選択部分を名前を付けて保存 | web/js/saveload.js:111-156, 575-582 | s7_sheets.py 5 |
 | 招待の口の許可表（この領域の分） | server/share.js:255-266 | s7_saveload.py 9; s7_sheets.py 6; s7_linknode.py; s7_docview.py; s7_clipboard_guest.py |
+| ファイルノードのリサイズ・「元の大きさに戻す」 | web/js/nodekinds.js（`file`）; web/js/thumbs.js（`layoutCard`）; web/js/attachments.js（`defaultFileSize`） | s7_file_resize.py |
+| 壊れた hash の添付（「壊れたファイル」） | web/js/attachments.js（`okHash` `renderBroken`）; web/js/thumbs.js（`loadOffice`） | s8_bad_url.py |
+| ゲストが上げたファイル（ダウンロードへの写し・Office の止め） | server/guestfiles.js; server/thumbs.js（`officeAllowed`）; server/main.js（`handleBlobHost` / `handleBlobGuest`）; web/js/guestfiles.js | s7_guest_files.py |
+| PNG のコピー・「画像としてコピー（PNG）」 | web/js/clipimage.js; web/js/clipboard.js（`copyImage`・`decorate`） | s7_clip_png.py; s7_clipboard_guest.py |
+| 貼り付けの表の規則 | web/js/table.js（`isGrid` `parseTSV`）; web/js/clipboard.js | s7_paste_rules.py |
+| ゲストの JSON 保存（添付をすべて同梱）・参照のみの添付の取り寄せ | web/js/saveload.js（`EMBED_ALL`・`uploadAttachments`） | s7_guest_save.py |
+| 取り込みアイコンの運搬（中身の `icon`） | web/js/saveload.js（`iconHash`）; web/js/clipboard.js | s7_icon_paths.py |
+| 控えから戻す… | web/js/snapshots.js; web/js/sheets.js; server/snapshots.js; server/sheets.js | s8_snapshots.py; s8_corrupt_sheet.py |
 
 保存・コピーで新しい種類が残るかの試験:
 
@@ -266,7 +299,9 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 | 画像グループの中の印＋印への線 | 試験なし | 試験なし | 試験なし | 試験なし |
 | メモの手動サイズ（`fixed`）・表の `colW`/`rowH` | 試験なし | 試験なし | 試験なし | 試験なし |
 | リンク・直線・MD 文書表示・ファイルカード | 試験なし | 試験なし | 試験なし | 試験なし |
-| 取り込んだ SVG アイコン（中身の `icon: b:<hash>`） | 試験なし | 試験なし | 試験なし | 試験なし |
+| 取り込んだ SVG アイコン（中身の `icon: b:<hash>`） | s7_icon_paths.py（2026-12-10） | s7_icon_paths.py（シートとして保存） | 試験なし | s7_icon_paths.py（別シートへ） |
+
+2026-12-11 追記: 上の表のあとに入った試験。ファイルカードの大きさは s7_file_resize.py が JSON 保存→開く・選択部分の保存→取り込む・コピー→貼り付けで確かめる。アイコンの回転・反転・伸ばした大きさは s7_icon_rotate.py・s7_arrow_stretch.py・s7_icon_flip.py が JSON 保存→開く（と、伸縮・反転はコピー→貼り付け）で確かめる。セルとノードの同期は s7_cell_sync.py が 3 経路で確かめる。
 
 上の「試験なし」のうち、取り込んだ SVG アイコン以外は、今回の使い捨ての実行で **4 つの経路すべて**（JSON 保存→parse→状態の再構築／選択部分の保存＝`partAsState`／取り込む／コピー→貼り付け）を通し、Y.Doc の実体を比べて差 0 を確かめた（3.3）。取り込んだ SVG アイコンは壊れていた（B-01）。
 
@@ -318,6 +353,7 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 - 推奨: 3 か所の走査を中身の `icon`（`c.icon` が `b:` で始まるもの）に直す（古い形のためノードの `icon` も残す）。s7_saveload / s7_sheets / s7_clipboard に取り込みアイコンを 1 つ足す。
 
 #### B-02 `GET /%zz` でホストのサーバが落ちる（不具合・安全・高・確認済み（実行）。C 領域と重なる）
+- **状態（2026-12-10）: 直した**（ホストの待ち受けも解読を try で囲んで 400。要求の処理を丸ごと try で囲んで 500、`process.on('uncaughtException')` で記録して保存し動き続ける。画面は不正な hash を URL にしない。試験 `tests/e2e/s8_bad_url.py`。C-01）。
 - 根拠: `server/main.js:252` の `decodeURIComponent(url.pathname)` が try の外。招待の口（`server/share.js:218`）は try で包んでいる。
 - 実行: `GET http://localhost:<port>/%zz` → 接続がリセットされ、1 秒後にプロセスが終了していた。サーバのログ: `URIError: URI malformed at decodeURIComponent … at Server.<anonymous> (server\main.js:252:13)`。
 - 影響: この領域の口（/blob・/thumb・/api/link・/api/sheets）を含むホスト全体が止まる。保存の待ち（200 ms 分）が失われ、共有も切れる。ホストのブラウザで開いた外のページの `<img src="http://localhost:5170/%zz">` でも起こりうる（Origin の無い GET は `loopbackHostOk` を通る。推定）。
@@ -367,7 +403,7 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 - 根拠: 添付は blob 置き場を通ってインターネット由来の印（MOTW）を失い、自動化で直接開く（`tools/office-thumb.ps1:66, 74, 88`）。外部リンクの更新を止めているのは Excel（`UpdateLinks = 0`）だけ。
 - 影響: ゲストが上げた文書に外部テンプレートやリンク画像があると、ホストの Word / PowerPoint が外（社内を含む）へつなぐ余地がある（資格情報が送られる種類の接続もありうる）。マクロは止めている。
 - 推奨（師匠の判断）: ゲストが上げたファイルは既定でサムネイルを作らない、または外部の内容を読まない設定を足す。少なくとも文書に限界として書く。
-- 対応（2026-12-10・師匠の判断「招待した側が挙げたファイルは、ホスト側にダウンロード保存してください」）: ゲストの添付はインターネットからのダウンロードと同じ扱い。上げた人は受けた待ち受けで決めて記録する（`server/guestfiles.js`・`<data>/blob-origins/<hash>.json`・最初に上げた人）。ゲストのファイルはホストの「ダウンロード\VThink\<シート>\<名前>」に写し、MOTW（`Zone.Identifier`・`ZoneId=3`）を付ける（保存先は `settings.json` の `guestDownloadsDir` で変えられる）。ホストの Office ではサムネイルを作らない（`/thumb` は 404 `why:'guest'`）。ホストの画面だけ、カードに「ゲストから」の印、右クリックに「ダウンロードフォルダで開く」「Office でサムネイルを作る（ゲストのファイル）」。試験 `tests/e2e/s7_guest_files.py`（Office を起こさない差し替え）。ホストが明示して作るときは COM で開くので、保護ビューは効かない（明示した 1 件だけ）。ホストが置いたファイルは従来どおり（保護ビューは通らない）。
+- 対応（2026-12-10・師匠の判断「招待した側が挙げたファイルは、ホスト側にダウンロード保存してください」）: ゲストの添付はインターネットからのダウンロードと同じ扱い。上げた人は受けた待ち受けで決めて記録する（`server/guestfiles.js`・`<data>/blob-origins/<hash>.json`・最初に上げた人）。ゲストのファイルはホストの「ダウンロード\VThink\<シート>\<名前>」に写し、MOTW（`Zone.Identifier`・`ZoneId=3`）を付ける（保存先は環境変数 `VTHINK_GUEST_DOWNLOADS_DIR` か `settings.json` の `guestDownloadsDir` で変えられる。環境変数が勝つ）。ホストの Office ではサムネイルを作らない（`/thumb` は 404 `why:'guest'`）。ホストの画面だけ、カードに「ゲストから」の印、右クリックに「ダウンロードフォルダで開く」「Office でサムネイルを作る（ゲストのファイル）」。試験 `tests/e2e/s7_guest_files.py`（Office を起こさない差し替え）。ホストが明示して作るときは COM で開くので、保護ビューは効かない（明示した 1 件だけ）。ホストが置いたファイルは従来どおり（保護ビューは通らない）。
 
 #### B-11 利用者の PowerPoint の設定を書き換える（設計上のリスク・低・確認済み（コード追跡））
 - 根拠: PowerPoint は 1 インスタンスなので、利用者が開いていればそれを使う（`office-thumb.ps1:50-52`）。その上で `AutomationSecurity = 3` と `DisplayAlerts = 1` を設定し、戻さない（`61-62`）。
@@ -430,6 +466,7 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 #### B-24 試験の穴（試験の穴・中・確認済み（コード追跡））
 - 無い試験: ①取り込みアイコン（`b:<hash>`）の保存・複製・別シートへの貼り付け（B-01 が漏れた理由）②リンク・直線・MD 文書表示・ファイルカードの保存とコピー（今回の実行では通った）③社内へ転送する公開 URL（B-07）④混在のドロップ（B-14）⑤箱メニューからの外の物の貼り付け（B-05）⑥Office の失敗の後の再試行（B-12）⑦不正なパーセント符号（B-02）。
 - 推奨: ①②は s7_saveload・s7_sheets・s7_clipboard に、全種類を並べた 1 枚のシートで「保存→開く」「コピー→貼り付け」して実体を比べる試験を 1 つ足す（今回の使い捨ての手順がそのまま使える）。
+- 状態（2026-12-11 確認）: ①は s7_icon_paths、⑦は s8_bad_url、②のうちファイルカードは s7_file_resize で入った。③〜⑥と②の残り（リンク・直線・MD 文書表示）の試験が入ったかは確かめていない（未確定。2026-12-10 に足した試験の頭の説明には見当たらない）。
 
 #### B-25 大きな表の貼り付けで黙って切り捨てる（不具合・低・確認済み（コード追跡））
 - 根拠: `web/js/tableui.js:25` が 200 行・60 列に切り詰める。トースト（`tableui.js:51`、`clipboard.js:471`）は元の行数・列数を言う。
@@ -455,3 +492,4 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 - その例外が、中身（content）側にある参照（アイコンの `icon`）。blob の走査がノードの `icon` だけを見ているので、取り込んだアイコンが保存・複製・別シートへの貼り付けで消える（B-01・高）。もう 1 つの高は、ホストの口が不正なパーセント符号で落ちること（B-02。C 領域と重なる）。
 - 中の多くは「外から来た物をどう読むか」の決め残し（タブ・Excel の 1 セル・箱メニューの貼り付け）と、ホストの資源（ディスク・ブラウザ・Office）をゲストがどこまで使えるかの上限の無さ（B-08〜B-12）。
 - 試験は機能ごとに厚いが、「新しい種類 × 保存・コピー」の組み合わせを見る試験が無い。全種類を並べた 1 枚のシートで往復を比べる試験を 1 つ足せば、B-01 のような漏れを今後も拾える。
+- 2026-12-11 追記: 2026-12-10 に B-01・B-02・B-03・B-04・B-06・B-10 を直した（各項の「状態」）。main `c262c20` で確かめた範囲で未対応のまま: B-05（箱・線のメニューの「貼り付け」は外の物を貼らない。`clipboard.js` `decorate` の `legacy` はトーストだけ）、B-13（`docview.js` の頭の説明は今も「リンクは押しても何もしない」）、B-17（`docs/s7-linknode-notes.md` は今も 45 秒、コードは 40 秒）、B-07・B-09・B-18（`server/linkthumb.js` はレビューの後に変わっていない）、B-11（`tools/office-thumb.ps1` も同じ）、B-12（`server/thumbs.js` の `.fail` の扱いは変わっていない）、B-25（`web/js/tableui.js` は変わっていない）、B-08（`server/` が消すのは一時ファイル・古い控え・撮り直して絵が取れなかったリンクの古い絵だけ）。B-14・B-15・B-16・B-19〜B-23 は、関わるファイルがその後に変わったが今回は確かめていない（未確定）。

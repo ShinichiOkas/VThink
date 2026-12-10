@@ -5,6 +5,7 @@
 - 意図の出どころ: `.pair-agent/requests/*.md`（師匠の原文）、`docs/spec-draft.md`（決定表 Q1〜Q20）、`docs/stage6-invite-notes.md` ほか `docs/*-notes.md`。
 - 事実の出どころ: コードと試験（2026-12-10 時点の main `8f0dce3`）。
 - 書き方: 「決定」は師匠が決めたもの。「実装の選択」は依頼が黙っていて実装が決めたもの。
+- 2026-12-11 追記: 2026-12-10 に入った直し（サーバが落ちない・壊れた `.yjs` の退避・シート id の大文字小文字・控え・ゲストのファイル・ゲストの JSON 保存）と、そのあとの機能（PNG コピー・セルの同期・アイコン）を main `c262c20` のコードと試験に合わせた。`path:line` の行番号は、この追記で書いた所を除き作成時（`8f0dce3`）のもの。`server/main.js` は約 130 行、`server/share.js`・`server/sheets.js` も行が増えたので、ずれている。
 
 ---
 
@@ -17,25 +18,27 @@
 | ホストのサーバ | `server/main.js` | 1 プロセス。HTTP と WebSocket。既定で `127.0.0.1:5170` だけで待つ。シートごとに Y.Doc を 1 つメモリに持ち、ディスクに保存する |
 | 共有（招待） | `server/share.js` | 共有中だけ、選んだ 1 つの NIC に 2 つ目の待ち受け（OS が選ぶポート）を開く。ゲスト用の入口、制御 API |
 | 添付の置き場 | `server/blobs.js` | 中身の SHA-256 を名前にしたファイル。1 つ 50 MB まで |
-| シートの一覧・作成 | `server/sheets.js` | 一覧・新規・複製・添付のコピー（ホストの画面だけ） |
+| シートの一覧・作成 | `server/sheets.js` | 一覧・新規・複製・添付のコピー・控えの口（ホストの画面だけ） |
+| 控え（スナップショット） | `server/snapshots.js` | シートごとの控えを `<id>.history/` に書き、数を決めて古い物を消す（1.4） |
+| ゲストのファイル | `server/guestfiles.js` | 添付を上げたのがホストかゲストかの記録、ゲストのファイルのダウンロードへの写し（MOTW）、Office に渡してよいか（1.4・B §1.13） |
 | Office のサムネイル | `server/thumbs.js`・`tools/office-thumb.ps1` | ホスト PC の Office で PNG を作る |
 | リンクの絵 | `server/linkthumb.js` | ホスト PC の Edge／Chrome をヘッドレスで起動して撮る。SSRF 対策のプロキシつき |
 | 版の情報 | `server/buildinfo.js` | 版・コミット・コードの時刻。古いコードの検知 |
 | 画面に渡す Yjs | `server/vendor-entry.js` | 起動時に esbuild でまとめ、`/vendor/yjs.js` で配る |
 | 画面 | `web/index.html`・`web/js/*.js` | 素の JS と SVG。ビルド無し |
 
-画面のスクリプトは `web/index.html:54-100` の順に読む。全部が 1 つの名前空間 `window.VT` に載る。`web/js/main.js` が `VT.app` を作り、後ろのファイルが `VT.app` に機能を足す。
+画面のスクリプトは `web/index.html:54-105` の順に読む（2026-12-11 に `c262c20` で数え直した）。全部が 1 つの名前空間 `window.VT` に載る。`web/js/main.js` が `VT.app` を作り、後ろのファイルが `VT.app` に機能を足す。
 
 | 順 | ファイル（`web/js/`） | 中身 |
 |---|---|---|
 | 1 | `/vendor/yjs.js` | `window.Y`・`window.YWebsocketProvider` |
 | 2〜11 | `model.js` `kinds.js` `inner.js` `markdown.js` `nodekinds.js` `storage.js` `history.js` `geometry.js` `route.js` `layout.js` | データ・種類・保存（ブラウザ）・Undo・幾何・線の経路・レイアウト |
-| 12〜20 | `groups.js` `frames.js` `contextmenu.js` `menus.js` `styleops.js` `layoutbar.js` `table.js` `view.js` `tableview.js` | グループ・枠・メニュー・書式・表・描画 |
-| 21〜38 | `tableui.js` `presence.js` `editor.js` `interaction.js` `tableresize.js` `attachments.js` `svgsanitize.js` `thumbs.js` `docview.js` `linknode.js` `icons.js` `iconpalette.js` `richtext.js` `badges.js` `parts.js` `shapes.js` `innerui.js` `toolpalette.js` | 操作・プレゼンス・添付・サムネイル・リンク・アイコン |
-| 39 | `main.js` | `VT.app` の組み立て。接続・名前・ツールバー |
-| 40〜47 | `shapetools.js` `imagegroup.js` `qrcode.js` `share.js` `version.js` `clipboard.js` `saveload.js` `sheets.js` | `VT.app` を前提に足す物。共有・版・クリップボード・保存・シート |
+| 12〜21 | `groups.js` `frames.js` `contextmenu.js` `menus.js` `styleops.js` `layoutbar.js` `table.js` `cellsync.js` `view.js` `tableview.js` | グループ・枠・メニュー・書式・表・セルとノードの同期・描画 |
+| 22〜41 | `tableui.js` `presence.js` `editor.js` `interaction.js` `tableresize.js` `attachments.js` `svgsanitize.js` `thumbs.js` `guestfiles.js` `docview.js` `linknode.js` `arrowshapes.js` `icons.js` `iconpalette.js` `richtext.js` `badges.js` `parts.js` `shapes.js` `innerui.js` `toolpalette.js` | 操作・プレゼンス・添付・サムネイル・ゲストのファイル・リンク・ブロック矢印・アイコン |
+| 42 | `main.js` | `VT.app` の組み立て。接続・名前・ツールバー |
+| 43〜52 | `shapetools.js` `imagegroup.js` `qrcode.js` `share.js` `version.js` `clipimage.js` `clipboard.js` `saveload.js` `sheets.js` `snapshots.js` | `VT.app` を前提に足す物。共有・版・PNG・クリップボード・保存・シート・控え |
 
-1 つの URL が 1 つのシート: `/s/<シート id>`。シート id は `A-Z a-z 0-9 _ -` の 1〜64 文字（`server/main.js:26`）。
+1 つの URL が 1 つのシート: `/s/<シート id>`。シート id は `A-Z a-z 0-9 _ -` の 1〜64 文字（`server/main.js:26`）。大文字小文字は区別しない（2026-12-10、C-05）: 既にある綴り（開いているシート、無ければ `sheets/` の `.yjs` のファイル名）が正で、どれにも当たらなければ打った綴りのまま（`server/main.js` `canonSheet`。小文字にそろえるのではない）。
 
 ### 1.2 データ（Y.Doc）
 
@@ -60,7 +63,7 @@
 |---|---|
 | `user` | `{name, color}`。名前は自己申告（24 文字まで）。色は空いている色から選ぶ |
 | `cursor` | `{x, y}`（世界座標）。30 ms に 1 回まで送る |
-| `lock` | `{nodeIds, kind: 'move'|'edit'|'resize'}` |
+| `lock` | `{nodeIds, kind}`。`kind` は `move`・`edit`・`resize`・`rotate`（アイコンの回転）・`reconnect`・`bend`（A §1.0） |
 
 - ロックは「同じ箱を取り合ったら clientID の小さい方が勝つ」（`web/js/presence.js:87-102`）。負けた側は手を離す（`app.onLockLost`）。
 - 文字の編集は、その中身の化身を全部ロックする。動かすのはその化身だけ。
@@ -92,21 +95,37 @@
 
 ```
 data/
-  settings.json                    ホストの設定（1.7）
+  settings.json                    ホストの設定（1.9）
   sheets/
     <id>.yjs                       シートの全状態（Yjs の update）
     <id>.meta.json                 {title}。題が id と違うときだけ
     <id>.blobs/<sha256>            添付。.up-* は受け取り中の一時ファイル
+    <id>.history/<yyyymmdd-hhmmss-mmm>_<理由>_n<箱の数>.yjs   控え（その時点の全状態。下）
+    <id>.corrupt-<yyyymmdd-hhmmss>[-<n>].yjs                  読めなかった保存ファイルを移した物（下。シートの一覧には出ない）
   thumbs/
     <sha256>.png / <sha256>.fail   Office のサムネイル / 失敗の印（以後は試さない）
     link-<sha256(URL)>.png / .json リンクの絵とタイトル
+  blob-origins/<sha256>.json       その中身を最初に上げたのがホストかゲストか・ダウンロードの写しの場所・Office を許したか
 %TEMP%/vthink-thumb-*, vthink-link-*  作業用。リンク用は起動時に 10 分より古い物を消す
+<ダウンロード>\VThink\<id>\<名前>   ゲストが上げたファイルの写し（Mark-of-the-Web 付き。data/ の外。B §1.13）
 ```
 
 - 保存: 変更から 200 ms 後に、全状態を `<id>.yjs.tmp` に書いて `<id>.yjs` へ名前を変える（`server/main.js:131-148`）。
 - 終了: Ctrl+C・SIGTERM・`exit` で全シートを保存する（`server/main.js:337-350`）。
 - 読み込み: 最初に誰かがそのシートを開いたとき、ファイルから読む（`server/main.js:92-104`）。メモリからは下ろさない。
-- 消す・名前を変える口は無い。添付・サムネイル・リンクの絵も消えない（spec 3.4「掃除は後」）。
+- **読めないファイル**（2026-12-10、C-04）: 読み込みで例外が出るか、Yjs の欠けた部品が残る（`pendingStructs` / `pendingDs`）ときは、空のシートとして開くが、元のファイルを `<id>.corrupt-<時刻>.yjs` に移してから進む（同じ名前があれば `-2` から番号を付け、前に移した物を置き換えない）。移せなかったときは、そのシートをこの起動の間は保存しない（元のファイルに触らない）。ホストの画面には赤い知らせ（「このシートのファイルを読めませんでした。」・移した先・読めなかった理由・［控えから戻す…］［閉じる］）が出る。「閉じる」で知らせはこの起動の間出なくなる。ゲストの画面には出ない（`server/main.js` `keepCorruptAside`、`web/js/snapshots.js`、試験 `s8_corrupt_sheet`）。
+- **控え**（2026-12-10、C-02。`server/snapshots.js`）: ホストのサーバが、シートの全状態を `<id>.history/` に書く。理由は 4 つ:
+
+  | 理由 | いつ | 画面の表示 |
+  |---|---|---|
+  | `auto` | 編集中、保存のたびに、前の `auto`／`open` から 5 分（`--snapshot-ms`）以上たっていれば。箱が 0 のシートは取らない | 自動 |
+  | `open` | 箱のあるシートをファイルから開いたとき、前の `auto`／`open` から 5 分以上たっていれば | 開いたとき |
+  | `clear` | 1 回の変更で箱が全部消えたとき、または 5 つ以上かつ半分以上が消えたとき（「クリア」・大量の削除。誰の変更でも、ゲストのでも）、その**直前**の状態（最後の保存＋そのあとに届いた変更） | クリア・大量削除の直前 |
+  | `restore` | ホストが「控えから戻す…」で戻す直前 | 控えから戻す直前 |
+
+  - 残し方: `auto`＋`open` と `clear`＋`restore` の 2 組を別々に、それぞれ新しい 20 件と、直近 7 日の各日の最新 1 件を残し、ほかは消す。同じ組の最新と中身が同じなら書かない。
+  - 戻す: ホストの画面の「ファイル ▾」→「控えから戻す…」（B §1.9）。ゲストの画面では灰色で、共有の待ち受けには控えの口が無い（試験 `s8_snapshots` が 404 を確かめる）。
+- 消す・名前を変える口は無い。添付・サムネイル・リンクの絵・ゲストのファイルの写しも消えない（spec 3.4「掃除は後」）。`server/` を `unlink`／`rmSync` で grep すると、サーバが自分で消すのは、古い控え（上の残し方）・作業用の一時ファイルとフォルダ・撮り直して絵が取れなかったリンクの古い絵だけ。
 - spec §5 の「1 シート＝1 ファイル（画像・添付も中に入る）」とは形が違う（3 章 C-13）。
 
 ### 1.5 ホストとゲスト
@@ -129,9 +148,11 @@ data/
 | シートの設定（新しい線の形）・名前付きスタイル | ○ | ○ | × | × | 図と同じ（Y.Doc） |
 | ファイルから開く（置き換え） | ○ | × | — | — | **画面**（`saveload.js:605-606`）。Y.Doc への書き込みなのでサーバは区別しない |
 | ファイルを取り込む（追加） | ○ | ○ | — | — | — |
-| JSON に書き出す（手元に保存） | ○ | ○ | — | — | 実装の選択（3 章 C-08） |
-| 添付を上げる・取り出す | ○（全シート） | ○（招待のシートだけ） | × | × | サーバ（`share.js:255-258`） |
-| Office のサムネイルを頼む | ○ | ○ | × | △（`<img>` の GET は Origin が付かず通る。hash を知っている必要あり。推定） | サーバ |
+| JSON に書き出す（手元に保存） | ○ | ○ | — | — | 決定（2026-12-10・C-08）。添付もすべて JSON に入る |
+| 添付を上げる・取り出す | ○（全シート） | ○（招待のシートだけ） | × | × | サーバ（`share.js:255-258`）。ゲストが上げた物はホストのダウンロードにも写す（B §1.13） |
+| Office のサムネイルを頼む | ○ | ○ | × | △（`<img>` の GET は Origin が付かず通る。hash を知っている必要あり。推定） | サーバ。ただしゲストが上げたファイルは、誰が頼んでも 404 `why:'guest'`（ホストが右クリックで許したファイルだけ作る。C-03） |
+| ゲストのファイルの印・「ダウンロードフォルダで開く」・Office を許す | ○ | × | × | × | サーバ（`/api/blob-origin/*` はループバックだけ。POST は `X-VThink: 1`） |
+| 控えから戻す… | ○ | × | × | × | サーバ（控えの口はループバックだけ・`X-VT-Control`）＋画面（灰色） |
 | リンクの絵を頼む | ○（社内アドレスは設定次第） | ○（公開アドレスだけ） | × | × | サーバ（`linkthumb.js:433`） |
 | シートの一覧・新規・複製・切り替え | ○ | × | × | × | サーバ（ゲストの待ち受けに口が無い） |
 | サムネイル・リンクの設定を変える | ○ | × | × | × | サーバ（同上＋`X-VThink: 1`） |
@@ -161,28 +182,36 @@ data/
 | ホストの離脱の猶予 | 20 秒（リロードを許すため） | `server/share.js:452` |
 | 人数に数える猶予 | 切れてから 30 秒は数える | `server/share.js:106` |
 | 入室の速度制限 | 同じ相手から 1 分に 20 回 | `server/share.js:291` |
-| シート id | 大文字・小文字を区別する（新規作成だけ区別しない） | `server/main.js:26`、`server/sheets.js:115` |
+| シート id | 大文字・小文字を区別しない。既にある綴りが正、`/s/<別の綴り>` は 302 で正の綴りへ、`/ws/`・`?sheet=`・共有の開始も正の綴りに読み替える（2026-12-10、C-05） | `server/main.js` `canonSheet`、`server/share.js`、`server/sheets.js` |
+| 控えの間隔・残す数 | 編集中は 5 分ごと（`--snapshot-ms`）。「クリア」とみなすのは箱が全部、または 5 つ以上かつ半分以上消える変更。組ごとに新しい 20 件＋直近 7 日の各日の 1 件 | `server/main.js`（`MASS_DELETE_MIN`）、`server/snapshots.js` |
+| 読めない保存ファイル | 空で開き、元を `<id>.corrupt-<時刻>.yjs` に移す。移せなければ保存しない | `server/main.js` `keepCorruptAside` |
+| ゲストのファイルの保存先 | `<ダウンロード>\VThink\<シート>\`（`VTHINK_GUEST_DOWNLOADS_DIR` か `guestDownloadsDir` で変える） | `server/guestfiles.js` |
 | 保存の置き場 | 作業ツリーの `data/` | `server/main.js:30` |
 | 招待中にホストが別シートへ | 共有は元のシートのまま | `docs/saveload-format.md:22` |
-| ゲストの書き出し | JSON に保存できる（C-08） | `docs/saveload-format.md:7,14` |
-| ゲストの「クリア」 | できる（C-02） | `web/js/main.js:197-203` |
+| ゲストの書き出し | JSON に保存できる。添付もすべて入る（C-08・師匠の決定 2026-12-10） | `docs/saveload-format.md:7,14` |
+| ゲストの「クリア」 | できる（C-02）。直前の状態を控え（`clear`）に残し、ホストが「控えから戻す…」で戻せる | `web/js/main.js:197-203` |
 | Office のサムネイル | 既定オン・ゲストの上げたファイルは対象外（ホストが右クリックで明示したときだけ。C-03 対応済み） | `server/thumbs.js`・`server/guestfiles.js` |
 
 ### 1.7 HTTP／WS の口
 
-ループバックの待ち受け（`server/main.js:248-285`）。全部の要求で Host が `localhost`／`127.0.0.1`／`[::1]` であること、Origin があればそれもループバックで同じ Host であること（`share.js:463-470`）。
+ループバックの待ち受け（`server/main.js` `handleHttp`）。全部の要求で Host が `localhost`／`127.0.0.1`／`[::1]` であること、Origin があればそれもループバックで同じ Host であること（`share.js:463-470`）。
+
+- 壊れた %-列のパス（`/%zz` など）は 400「bad url」。要求の処理で例外が出たら、その要求だけ 500 で答える。誰も受けなかった例外は `process.on('uncaughtException')` が記録して全シートを保存し、サーバは動き続ける（2026-12-10、C-01。試験 `s8_bad_url`）。共有の待ち受けも同じ（400・500）。
+- `?sheet=` は正の綴り（1.1）に読み替えてから各口に渡す。
 
 | メソッド・パス | 誰が | 条件・上限 |
 |---|---|---|
 | `GET /` | ホスト | `/s/<起動時のシート>` へ |
-| `GET /s/<id>` | ホスト | `index.html`。id が規則外なら 400 |
+| `GET /s/<id>` | ホスト | `index.html`。id が規則外なら 400。綴りが正の綴りと違えば 302 で正の綴りへ |
 | `GET /app.css` `/icons.css` `/js/*` `/icons/*` ほか `web/` の下 | ホスト | `web/` の外は 403 |
 | `GET /vendor/yjs.js` | ホスト | 起動時に作った束 |
 | `GET /api/ping` | ホスト | 版・上限・サムネイルとリンクの能力・`hostPage: true` |
 | `WS /ws/<id>` | ホスト | id が規則どおりなら、無いシートもメモリに作る |
-| `POST /blob?sheet=` | ホスト | 本文そのまま。50 MB まで（超えたら 413）。トークン不要 |
+| `POST /blob?sheet=[&name=]` | ホスト | 本文そのまま。50 MB まで（超えたら 413）。トークン不要。上げた人を「ホスト」と記録（最初の 1 回だけ） |
 | `GET /blob/<sha256>?sheet=[&name=&dl=1]` | ホスト | どのシートでも。画像（png/jpeg/gif/webp）だけその型、他は `attachment` |
-| `GET /thumb/<sha256>?sheet=&ext=` | ホスト | そのシートにある添付だけ。200 PNG／202 作成中／404 なし |
+| `GET /thumb/<sha256>?sheet=&ext=` | ホスト | そのシートにある添付だけ。200 PNG／202 作成中／404 なし。ゲストのファイルはホストが許すまで 404 `why:'guest'` |
+| `GET /api/blob-origin/<sha256>` | ホスト | `{origin, saved, officeAllowed, downloads}`（`server/guestfiles.js`） |
+| `POST /api/blob-origin/reveal {sheet, hash, name}`・`POST /api/blob-origin/office {hash}` | ホスト | `X-VThink: 1`。ゲストのファイルだけ（ほかは 404）。本文 4 KB まで読む |
 | `GET /api/thumbs`・`POST /api/thumbs {enabled}` | ホスト | POST は `X-VThink: 1` |
 | `POST /api/link {url, sheet, refresh?, own?}` | ホスト | `X-VThink: 1`。本文 8 KB。キュー 20 |
 | `GET /linkthumb/<sha256>.png?sheet=` | ホスト | 作った絵だけ（作業は始めない） |
@@ -190,6 +219,10 @@ data/
 | `GET /api/sheets` | ホスト | `Sec-Fetch-Site` が別サイトなら 403 |
 | `POST /api/sheets/create?title=` | ホスト | `X-VT-Control`。本文 = 空 か Yjs の状態（256 MB まで）。同名は 409 |
 | `POST /api/sheets/copy-blobs {from,to,hashes}` | ホスト | `X-VT-Control` |
+| `GET /api/sheets/snapshots?id=` | ホスト | `X-VT-Control`。`{id, snapshots: [{name, at, reason, nodes, size}], notice}`（`notice` は読めなかったファイルの知らせ） |
+| `GET /api/sheets/snapshot?id=&name=` | ホスト | `X-VT-Control`。控えのバイト列。`name` は控えの名前の規則に合うものだけ |
+| `POST /api/sheets/snapshots/take?id=` | ホスト | `X-VT-Control`。今の状態を `restore` の控えにする（戻す直前に画面が呼ぶ） |
+| `POST /api/sheets/notice/dismiss?id=` | ホスト | `X-VT-Control`。読めなかったファイルの知らせを消す |
 | `GET /api/share/state` | ホスト | 制御トークンは同じオリジン（または `Sec-Fetch-Site` 無し）にだけ入れる |
 | `POST /api/share/start` `stop` `regenerate` `kick` `rebind` | ホスト | `X-VT-Control`。本文 10,000 字まで |
 | `POST /api/share/_sim` | 試験 | `--share-test` のときだけ |
@@ -200,11 +233,11 @@ data/
 |---|---|---|
 | `GET /__reach` | 誰でも | 固定の短い文。外から来た回数を数える |
 | `GET /j/<token>` | トークンを持つ人 | 1 分 20 回／相手。期限・最大人数 |
-| `GET /s/<共有シート>`・`GET /` | ゲスト | 他のシートは 403 |
+| `GET /s/<共有シート>`・`GET /` | ゲスト | 他のシートは 403。大文字小文字だけ違う綴りは 302 で共有シートの綴りへ |
 | `GET /app.css` `/icons.css` `/js/*` `/icons/catalog.json` `/icons/svg/*.svg` | ゲスト | この許可リストだけ |
 | `GET /vendor/yjs.js`・`GET /api/ping`・`GET /api/share/state` | ゲスト | ping は全量（`hostPage` 無し）。state はゲスト用の短い形 |
-| `POST /blob`・`GET /blob/<hash>` | ゲスト | `sheet` が共有シート |
-| `GET /thumb/<hash>` | ゲスト | `sheet` が共有シート |
+| `POST /blob`・`GET /blob/<hash>` | ゲスト | `sheet` が共有シート。上げた物は「ゲスト」と記録し、ホストのダウンロードに写す（最初に上げたのがゲストのとき） |
+| `GET /thumb/<hash>` | ゲスト | `sheet` が共有シート。ゲストのファイルは 404 `why:'guest'` |
 | `POST /api/link` | ゲスト | 社内アドレスは取りに行かない |
 | `GET /linkthumb/<hash>.png` | ゲスト | `sheet` が共有シート。社内ページの絵は出さない |
 | `WS /ws/<共有シート>` | ゲスト | クッキー＋Origin の host が Host と同じ＋期限内 |
@@ -225,13 +258,14 @@ data/
 | `data/settings.json` | `thumbsEnabled` | true（`thumbs.js:55`） | ホスト（右クリック→表示） |
 | 〃 | `linkThumbs` | true（無ければオン・`linkthumb.js:281`） | ホスト |
 | 〃 | `linkPrivate` | false | ホスト |
+| 〃 | `guestDownloadsDir` | 無し（`<ダウンロード>\VThink`） | 画面からは変えられない（ファイルを書く）。指定したフォルダの直下に `<シート>\`。環境変数 `VTHINK_GUEST_DOWNLOADS_DIR` が勝つ（`server/guestfiles.js` `baseDir`） |
 | Y.Doc `settings` | `newEdgeRoute` | `straight` | 全員（シートの設定） |
 | Y.Doc `styles` | 名前 → 見た目 | 空（標準 6 種は本体に同梱） | 全員 |
 | ブラウザ `localStorage` | `vthink.user.v1`（名前・色）、`vthink.camera.v2.<シート>`、`vthink.myicons`、`vthink.saveas.mode` | — | その人 |
-| 起動の引数 | `[sheet] --port 5170 --data-dir --no-open --no-office`。試験用 `--share-bind --share-grace-ms --share-watch-ms --share-live-ms --share-test` | — | 起動する人 |
-| 環境変数 | `VTHINK_MAX_BLOB_BYTES` `VTHINK_THUMB_TIMEOUT_MS` `VTHINK_LINK_FETCH_MS` `VTHINK_LINK_TIMEOUT_MS` `VTHINK_LINK_BROWSER` `VTHINK_LINK_DEBUG` | — | 起動する人 |
+| 起動の引数 | `[sheet] --port 5170 --data-dir --no-open --no-office`。試験用 `--share-bind --share-grace-ms --share-watch-ms --share-live-ms --share-test --snapshot-ms`（控えの間隔。既定 5 分） | — | 起動する人 |
+| 環境変数 | `VTHINK_MAX_BLOB_BYTES` `VTHINK_GUEST_DOWNLOADS_DIR` `VTHINK_THUMB_TIMEOUT_MS` `VTHINK_LINK_FETCH_MS` `VTHINK_LINK_TIMEOUT_MS` `VTHINK_LINK_BROWSER` `VTHINK_LINK_DEBUG`。試験用 `VTHINK_THUMB_STUB=1`（Office があることにするが何も起動せず、決まった PNG を書いて hash を `/api/thumbs` の `stubRuns` に出す）`VTHINK_NO_REVEAL=1`（「ダウンロードフォルダで開く」でエクスプローラーを起動せず、パスだけ返す） | — | 起動する人 |
 
-`settings.json` は 2 つのモジュールが「読んで足して書く」で共有する（`thumbs.js:57-64`、`linkthumb.js:282-287`）。
+`settings.json` は 2 つのモジュールが「読んで足して書く」で共有する（`thumbs.js:57-64`、`linkthumb.js:282-287`）。`server/guestfiles.js` は `guestDownloadsDir` を読むだけで書かない。
 
 ### 1.10 動かすのに要る物
 
@@ -266,18 +300,20 @@ data/
 
 - 本物のブラウザ（Playwright の Chromium）で、本物のマウス・キー・右クリックで通す（`tests/e2e/*.py`）。
 - `tests/e2e/host.py` の `Host` が、空きポート・一時フォルダ・`--no-open` で自分のサーバを立てる。止めるときは強制終了（窓を閉じたのと同じ。保存が先に済んでいることも確かめる）。利用者の `data/` とブラウザには触らない。
-- 2 人の試験は Alice と Bob の 2 つのブラウザ文脈。多くは 2 人ともループバック（2 人ともホスト役）。ゲストとして試すのは `--share-bind 127.0.0.1` で共有の待ち受けをループバックに立てる 8 本。
+- 2 人の試験は Alice と Bob の 2 つのブラウザ文脈。多くは 2 人ともループバック（2 人ともホスト役）。ゲストとして試すのは `--share-bind 127.0.0.1` で共有の待ち受けをループバックに立てる試験（作成時は 8 本。2026-12-11 に `share_bind` で数え直すと 14 本: 下の表の「ゲスト経路」）。
 - 多くの試験が「再読み込み」と「サーバの再起動」の後に残ることを確かめる。
 - 画面の写真は `tests/e2e/out/`。
 - 全部を一度に回す仕組みは無い。README に 1 本ずつの実行方法を並べている。
 
-試験の一覧（45 ファイル。うち `host.py` `lib_ops.py` `mm_lib.py` `office_fixtures.py` は道具）:
+試験の一覧（2026-12-11 に数え直して `.py` が 61 ファイル。うち `host.py` `lib_ops.py` `mm_lib.py` `office_fixtures.py` は道具。作成時は 45 ファイル）:
 
 | 群 | ファイル | ゲスト経路 |
 |---|---|---|
 | 段 1〜5 | `stage1_smoke` `stage2_sync` `stage3_attachments` `stage3_edges` `stage3_groups` `stage4_layouts` `stage5_table` `selection` `ux_create` `ux_edge_style` `ux_menu_groups` `ux_node_style` `version_badge` | なし |
 | 段 6 | `s6_invite` `s6_edge_reconnect` `s6_frames` `s6_icons` `s6_image_resize` `s6_multi_badge` `s6_neworth` `s6_node_kinds` `s6_richtext` `s6_routing` `s6_style` | `s6_invite` |
 | 段 7 | `s7_clipboard` `s7_clipboard_guest` `s7_docview` `s7_frame_resize_curve` `s7_image_group` `s7_inner_node` `s7_linknode` `s7_memo_resize` `s7_mindmap_radial` `s7_saveload` `s7_shapes` `s7_sheets` `s7_svg_thumb` `s7_table_resize` `s7_thumbs` `s7_toolpalette` | `s7_clipboard_guest` `s7_docview` `s7_linknode` `s7_saveload` `s7_sheets` `s7_svg_thumb` `s7_thumbs` |
+| 段 7（2026-12-10 に追加） | `s7_shape_routes` `s7_icon_paths` `s7_paste_rules` `s7_guest_files` `s7_guest_save` `s7_file_resize` `s7_clip_png` `s7_cell_sync` `s7_icon_arrows` `s7_icon_rotate` `s7_arrow_stretch` `s7_icon_flip` | `s7_guest_files` `s7_guest_save` `s7_cell_sync` |
+| 段 8（2026-12-10 のレビューの直し） | `s8_bad_url`（C-01）`s8_corrupt_sheet`（C-04）`s8_sheet_case`（C-05）`s8_snapshots`（C-02） | `s8_bad_url` `s8_sheet_case` `s8_snapshots` |
 | マイルストーン | `milestone_aidd.py`（＋`lib_ops.py`。`mm_lib.py` はマインドマップの試験〈`s7_mindmap_radial`・`s7_clipboard`〉の道具） | なし |
 | 性能 | `tests/perf/perf_scale.py`（合否ではなく数字） | なし |
 
@@ -298,12 +334,16 @@ data/
 | 項目 | 実装 | 試験 |
 |---|---|---|
 | 1 URL = 1 シート、id の規則 | `server/main.js:26,269-274`、`web/js/main.js:6-7` | `stage1_smoke` ほか全部 |
+| id の大文字小文字（正の綴り・302・一覧で 1 つ） | `server/main.js` `canonSheet`、`server/share.js`、`server/sheets.js`（`list`） | `s8_sheet_case`（ゲストを含む） |
 | Y.Doc の形・`apply` | `web/js/model.js:7-60,181-270` | `stage2_sync` ほか |
 | 自分の変更だけ Undo | `web/js/history.js:13-14` | `stage2_sync`（Bob の Ctrl+Z） |
 | 同期（y-websocket 手順） | `server/main.js:84-209`、`web/js/main.js:38-39,161-164` | `stage2_sync` |
 | プレゼンス・ロック・取り合い | `web/js/presence.js:57-139`、`server/main.js:115-127,163-170` | `stage2_sync`（カーソル・ロック・切断で解除） |
 | 保存（200 ms・一時ファイル＋改名）・終了時の保存 | `server/main.js:131-155,337-350` | 各試験の「再起動で残る」 |
-| 読み込み（壊れたファイル） | `server/main.js:96-100` | 試験なし |
+| 読み込み（壊れたファイル: 退避・知らせ・保存しない） | `server/main.js` `getSheet` / `keepCorruptAside` / `saveSheet`（`noSave`）、`web/js/snapshots.js`（`showNotice`） | `s8_corrupt_sheet` |
+| 控え（取る・残す・戻す） | `server/snapshots.js`、`server/main.js`（`afterTransaction` の大量削除の判定・`snapshotBefore`）、`server/sheets.js`（控えの口）、`web/js/snapshots.js` | `s8_snapshots`（ゲストのクリア・ゲストに口が無いこと・残し方）、`s8_corrupt_sheet` |
+| 壊れた URL で落ちない | `server/main.js`（`handleHttp` の try・`uncaughtException`）、`server/share.js`（`shareHandler`） | `s8_bad_url`（ホストと共有の両方の待ち受け） |
+| ゲストのファイル | `server/guestfiles.js`、`server/blobs.js`（`onStored`）、`server/thumbs.js`（`officeAllowed`）、`web/js/guestfiles.js` | `s7_guest_files` |
 | シートの一覧・新規・複製 | `server/sheets.js:54-160`、`web/js/sheets.js` | `s7_sheets` |
 | 添付の置き場 | `server/blobs.js:34-116` | `stage3_attachments`、`s7_clipboard_guest` |
 | 共有の待ち受け・許可リスト | `server/share.js:214-283` | `s6_invite`、`s7_thumbs`、`s7_linknode`、`s7_sheets`、`s7_docview` |
@@ -314,8 +354,9 @@ data/
 | ホストが別シートへ移っても共有は続く | `web/js/share.js:267,287`、`web/js/sheets.js:6-7` | `s7_sheets`（段 6） |
 | 制御 API（トークン・Host/Origin） | `server/share.js:463-512`、`server/main.js:251,283` | `s6_invite`（HTTP の Host/Origin/トークン、ループバックと共有の WS の Origin 拒否 `s6_invite.py:246-248`） |
 | ゲストの画面（バッジ・終了の覆い） | `web/js/share.js:293-358` | `s6_invite` |
-| ゲストは置き換え・新規シート不可 | `web/js/saveload.js:605-606,669`、`web/js/sheets.js:234-245` | `s7_saveload`、`s7_sheets` |
-| Office のサムネイル・設定 | `server/thumbs.js`、`tools/office-thumb.ps1` | `s7_thumbs`（本物の Office を起動する） |
+| ゲストは置き換え・新規シート・控えから戻す… 不可 | `web/js/saveload.js:605-606,669`、`web/js/sheets.js`（`file-restore` ほか） | `s7_saveload`、`s7_sheets`、`s8_snapshots` |
+| ゲストの JSON 保存（添付をすべて同梱） | `web/js/saveload.js`（`EMBED_ALL`） | `s7_guest_save` |
+| Office のサムネイル・設定 | `server/thumbs.js`、`tools/office-thumb.ps1` | `s7_thumbs`（本物の Office を起動する）、`s7_guest_files`・`s7_file_resize`（`VTHINK_THUMB_STUB=1` で Office を起こさない） |
 | リンクの絵・SSRF の守り・設定 | `server/linkthumb.js:88-118,200-240,417-501` | `s7_linknode`（本物の Edge を起動する） |
 | 版のバッジ・古さの検知 | `server/buildinfo.js:34-62`、`web/js/version.js` | `version_badge` |
 | 設定ファイル | `server/thumbs.js:54-64`、`server/linkthumb.js:279-287` | `s7_thumbs`、`s7_linknode` |
@@ -367,6 +408,8 @@ data/
 
 #### C-01 ゲストの 1 回の編集でホストのサーバが落ち、開き直すたびにまた落ちる（不具合・安全／高／確認済み）
 
+- **状態（2026-12-10）: 直した**。ループバックの待ち受けも解読を try で囲んで 400。要求の処理を丸ごと try で囲み、失敗はその要求だけ 500（共有の待ち受けも同じ）。`process.on('uncaughtException')` は記録して全シートを保存し、サーバは動き続ける。画面は `hash` を `/^[0-9a-f]{64}$/` で確かめてから URL にし、外れた添付は「壊れたファイル」のカードで描いて要求しない（B §1.1）。試験 `tests/e2e/s8_bad_url.py`（両方の待ち受けへの壊れた %-列、ゲストが書いた壊れた hash、再起動後に開き直す）。
+
 - 根拠:
   - `server/main.js:252` は `decodeURIComponent(url.pathname)` を try の外で呼ぶ。`%E0%A4%A` のような壊れた %-列で `URIError` を投げ、全体の例外処理も無い。プロセスが終わる。共有の待ち受けは try の中（`share.js:219-220`）なので落ちない。
   - 画面は添付の `hash` を確かめずに URL を作る（`web/js/attachments.js:23`、`web/js/thumbs.js:194`）。`hash` は共有の Y.Doc の中身で、ゲストも書ける。
@@ -376,6 +419,8 @@ data/
 - 推奨: `main.js:252` の解読を try で囲んで 400 を返す。画面でも `hash` を `/^[0-9a-f]{64}$/` で確かめてから URL を作る（`clipboard.js` と `saveload.js` は既に確かめている）。`process.on('uncaughtException')` で記録して保存し、落ちない作りにする。ゲストが書ける全ての文字列が URL・パスに入る所を洗う。
 
 #### C-02 図の履歴・控えが無い。ゲストの「クリア」をホストは戻せない（設計上のリスク／高／確認済み・コード）
+
+- **状態（2026-12-10）: 控えと「控えから戻す…」を作った**（1.4、B §1.9。`server/snapshots.js`・`web/js/snapshots.js`、試験 `tests/e2e/s8_snapshots.py`）。推奨のうち「ゲストの画面では『クリア』を出さない」はしていない。ゲストの「クリア」は今も効き（`web/index.html:32`、s8_snapshots 3 で Bob が押す）、その直前の状態を控え（`clear`）に残してホストが戻す形にした。
 
 - 根拠:
   - 「クリア」のボタンは全員の画面にあり、ゲストの画面でも隠していない（`web/index.html:32`、`web/js/main.js:197-203`、`web/js/share.js:293-304` はバッジを足すだけ、`web/app.css` にも隠す規則は無い）。確認のダイアログは出る。
@@ -394,9 +439,11 @@ data/
   - spec 3.4 はこの切り替えを決めている（ホストが切れる・既定オン）。危険の中身までは書いていない。
 - 影響: 招待した相手が悪意を持つと、ホスト PC と社内の資格情報が狙える。
 - 推奨: 既定を「ホストが置いたファイルだけサムネイルにする」へ。上げた人（ホスト／ゲスト）を添付の記録に残す。ゲストのファイルはホストが明示したときだけ作る。危険を spec 3.4 に書く。師匠の判断が要る（既定の見直し）。
-- 対応（2026-12-10・師匠の判断「招待した側が挙げたファイルは、ホスト側にダウンロード保存してください」）: ゲストの添付はインターネットからのダウンロードと同じ扱い。上げた人は受けた待ち受けで決めて記録する（`server/guestfiles.js`・`<data>/blob-origins/<hash>.json`・最初に上げた人）。ゲストのファイルはホストの「ダウンロード\VThink\<シート>\<名前>」に写し、MOTW（`Zone.Identifier`・`ZoneId=3`）を付ける（保存先は `settings.json` の `guestDownloadsDir` で変えられる）。ホストの Office ではサムネイルを作らない（`/thumb` は 404 `why:'guest'`）。ホストの画面だけ、カードに「ゲストから」の印、右クリックに「ダウンロードフォルダで開く」「Office でサムネイルを作る（ゲストのファイル）」。試験 `tests/e2e/s7_guest_files.py`（Office を起こさない差し替え）。ホストが明示して作るときは COM で開くので、保護ビューは効かない（明示した 1 件だけ）。
+- 対応（2026-12-10・師匠の判断「招待した側が挙げたファイルは、ホスト側にダウンロード保存してください」）: ゲストの添付はインターネットからのダウンロードと同じ扱い。上げた人は受けた待ち受けで決めて記録する（`server/guestfiles.js`・`<data>/blob-origins/<hash>.json`・最初に上げた人）。ゲストのファイルはホストの「ダウンロード\VThink\<シート>\<名前>」に写し、MOTW（`Zone.Identifier`・`ZoneId=3`）を付ける（保存先は環境変数 `VTHINK_GUEST_DOWNLOADS_DIR` か `settings.json` の `guestDownloadsDir` で変えられる。環境変数が勝つ）。ホストの Office ではサムネイルを作らない（`/thumb` は 404 `why:'guest'`）。ホストの画面だけ、カードに「ゲストから」の印、右クリックに「ダウンロードフォルダで開く」「Office でサムネイルを作る（ゲストのファイル）」。試験 `tests/e2e/s7_guest_files.py`（Office を起こさない差し替え）。ホストが明示して作るときは COM で開くので、保護ビューは効かない（明示した 1 件だけ）。
 
 #### C-04 壊れた `.yjs` は空で開き、最初の編集で上書きして元が消える（不具合／中／確認済み）
+
+- **状態（2026-12-10）: 直した**。元のファイルを `<id>.corrupt-<時刻>.yjs` に移してから空で開き、ホストの画面に赤い知らせを出す。移せなければこの起動の間は保存しない（1.4）。試験 `tests/e2e/s8_corrupt_sheet.py`。
 
 - 根拠: `server/main.js:96-100` は読み込みに失敗しても空の Y.Doc で続け、控えを取らない。最初の変更で `saveSheet` が全状態を上書きする。
 - 台本で起こした: 正しいファイルを半分に切った `broken.yjs` を置いて開く → 中身は空 → 1 つ書く → 再起動すると、元の中身は消え、書いた 1 つだけ。
@@ -404,6 +451,8 @@ data/
 - 推奨: 読み込みで失敗・異常があれば、元のファイルを `<id>.yjs.broken-<時刻>` に移してから進め、画面に知らせる。C-02 の控えから戻せるようにする。
 
 #### C-05 `/s/default` と `/s/Default` が同じファイルを奪い合う（不具合／中／確認済み）
+
+- **状態（2026-12-10）: 直した**。推奨の「小文字に正規化」ではなく、既にある綴りを正にする（`canonSheet`。1.1）。`/s/<別の綴り>` は 302、`/ws/`・`?sheet=`・共有の開始・コピー・控えの口も正の綴りに読み替え、一覧は 1 つにまとめる。試験 `tests/e2e/s8_sheet_case.py`。
 
 - 根拠:
   - シート id の規則は大文字・小文字を区別する（`server/main.js:26`）。メモリのシートも区別して持つ（`main.js:92-104`）。
@@ -455,6 +504,7 @@ data/
   - ゲスト（共有の待ち受け越し）で試すのは 8 本。アイコン・画像のまとまり・枠・表・内部ノードなどの「Bob」はループバックのホスト役で、ゲストの許可リストを通っていない。
 - 影響: C-01 のような「ゲストの中身でホストが落ちる」類いは、今の試験では見つからない。全部が緑かを毎回人が数える。
 - 推奨: `tests/run_all.py`（Office・Edge の部分は除く）で回して 1 行ずつ合否を出す。上の経路の試験を足す。`Host` に「Bob をゲストにする」切り替えを足し、2 人の試験をゲストでも回せるようにする。
+- 状態（2026-12-11 確認）: C-01・C-04・C-05 の経路は `s8_bad_url`・`s8_corrupt_sheet`・`s8_sheet_case` が入り、ゲスト経路の試験は 14 本になった（1.11）。一括で回す台本は無い（`tests/` には `e2e/` と `perf/` だけ）。二重起動・ゲストの添付の量の試験が入ったかは確かめていない（未確定）。
 
 #### C-11 `data/` が作業ツリーの中で、控えも無い（運用／中／確認済み）
 
@@ -551,3 +601,5 @@ data/
 一方で、「ゲストが書いた中身はホストにとって信頼できない入力」という前提が後から足した機能に行き渡っていない。ゲストの 1 回の編集でホストが落ちて開けなくなる（C-01）のが最も急ぐ直し。
 次に、図を戻す手段が無い（C-02・C-04・C-05・C-11）。「図はホストの持ち物」を守るには、控えと戻す口が要る。
 試験は量も質も高いが、一括で回す口と、ゲスト経路・異常系の試験が足りない（C-10）。本物の Office を断りなく起動する試験（C-09）は先に既定から外したい。
+
+2026-12-11 追記: 2026-12-10 に C-01・C-04・C-05 を直し、C-02 は控えと「控えから戻す…」で戻せるようにした（ゲストの「クリア」は残す）。C-03・C-08 は師匠の決定どおりに作った（ゲストのファイルはダウンロードへ・Office は止める／ゲストも JSON 保存・添付を同梱）。main `c262c20` で確かめた範囲では、C-06（`maxPayload` の指定なし）・C-07（CSP は今も `frame-src` だけ）・C-09（`s7_thumbs.py` に本物の Office を選ぶ切り替えなし）・C-10 の一括実行（`tests/` に台本なし）・C-11（既定の置き場は今も `ROOT/data`）・C-15（`install.bat`・`requirements-dev.txt` はレビューの後に変わっていない）・C-19（`version_badge.py` も同じ）は未対応のまま。C-12〜C-14・C-16〜C-18・C-20〜C-22 は今回は確かめていない（未確定）。
