@@ -261,9 +261,10 @@ async function findBrowser() {
 }
 
 // Stopping the browser, and why its profile folder can stay locked after it was killed:
-// a killed process is torn down by its own last thread, at the process's own priority, and keeps its open files (the profile folder) until then.
-// Edge runs its processes at low priority (efficiency mode); on a busy PC (all cores taken by normal-priority work) that teardown starves
-// for minutes (seen: > 4 min, the folder could not be removed). Raising the dying process to HIGH lets it finish at once.
+// a killed process keeps its open files (the profile folder) until Windows has torn it down, and that teardown runs on the process's own
+// threads at the process's priority. On a busy PC (all cores taken by normal-priority work) Edge's killed processes (some of them at
+// low priority 4) lingered for minutes ("exited", 1 thread left, folder still locked: EPERM; seen > 4 min). Raising such a process to HIGH
+// let it finish within a second.
 // Only processes of OUR browser are touched: the child we spawned (by its pid while Node still holds its handle, so the pid cannot be reused)
 // and processes whose command line contains our own throw-away profile folder name. Never by image name: the user's own Edge is never touched.
 function hurry(pid) { try { os.setPriority(pid, os.constants.priority.PRIORITY_HIGH); } catch (e) { /* gone already / not allowed */ } }
@@ -272,8 +273,9 @@ function killTree(pid) { return new Promise((ok) => execFile('taskkill', ['/PID'
 // raised to HIGH priority (see above) and stopped. Resolves to how many such processes were found (-1: the query did not finish).
 // The folder name goes in through an environment variable, so this PowerShell's own command line never contains it.
 function sweep(marker) {
+  if (!/^vthink-link-\w{6,}$/.test(String(marker))) return Promise.resolve(0); // never an empty / foreign pattern: that would match every process
   return new Promise((ok) => {
-    const q = "$m = $env:VTHINK_LINK_MARKER; $n = 0; Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains($m) } | " +
+    const q = "$m = $env:VTHINK_LINK_MARKER; $n = 0; if (-not ($m -match '^vthink-link-\\w{6,}$')) { 'found=0'; exit }; Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains($m) } | " +
       "ForEach-Object { $n++; try { Invoke-CimMethod -InputObject $_ -MethodName SetPriority -Arguments @{ Priority = [uint32]128 } | Out-Null } catch { }; Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; 'found=' + $n";
     execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', q], { windowsHide: true, timeout: 60000, env: Object.assign({}, process.env, { VTHINK_LINK_MARKER: marker }) },
       (err, out) => { const m = /found=(\d+)/.exec(String(out || '')); ok(m ? +m[1] : -1); });

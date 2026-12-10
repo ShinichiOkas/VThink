@@ -667,6 +667,8 @@ def run():
                 wait_face(pe, ne["id"], "!!g.querySelector('.link-thumb-img[data-loaded=\"1\"]')", 30000)
                 check(True, "the guest sees the picture of the public page")
                 shot(pe, "10_example_guest")
+                left_dirs = wait_profiles_removed(h3.base)
+                check(left_dirs == 0, f"the host removed every browser profile folder it made ({left_dirs} left)")
             finally:
                 b3.close()
                 h3.stop()
