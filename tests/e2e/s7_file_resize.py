@@ -24,7 +24,7 @@ from playwright.sync_api import sync_playwright
 from host import Host, join
 from office_fixtures import docx_bytes
 from stage1_smoke import OUT, check, step
-from stage3_attachments import drop_files
+from stage3_attachments import TXT, drop_files
 from stage3_groups import wait_js
 from s7_saveload import file_menu, pick, save_via_menu
 from ux_menu_groups import choose, rclick
@@ -133,6 +133,8 @@ def run():
             wait_js(pa, "() => Object.values(VT.app.model.doc.contents).some(c => c.name === 'pic.svg')")
             drop_files(pa, 1000, 220, [("deck.docx", DOCX, docx_bytes("resize me"))])
             wait_js(pa, "() => Object.values(VT.app.model.doc.contents).some(c => c.name === 'deck.docx')")
+            drop_files(pa, 250, 700, [("notes.txt", "text/plain", TXT)])
+            wait_js(pa, "() => Object.values(VT.app.model.doc.contents).some(c => c.name === 'notes.txt')")
             gen, svg, doc = node_of(pa, "data.bin"), node_of(pa, "pic.svg"), node_of(pa, "deck.docx")
             check(gen["h"] == 52 and svg["w"] == 220 and svg["h"] == 170 and doc["w"] == 220 and doc["h"] == 170,
                   f"new sizes: row {gen['w']}x{gen['h']}, svg card {svg['w']}x{svg['h']}, docx card {doc['w']}x{doc['h']}")
@@ -188,6 +190,35 @@ def run():
             check(fa["nameIn"], "the name line is inside the box")
             pb.mouse.move(5, 5)
             shot(pb, "03_bob_sees_docx_480x130")
+
+            step("3b. text card (first lines): drag +180 / +130 -> 400 x 300; the lines are drawn bigger and stay inside the box")
+            txt = node_of(pa, "notes.txt")
+            wait_js(pa, "id => document.querySelector(`.node[data-node-id=\"${id}\"] .att-thumb-line`) !== null", txt["id"])
+
+            def line_h(nid):
+                return pa.evaluate("""id => { const g = document.querySelector(`.node[data-node-id="${id}"]`), t = g.querySelector('.att-thumb-line').getBoundingClientRect(),
+                                               a = g.querySelector('.att-thumb-text').getBoundingClientRect(), b = g.querySelector('.box').getBoundingClientRect();
+                                               return {h: t.height, inside: a.x >= b.x && a.y >= b.y && a.x + a.width <= b.x + b.width && a.y + a.height <= b.y + b.height}; }""", nid)
+            h0 = line_h(txt["id"])
+            select(pa, txt["id"])
+            drag_corner(pa, txt["id"], 180, 130)
+            t2 = node_of(pa, "notes.txt")
+            check((t2["w"], t2["h"]) == (400, 300), f"text card 220x170 -> {t2['w']}x{t2['h']}")
+            h1 = line_h(txt["id"])
+            check(h1["h"] > h0["h"] * 1.4 and h1["inside"], f"the first lines grow with the card ({h0['h']:.1f} -> {h1['h']:.1f} px) and their area stays inside it")
+            check(face(pa, txt["id"])["nameIn"], "the name line is inside the box")
+            pa.mouse.click(1300, 860)
+            pa.mouse.move(1300, 860)
+            shot(pa, "03b_text_400x300")
+            pa.keyboard.press("Control+z")
+            wait_js(pa, "id => { const n = VT.app.model.doc.nodes[id]; return n && n.w === 220 && n.h === 170; }", txt["id"])
+            b = box(pa, txt["id"])
+            rclick(pa, b["cx"], b["cy"])
+            check(pa.locator('.ctx-item[data-key="file-size-reset"]').count() == 0, "an untouched card (default size) offers no 「元の大きさに戻す」")
+            pa.keyboard.press("Escape")
+            select(pa, txt["id"])
+            pa.keyboard.press("Delete")   # (the rest of the test works on the three other files)
+            wait_js(pa, "() => !Object.values(VT.app.model.doc.contents).some(c => c.name === 'notes.txt') || !Object.values(VT.app.model.doc.nodes).some(n => (VT.app.model.doc.contents[n.contentId] || {}).name === 'notes.txt')")
 
             # ------------------------------------------------------------ 4. the generic file: row -> card, and the minimum
             step("4. generic file row (52 tall): drag +100 / +120 -> a card with the big icon; then far inward -> stops at 120 x 44, a row")

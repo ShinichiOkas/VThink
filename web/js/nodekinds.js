@@ -286,7 +286,9 @@ var VT = window.VT || (window.VT = {});
   var FILE_MIN = { w: 120, h: 44 };
   function fileDefault(n, c) {
     if (!c || !VT.Attach.okHash(c.hash)) return { w: Math.max(n.w, 180), h: VT.Attach.FILE_H };
-    return VT.Attach.defaultFileSize(c.name, c.mime, c.size, VT.Thumbs && VT.Thumbs.kindOf(c) === 'svg');
+    // a card of a kind that has thumbnails: the card size, whatever this viewer's Office / thumbnail settings are (an untouched card offers no reset)
+    if (VT.Thumbs && VT.Thumbs.kindOf(c) && n.h >= VT.Thumbs.MIN_H) return { w: VT.Thumbs.BIG.w, h: VT.Thumbs.BIG.h };
+    return VT.Attach.defaultFileSize(c.name, c.mime, c.size, false);
   }
   K.define('file', { parent: 'attachment', label: 'ファイル',
     resizable: true,
