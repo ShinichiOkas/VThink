@@ -129,16 +129,16 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 | 0 | 入力中・編集欄 | ブラウザ標準 | clipboard.js:281-291, attachments.js:270-272 |
 | 1 | text/plain が `vthink-clip:` で始まる | VThink の箱（左上をポインタ） | clipboard.js:413-415 |
 | 2 | text/html に `data-vthink-clip` | VThink の箱（表＋他の箱） | clipboard.js:416-419 |
-| 3 | text/html に `<table>` があり、本文が表だけ、または text/plain にタブ | **表**（結合セルは空で埋める。左上をポインタ） | clipboard.js:420-422, 105-131 |
+| 3 | text/html に `<table>` があり、本文が表だけ、または text/plain が表（下の規則） | 表の規則（2 列以上・全行同じ列数）に合えば**表**（結合セルは空で埋める。左上をポインタ）。合わなければ（1 セル・1 列・ぎざぎざ）**文字**として 8〜10 へ（セルの絵は貼らない） | clipboard.js（parseHtmlTable・paste） |
 | 4 | text/plain がこのタブの直前の表コピーの TSV と同じ（ファイルなし） | VThink の箱（元の表に戻す） | clipboard.js:423-425 |
 | 5 | text/plain もファイルも無く、メモリにコピーがある | メモリのコピー | clipboard.js:426-428 |
-| 6 | text/plain にタブがある | **表**（ファイルより優先＝Excel の絵は捨てる） | attachments.js:276-277 → 224-227 |
+| 6 | text/plain が表の規則に合う（2 列以上・全行同じ列数。`VT.Table.isGrid`） | **表**（ファイルより優先＝Excel の絵は捨てる） | attachments.js → table.js parseTSV |
 | 7 | ファイル・画像がある | 添付（中心をポインタ） | attachments.js:278-284 |
 | 8 | text/plain が URL 1 個だけ | リンクノード | attachments.js:219-220 |
 | 9 | text/plain が SVG のソース | `pasted.svg` の添付 | attachments.js:221-223 |
 | 10 | それ以外の文字 | 文字の箱（中心をポインタ） | attachments.js:228-240 |
 
-注: 6 は 8・9 より前だが、6 も `addText` を通るので、タブを含む URL はもともと無く、タブ字下げの SVG は 9 で SVG になる（実行で確認）。タブ字下げの**ふつうの文字**は表になる（B-03）。
+注: 6 は 8・9 より前だが、6 も `addText` を通るので、タブを含む URL はもともと無く、タブ字下げの SVG は 9 で SVG になる（実行で確認）。タブ字下げの**ふつうの文字**（行ごとに列数が違う）は文字の箱になる（B-03、2026-12-10 の合意で直した。規則は `docs/clipboard.md`）。
 
 **右クリック「貼り付け」**
 - キャンバスのメニュー: `navigator.clipboard.readText()` で 1・4 → `read()` の HTML で 2・3 → だめなら `pasteHere`（画像＋文字ならタブ区切りを優先、画像、文字）。権限が無ければメモリのコピー。
@@ -159,9 +159,9 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 | ファイルを取り込む…（追加） | 全部新しい id で画面の中央（ドロップなら落とした点）へ。取り込んだ箱を選択。Ctrl+Z 1 回。スタイルは無いものだけ足す。 | 可 |
 | `.vthink.json` をドロップ | 取り込み | 可 |
 
-形式（version 1）: `format:"vthink-sheet"`、`nodes / contents / edges` は Y.Doc の同名マップを**そのまま全キー**で 1 行 1 件（種類ごとの書き分けなし。後から増えた種類・属性も残る）。入れ子の Yjs 型は `$y`（`array / map / text`）で示す。`settings`・`styles`・`maps`（その他の最上位マップ）。`attachments`: 1 件 10 MB・合計 48 MB までは base64 で埋め込み、超えたら参照のみ。
+形式（version 1）: `format:"vthink-sheet"`、`nodes / contents / edges` は Y.Doc の同名マップを**そのまま全キー**で 1 行 1 件（種類ごとの書き分けなし。後から増えた種類・属性も残る）。入れ子の Yjs 型は `$y`（`array / map / text`）で示す。`settings`・`styles`・`maps`（その他の最上位マップ）。`attachments`: 読める添付を**すべて** base64 で埋め込む（ホストもゲストも。合計 360 MB まで、超えた分だけ参照のみ。2026-12-10）。参照のみの添付は、読み込み時に同じホストの元のシートから取り寄せる（B-06）。
 
-読み込みの検証: 96 MB 超・JSON でない・別形式・新しい版は日本語のトーストで断る。件数 60000 まで。id の無い件は拒否。親が無い→root、座標・大きさの欠け→既定、中身の無い箱→空の中身（補正）、端の無い線・重複 id→除外。`__proto__` 等は捨てる。
+読み込みの検証: 500 MB 超・JSON でない・別形式・新しい版は日本語のトーストで断る。件数 60000 まで。id の無い件は拒否。親が無い→root、座標・大きさの欠け→既定、中身の無い箱→空の中身（補正）、端の無い線・重複 id→除外。`__proto__` 等は捨てる。
 
 取り込みの id 振り直し: `text label name title` 以外の文字列で、旧 id（表の部品 `<表>#…` を含む）と同じものを張り替える。動かすのは x・y と線の `waypoints` だけ（多角形・直線の `pts` はノード基準の相対座標なので動かさなくてよい）。
 
@@ -212,8 +212,8 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 | リンクの撮影 | 40 秒・640×400・待ち 20・失敗の再試行 10 分 | linkthumb.js:43-45, 326 |
 | リンクのタイトル | 512 KB・10 秒・リダイレクト 5 | linkthumb.js:42, 161-179 |
 | クリップボードの埋め込み | 1 件 4 MB・合計 12 MB | clipboard.js:25 |
-| JSON の埋め込み | 1 件 10 MB・合計 48 MB | saveload.js:24 |
-| JSON ファイル | 96 MB・60000 件 | saveload.js:22-23 |
+| JSON の埋め込み | 全部（合計 360 MB まで） | saveload.js EMBED_ALL |
+| JSON ファイル | 500 MB・60000 件 | saveload.js MAX_FILE_BYTES |
 | シートの状態（作成） | 256 MB | server/sheets.js:22 |
 | 表の貼り付け | 200 行・60 列まで（超えた分は捨てる） | table.js:33 |
 | 繰り返し貼り付けのずれ | 16 px（画面） | clipboard.js:24 |
@@ -221,9 +221,9 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 ### 1.12 依頼が黙っていて実装が決めたこと
 
 - 「カーソル位置を基準」= 外接矩形の**左上**をポインタに合わせる（箱のコピー）。外から来た画像・文字・URL は**中心**、TSV・HTML の表は**左上**。
-- Excel の 1 セル・1 列の HTML 表も表にする（B-04）。タブを含む文字はすべて表（B-03）。
+- 表にするのは 2 列以上・全行同じ列数のときだけ。Excel の 1 セル・1 列は文字（URL ならリンク）、タブ字下げのコードは文字（B-03・B-04。2026-12-10 師匠が推奨に合意）。
 - ゲストは「開く（置き換え）」「新規シート」「シートを開く」「シートとして保存」ができない。JSON の書き出し・取り込みはできる。
-- 10 MB 超の添付は JSON に入れず参照のみ。
+- JSON には添付をすべて入れる（ホストもゲストも。2026-12-10 師匠「招待した側は JSON 保存できて良い。ただしその場合は添付ファイルもダウンロードすること」）。
 - リンクのサムネイルは既定 ON（ホストのブラウザが公開ページを開く）。社内アドレスは既定 OFF。
 - Office のサムネイルは既定 ON（ゲストのファイルもホストの Office で開く）。
 - PDF・HTML のリンク・MD の画像は出さない。
@@ -308,6 +308,7 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 ### 3.2 詳細
 
 #### B-01 取り込んだ SVG アイコンが保存・複製・別シートへの貼り付けで消える（不具合・高・確認済み（実行））
+- **状態（2026-12-10）: 直した**（中身の `icon` からも blob を集める。試験 `tests/e2e/s7_icon_paths.py`）。
 - 根拠: アイコンの指し先は中身の `icon`（`web/js/icons.js:80, 136, 198`）。ところが blob を集める処理はノードの `icon` を見ている（`web/js/saveload.js:70-72`、`web/js/clipboard.js:191, 478`）。
 - 実行: アイコンを取り込んで置いた後、`snapshot()._hashes`・`clipboard.build().blobs`・`wholeAsState().hashes` のどれにもその hash が無い。「名前を付けて保存→VThink のシートとして保存」と同じ呼び出しで作ったシートでは、`GET /blob/<hash>?sheet=<新>` が 404、画面は `.icon-missing`（「?」）だった。
 - 影響: `saveload-format.md` の「Yjs の状態そのもの＋添付をサーバ側でコピーするので、中身は完全に一致する」「対象は…ノードの `icon: "b:<hash>"`」に反する。JSON を別のホストで開く・別シートへ貼る・シートを複製すると、利用者が取り込んだアイコンが消える。同じシートの中だけで使っている間は気づけない。
@@ -320,12 +321,14 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 - 推奨: try で囲んで 400 を返す。不正なパスの試験を 1 つ足す。
 
 #### B-03 タブを含む文字はすべて表になる（仕様の決め残し・中・確認済み（実行））
+- **状態（2026-12-10）: 直した**（表の規則 `VT.Table.isGrid`。試験 `tests/e2e/s7_paste_rules.py`）。
 - 根拠: `web/js/table.js:203`（タブが 1 つあれば TSV）、`web/js/attachments.js:276-277`（ファイルより先に表）、`224-227`。
 - 実行: `def f():\n\treturn 1\n` を貼ると 2×2 の表になった（トースト「2行 × 2列の表を作りました」）。
 - 影響: エディタ・ターミナルからタブ字下げのコードやログを貼ると、文字の箱でなく表になる。依頼は「Excel からの貼り付けは表」とだけ言っている。
 - 推奨（師匠の判断）: 表と見なす条件を決める（例: 2 行以上で全行の列数が同じ、または HTML の表が付いている）。外れたら文字の箱。
 
 #### B-04 Excel の 1 セルは 1×1 の表になる（仕様の決め残し・中・確認済み（実行））
+- **状態（2026-12-10）: 直した**（1 セル・1 列は文字、URL はリンク。試験 `tests/e2e/s7_paste_rules.py`）。
 - 根拠: `web/js/clipboard.js:105-111`（本文が表だけなら表）、`420-422`（URL の判定より先）。
 - 実行（Excel を模した合成イベント）: Excel と同じ形（text/plain＝`https://…\r\n`、text/html＝1 セルの `<table>`）→ 1×1 の表。文字 1 セルも 1×1 の表。URL だけの text/plain はリンクになった。
 - 影響: Excel のセルから URL をコピーしても、リンクノードにならない。1 つの値を貼りたいだけでも表になる。
@@ -337,6 +340,7 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 - 推奨: `decorate` でも `pasteHere` 相当を `legacy` に渡す（`menus.js` から渡すか、関数を共有する）。
 
 #### B-06 参照のみの添付は同じホストでも別シートでは出ない（仕様との食い違い・中・確認済み（コード追跡））
+- **状態（2026-12-10）: 直した**（添付は全部埋め込み、参照のみは元のシートから取り寄せる。試験 `tests/e2e/s7_guest_save.py`）。
 - 根拠: 読み込みは埋め込まれた添付だけを送る（`web/js/saveload.js:389-401`）。blob はシートごとの置き場（`server/blobs.js:32`）。クリップボードは同じ origin なら元のシートから取り寄せる（`web/js/clipboard.js:492-493`）が、JSON の読み込みにはその経路が無い。
 - 影響: 10 MB 超（合計 48 MB 超）の添付を含むシートを JSON に書き出し、同じホストの別シート（新規シート）で「開く／取り込む」と、その添付の絵が出ない・取り出せない。`saveload-format.md:59` は「同じホストの blob が無いと画像は出ない」と書き、同じホストなら出ると読める。保存時のトーストは「参照のみ」と言うだけ。
 - 推奨: ファイルの `sheet.name` を元に、同じホストの元シートの blob から取り寄せる（サーバの copy-blobs を使う）。せめて文書を「同じシートでしか出ない」に直す。

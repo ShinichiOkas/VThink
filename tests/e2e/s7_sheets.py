@@ -283,7 +283,7 @@ def run():
                 window.showSaveFilePicker = async (o) => {
                     window.__opts = o;
                     if (window.__mode === 'cancel') { const e = new Error('cancelled'); e.name = 'AbortError'; throw e; }
-                    return {name: 'chosen-name.vthink.json', createWritable: async () => { let buf = ''; return {write: async (t) => { buf += t; }, close: async () => { window.__saved.push(buf); }}; }}; }; }""")
+                    return {name: 'chosen-name.vthink.json', createWritable: async () => { let buf = ''; return {write: async (t) => { buf += (t instanceof Blob) ? await t.text() : t; }, close: async () => { window.__saved.push(buf); }}; }}; }; }""")
             pa.keyboard.press("Control+Shift+s")
             dlg_visible(pa, "#dlg-save-as")
             pa.locator("#dlg-save-as input[data-mode=json]").check()

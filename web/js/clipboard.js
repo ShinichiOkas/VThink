@@ -123,11 +123,20 @@ VT.Clipboard = (function () {
       }
       while (busy[j][x]) { row[x] = ''; x++; }
     }
-    var nc = 0;
+    var nc = 0, lens = rows.map(function (r) { return r.length; });
     rows.forEach(function (r) { nc = Math.max(nc, r.length); });
     rows.forEach(function (r) { for (var c = 0; c < nc; c++) if (r[c] == null) r[c] = ''; });
     while (rows.length > 1 && rows[rows.length - 1].every(function (c) { return c === ''; })) rows.pop();
-    return rows.length && nc ? rows : null;
+    if (!rows.length || !nc) return null;
+    // the table rule (VT.Table.isGrid): 2+ columns and the same count on every row (merged cells count as the columns they cover).
+    // Otherwise (Excel's single cell, a single column, a ragged table) rows.grid is false and the paste is TEXT (pasteText).
+    rows.grid = nc >= 2 && lens.slice(0, rows.length).every(function (n) { return n === nc; });
+    return rows;
+  }
+  // The text of a clipboard table that is not a table by the rule: the plain flavour, else the cells (tab / line separated)
+  function rowsText(rows, plain) {
+    if (plain && plain.trim()) return plain;
+    return rows.map(function (r) { return r.join('\t'); }).join('\n');
   }
   function payloadAttr(html) { var m = /data-vthink-clip="([A-Za-z0-9+\/=]{16,})"/.exec(html || ''); return m ? m[1] : null; }
 
@@ -180,6 +189,8 @@ VT.Clipboard = (function () {
         var e = entityOf(yc); if (e.id === undefined) e.id = cid;
         clist.push(e);
         if (typeof e.hash === 'string' && HASH_RE.test(e.hash)) blobs[e.hash] = { name: e.name || null, mime: e.mime || null, size: typeof e.size === 'number' ? e.size : null };
+        var ih = VT.SaveLoad.iconHash(e.icon); // an imported SVG icon: "b:<hash>" in the content (icons.js)
+        if (ih) blobs[ih] = blobs[ih] || { name: 'icon.svg', mime: 'image/svg+xml', size: null };
       }
       cl.order.forEach(function (id) {
         var yn = YN.get(id);
@@ -188,7 +199,8 @@ VT.Clipboard = (function () {
         nlist.push(e);
         addContent(e.contentId);
         if (e.cells && typeof e.cells === 'object') Object.keys(e.cells).forEach(function (k) { addContent(e.cells[k]); }); // a table's cells
-        if (typeof e.icon === 'string' && e.icon.indexOf('b:') === 0 && HASH_RE.test(e.icon.slice(2))) blobs[e.icon.slice(2)] = blobs[e.icon.slice(2)] || { name: 'icon.svg', mime: null, size: null };
+        var nh = VT.SaveLoad.iconHash(e.icon); // old data: the icon on the node
+        if (nh) blobs[nh] = blobs[nh] || { name: 'icon.svg', mime: 'image/svg+xml', size: null };
       });
       var elist = [];
       YE.forEach(function (ye, eid) {
@@ -419,7 +431,8 @@ VT.Clipboard = (function () {
         if (raw) { e.preventDefault(); e.stopImmediatePropagation(); C.paste(MARK + raw, pointer); }
       } else if ((rows = parseHtmlTable(html, text))) { // from Excel / a page: the HTML table keeps merged cells and line breaks inside cells
         e.preventDefault(); e.stopImmediatePropagation();
-        C.pasteRows(rows, pointer);
+        if (rows.grid) C.pasteRows(rows, pointer);
+        else A.addText(rowsText(rows, text), pointer); // one cell / one column / ragged: text (a URL -> a link node); Excel's picture of the cells is NOT pasted
       } else if (text && mem && mem.plain === text && !files) { // the browser dropped the HTML flavour: it is still our own table copy
         e.preventDefault(); e.stopImmediatePropagation();
         C.paste(mem.text, pointer);
@@ -474,8 +487,9 @@ VT.Clipboard = (function () {
 
     function blobHashes(f) {
       var h = {};
-      f.contents.forEach(function (c) { if (typeof c.hash === 'string' && HASH_RE.test(c.hash)) h[c.hash] = 1; });
-      f.nodes.forEach(function (nn) { if (typeof nn.icon === 'string' && nn.icon.indexOf('b:') === 0 && HASH_RE.test(nn.icon.slice(2))) h[nn.icon.slice(2)] = 1; });
+      var ih;
+      f.contents.forEach(function (c) { if (typeof c.hash === 'string' && HASH_RE.test(c.hash)) h[c.hash] = 1; if ((ih = VT.SaveLoad.iconHash(c.icon))) h[ih] = 1; });
+      f.nodes.forEach(function (nn) { if ((ih = VT.SaveLoad.iconHash(nn.icon))) h[ih] = 1; });
       return Object.keys(h);
     }
 
@@ -629,7 +643,7 @@ VT.Clipboard = (function () {
               var attr = payloadAttr(html), rows = null, raw = null;
               if (attr) { try { raw = new TextDecoder().decode(unb64(attr)); } catch (err) { raw = null; } }
               if (raw) C.paste(MARK + raw, cp);
-              else if ((rows = parseHtmlTable(html, t))) C.pasteRows(rows, cp);
+              else if ((rows = parseHtmlTable(html, t))) { if (rows.grid) C.pasteRows(rows, cp); else A.addText(rowsText(rows, t), cp); }
               else legacy();
             });
           }, function () { legacy(); });
