@@ -74,7 +74,7 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 | 大きさ | 先頭 2 MB だけ表示（「先頭 2 MB のみ」）。ファイル自体は丸ごと残る。四隅で大きさを変えられる（最小 160×120。ほかのファイルノードも 2026-12-10 から変えられる・§1.1）。 |
 | ホイール | はみ出す MD の上ではページが動く（キャンバスは拡大しない）。HTML の上ではキャンバスは拡大しない。Ctrl+ホイールは常にキャンバスの拡大。 |
 | 動かす | 周りの 9 px の輪と下の題の帯でつかむ。ページの中のドラッグは文字の選択・スクロールバー。 |
-| リンク | 文書メモでは「押しても何もしない」。実際は MD のリンクはクリックで新しいタブが開く（3 章 B-13）。HTML のリンクは何もしない。 |
+| リンク | **決定（2026-12-11、B-13: 開く）**: MD のリンクは文書ノードと同じく、クリックで開く。http / https は新しいタブ（`window.open(url, '_blank', 'noopener,noreferrer')`）、`mailto:` も新しいウィンドウへ渡す（メールの道具が開く。アプリのタブは決して移らない）。アプリのページ自身は動かない。同じクリックでノードも選ばれる（`web/js/linknode.js` `targetAt`・`open`・`openMail`、試験 s7_docview.py）。HTML のリンクは何もしない（`#` だけ・サンドボックス）。 |
 | ゲスト | 同じ `GET /blob/<hash>?sheet=`（自分のシートだけ）で読む。新しい口はない。 |
 
 ### 1.5 リンクノードとリンク先のサムネイル
@@ -251,13 +251,15 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 - **ダウンロードへの写し**: ゲストが上げた添付は、画像も含めて（例外は下の 2 つ目の小項目）、ホスト PC の `<ダウンロード>\VThink\<シート>\<名前>` に写す（ダウンロードは Windows の既知のフォルダ。読めなければ `%USERPROFILE%\Downloads`）。同名があれば `名前 (2).拡張子` のように番号を付け、上書きしない。写しには Mark-of-the-Web（NTFS の `Zone.Identifier` に `ZoneId=3`）を付ける。名前はパス・ストリーム・デバイス名・制御文字・双方向の制御文字を除いた 1 つのファイル名にする（server/guestfiles.js `safeName`）。
   - 名前を付けずに送る経路（VThink の箱の貼り付けで運ぶ添付〈clipboard.js〉・JSON の読み込み／取り込みの添付〈saveload.js〉）は、シートがその blob を指した時点で写す（server/guestfiles.js `onDocUpdate`）。中身の `hash` なら、その中身の `name` で写す。取り込んだ SVG アイコン（中身の `icon: 'b:<hash>'`、古いデータではノードの `icon`）なら `icon-<hash の先頭 8 桁>.svg` で写す（アイコンにはファイル名が無く、ラベルはファイル名に使わない）。ファイルの選択・ドロップ・画像の貼り付け・SVG の取り込み・「アイコンにする」・マイアイコンを置く操作は名前つきで送り、すぐ写す（「アイコンにする」は `<元の名前>.svg`。元の SVG ファイルの写しと同名なら `(2)` が付く）。
   - 写すかどうかは、その blob の**記録された出どころ**（最初に上げた人）で決める。今送ったのが誰かではない。ゲストの blob をホストが自分の別のシートへ運んだとき（ホストの画面での貼り付け・取り込み）も、そのシートのフォルダに写す。ホストが最初に上げた blob は、誰が運んでも写さない。同じシートで同じ blob は 1 回だけ写す（貼り付けを繰り返しても増えない）。
-  - 写さない経路（コードから。試験なし）: ホストの「名前を付けて保存… > VThink のシートとして保存」（選択部分も同じ）は、添付をサーバの中で写す（`POST /api/sheets/copy-blobs`）ので、送り直しが起きず、新しいシートのフォルダには写さない（元のシートの写しはそのまま）。
+  - シートの複製（2026-12-11）: ホストの「名前を付けて保存… > VThink のシートとして保存」（シート全体も選択部分も）は、添付をサーバの中で写す（`POST /api/sheets/copy-blobs`）ので送り直しは起きない。そこで copy-blobs が写した blob のうち、記録された出どころがゲストの物を、新しいシートのフォルダ `<ダウンロード>\VThink\<新しいシート>\` にその場で写す（server/guestfiles.js `noteCopied`）。名前は新しいシートの Y.Doc（開いていればそれ、無ければページが直前に書いた `<id>.yjs`）から上と同じ規則で決める（中身の `name`、アイコンは `icon-<hash の先頭 8 桁>.svg`）。安全な名前・上書きしない番号・シートごとに 1 回・MOTW・Office の自動サムネイルなしも同じ。ホストが最初に上げた blob と出どころの記録が無い blob は写さない（この経路では記録も書かない）。写しに失敗してもシートの複製そのものは失敗にしない。元のシートの写しはそのまま。試験 `tests/e2e/s7_guest_sheetcopy_download.py`。
+  - 「控えから戻す…」（2026-12-11 の判断: 何も足さない）: 戻すのは同じシートの中で、ページが図を 1 つの変更で置き換えるだけ。サーバは blob を書かない（ホストの口 `/api/sheets/snapshot*` は控えの Yjs の状態を返すだけ）。控えが指す blob は、そのシートに上げたとき（`noteUpload`）か複製したとき（`noteCopied`）に、もうこのシートのフォルダへ写してある。名前を待っていたゲストの blob があれば、戻した変更で `onDocUpdate` が写す。サーバの中で blob をシートへ書くのは、上げる口（`server/blobs.js` `upload`）と copy-blobs（`server/sheets.js` `copyBlobs`）の 2 つだけ（コードを読んで確かめた）。
   - 保存先を変える: 環境変数 `VTHINK_GUEST_DOWNLOADS_DIR`、無ければ `data/settings.json` の `guestDownloadsDir`（環境変数が勝つ）。指定したフォルダの直下に `<シート>\` を作る（`VThink` の段は足さない）。
 - **Office**: ゲストのファイルはホストの Office で自動ではサムネイルにしない（§1.2）。
 - **ホストの画面だけ**: ゲストのファイルのカード・画像の左上に「ゲストから」の印。右クリックに「ダウンロードフォルダで開く」（写しをエクスプローラーで選んで見せる）と、Office のファイルなら「Office でサムネイルを作る（ゲストのファイル）」。ゲストの画面には印もメニューも出ない（印は `GET /api/blob-origin/<hash>` から。この口はループバックにしか無い）。
 - ホストが明示して Office で作るときは COM で開くので、写しの MOTW による保護ビューは効かない（明示した 1 件だけ）。
 - 試験 `tests/e2e/s7_guest_files.py`（Office は起こさない: `VTHINK_THUMB_STUB=1`、エクスプローラーも開かない: `VTHINK_NO_REVEAL=1`、保存先は一時フォルダ）。
 - 試験 `tests/e2e/s7_guest_icon_download.py`（ゲストが運んだアイコン: 「アイコンにする」・ゲスト自身の別の VThink からの貼り付け・JSON の取り込み、同じアイコンの 2 回目の貼り付け、ホストが別のシートへ運ぶ、ホストのアイコンは写さない。保存先は `VTHINK_GUEST_DOWNLOADS_DIR` の一時フォルダ、Office は `--no-office`）。
+- 試験 `tests/e2e/s7_guest_sheetcopy_download.py`（2026-12-11。ゲストのファイルと SVG アイコンを持つシートを、ホストが「VThink のシートとして保存」でシート全体・選択部分の 2 通りに複製: 新しいシートのフォルダに同じバイト・`ZoneId=3`・ファイル名／`icon-<hash8>.svg` で 1 つずつ。ホストのファイルとアイコンはどこにも写らない。保存先は `VTHINK_GUEST_DOWNLOADS_DIR` の一時フォルダ、Office は `--no-office`）。
 
 ---
 
@@ -284,7 +286,7 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 | 招待の口の許可表（この領域の分） | server/share.js:255-266 | s7_saveload.py 9; s7_sheets.py 6; s7_linknode.py; s7_docview.py; s7_clipboard_guest.py |
 | ファイルノードのリサイズ・「元の大きさに戻す」 | web/js/nodekinds.js（`file`）; web/js/thumbs.js（`layoutCard`）; web/js/attachments.js（`defaultFileSize`） | s7_file_resize.py |
 | 壊れた hash の添付（「壊れたファイル」） | web/js/attachments.js（`okHash` `renderBroken`）; web/js/thumbs.js（`loadOffice`） | s8_bad_url.py |
-| ゲストが上げたファイル（ダウンロードへの写し・Office の止め） | server/guestfiles.js; server/thumbs.js（`officeAllowed`）; server/main.js（`handleBlobHost` / `handleBlobGuest`）; web/js/guestfiles.js | s7_guest_files.py; s7_guest_icon_download.py |
+| ゲストが上げたファイル（ダウンロードへの写し・Office の止め） | server/guestfiles.js（`noteUpload`・`onDocUpdate`・`noteCopied`）; server/sheets.js（copy-blobs の `onBlobsCopied`）; server/thumbs.js（`officeAllowed`）; server/main.js（`handleBlobHost` / `handleBlobGuest`）; web/js/guestfiles.js | s7_guest_files.py; s7_guest_icon_download.py; s7_guest_sheetcopy_download.py |
 | PNG のコピー・「画像としてコピー（PNG）」 | web/js/clipimage.js; web/js/clipboard.js（`copyImage`・`decorate`） | s7_clip_png.py; s7_clipboard_guest.py |
 | 貼り付けの表の規則 | web/js/table.js（`isGrid` `parseTSV`）; web/js/clipboard.js | s7_paste_rules.py |
 | ゲストの JSON 保存（添付をすべて同梱）・参照のみの添付の取り寄せ | web/js/saveload.js（`EMBED_ALL`・`uploadAttachments`） | s7_guest_save.py |
@@ -329,7 +331,7 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 | B-10 | 安全 | 中 | Office サムネイルは保護ビューを通らない。ゲストの文書の外部参照（テンプレート・リンク）でホストが外へつなぐ余地 | 推定 |
 | B-11 | 設計上のリスク | 低 | 利用者が開いている PowerPoint に相乗りし、その設定（マクロ無効・警告なし）を書き換えたままにする | 確認済み（コード追跡） |
 | B-12 | 不具合 | 中 | Office サムネイルの失敗は永久（再試行の口なし）。拡張子の取り違えでも永久に失敗の印が付く | 確認済み（コード追跡） |
-| B-13 | 仕様との食い違い | 低 | MD 添付のリンクは「何もしない」はずが、クリックで新しいタブが開く | 確認済み（実行） |
+| B-13 | 仕様との食い違い | 低 | MD 添付のリンクは「何もしない」はずが、クリックで新しいタブが開く（**決定 2026-12-11: 開く**。文書の方を直した） | 確認済み（実行） |
 | B-14 | 不具合 | 低 | `.vthink.json` とほかのファイルを一緒にドロップすると、ほかのファイルが黙って消える | 確認済み（実行） |
 | B-15 | 一貫性の欠如 | 低 | 貼り付け位置の基準（左上／中心）と、グループに入るかが経路で違う | 確認済み（コード追跡） |
 | B-16 | 一貫性の欠如 | 低 | 表のセルだけ選んで「選択部分を保存」すると表全体、コピーはセルの範囲だけ | 確認済み（コード追跡） |
@@ -421,6 +423,7 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 - 根拠: `docs/s7-docview-notes.md`・`web/js/docview.js:4, 174` は「リンクは押しても何もしない」。`web/js/linknode.js:263-266` は `.md-doc a[href]` を位置で拾い、文書表示の本文も `md-doc`（`docview.js:169`）なので開く。
 - 実行: 添付した `.md` のリンクをクリック → `window.open("https://example.invalid/md-link")` が呼ばれた。
 - 推奨: 文書ノードと同じ（開く）に揃えて、docview のメモとコメントを直すのが自然。決めるのは師匠。
+- **状態（2026-12-11）: 決定: 開く**（師匠「推奨案で両方直して」）。今の動きを仕様とし、`docs/s7-docview-notes.md`・`web/js/docview.js`・`web/js/linknode.js` の頭の説明と §1.4 の表を直した。あわせて `mailto:` のリンクは、それまで `window.open(url, '_self')`（このタブ）だったのを、新しいウィンドウへ渡すようにした（`L.openMail`。メールの道具が Web のページ〈`mailto:` に登録した Web メールなど〉ならアプリのタブがそのページに置き換わるため。この害は理屈から。本物のメールの道具では試していない）。試験 `tests/e2e/s7_docview.py`（本物のクリックで https は `_blank`＋`noopener,noreferrer`、mailto も `_blank`、ページの URL は変わらない、ノードが選ばれる。`window.open` は記録だけにして、この PC のメールの道具は起こさない）。直す前の版では mailto の確かめが赤（`'_self'`）だった。
 
 #### B-14 混在のドロップでほかのファイルが消える（不具合・低・確認済み（実行））
 - 根拠: `web/js/saveload.js:695-704` が `stopPropagation` し、`.vthink.json` 以外を誰も扱わない。
@@ -494,4 +497,4 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 - その例外が、中身（content）側にある参照（アイコンの `icon`）。blob の走査がノードの `icon` だけを見ているので、取り込んだアイコンが保存・複製・別シートへの貼り付けで消える（B-01・高）。もう 1 つの高は、ホストの口が不正なパーセント符号で落ちること（B-02。C 領域と重なる）。
 - 中の多くは「外から来た物をどう読むか」の決め残し（タブ・Excel の 1 セル・箱メニューの貼り付け）と、ホストの資源（ディスク・ブラウザ・Office）をゲストがどこまで使えるかの上限の無さ（B-08〜B-12）。
 - 試験は機能ごとに厚いが、「新しい種類 × 保存・コピー」の組み合わせを見る試験が無い。全種類を並べた 1 枚のシートで往復を比べる試験を 1 つ足せば、B-01 のような漏れを今後も拾える。
-- 2026-12-11 追記: 2026-12-10 に B-01・B-02・B-03・B-04・B-06・B-10 を直した（各項の「状態」）。main `c262c20` で確かめた範囲で未対応のまま: B-05（箱・線のメニューの「貼り付け」は外の物を貼らない。`clipboard.js` `decorate` の `legacy` はトーストだけ）、B-13（`docview.js` の頭の説明は今も「リンクは押しても何もしない」）、B-17（`docs/s7-linknode-notes.md` は今も 45 秒、コードは 40 秒）、B-07・B-09・B-18（`server/linkthumb.js` はレビューの後に変わっていない）、B-11（`tools/office-thumb.ps1` も同じ）、B-12（`server/thumbs.js` の `.fail` の扱いは変わっていない）、B-25（`web/js/tableui.js` は変わっていない）、B-08（`server/` が消すのは一時ファイル・古い控え・撮り直して絵が取れなかったリンクの古い絵だけ）。B-14・B-15・B-16・B-19〜B-23 は、関わるファイルがその後に変わったが今回は確かめていない（未確定）。
+- 2026-12-11 追記: 2026-12-10 に B-01・B-02・B-03・B-04・B-06・B-10 を直した（各項の「状態」）。main `c262c20` で確かめた範囲で未対応のまま: B-05（箱・線のメニューの「貼り付け」は外の物を貼らない。`clipboard.js` `decorate` の `legacy` はトーストだけ）、B-17（`docs/s7-linknode-notes.md` は今も 45 秒、コードは 40 秒）、B-07・B-09・B-18（`server/linkthumb.js` はレビューの後に変わっていない）、B-11（`tools/office-thumb.ps1` も同じ）、B-12（`server/thumbs.js` の `.fail` の扱いは変わっていない）、B-25（`web/js/tableui.js` は変わっていない）、B-08（`server/` が消すのは一時ファイル・古い控え・撮り直して絵が取れなかったリンクの古い絵だけ）。B-14・B-15・B-16・B-19〜B-23 は、関わるファイルがその後に変わったが今回は確かめていない（未確定）。

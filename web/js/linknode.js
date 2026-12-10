@@ -4,13 +4,16 @@
 //                                (attachments.js addText calls this: the only connection to the paste path)
 //   VT.LinkNode.add(url, wp)  -> the new node's id (a node of kind 'link' centred on world point wp)
 //   VT.LinkNode.open(url)     -> opens the URL in a NEW browser tab (noopener, noreferrer); only http(s) is ever opened
+//   VT.LinkNode.openMail(url) -> a mailto: link of a Markdown page, handed to a NEW window too (never this tab: a mail handler that is
+//                                a web page, e.g. a web mail registered for mailto:, would otherwise replace the app page)
 //
 // Node: type 'link'; content {text: title (editable by double-click; empty = the domain is shown), url, tv: picture version}.
 // The face: the page picture on top (when there is one), then the title, then the domain row = the OPEN area.
 //
 // Click rules (the canvas keeps "click = select / drag, double-click = edit"):
 //   - a click (no drag) on a link card's domain row or its open icon opens the page; Ctrl/Cmd+click anywhere on the card opens it too;
-//   - a click on a link inside a rendered Markdown page (doc node: [text](url) and bare URLs) opens it;
+//   - a click on a link inside a rendered Markdown page (doc node, and an attached .md shown as a document by docview.js: [text](url),
+//     bare URLs, mailto:) opens it; the app page itself never navigates (decided 2026-12-11, B-13: 開く);
 //   - a URL written inside the text of any other box / memo opens with Ctrl/Cmd+click on the URL (a plain click only selects / drags).
 //   Pointer capture hands every click to the <svg>, so the target is found by position (like onDblClick in interaction.js).
 //
@@ -46,6 +49,11 @@ VT.LinkNode = (function () {
   L.open = function (url) {
     if (!L.safeUrl(url)) { if (VT.app) VT.app.toast('このアドレスは開けません（http / https のみ）'); return false; }
     window.open(url, '_blank', 'noopener,noreferrer');
+    return true;
+  };
+  L.openMail = function (url) {
+    if (typeof url !== 'string' || url.length > 4000 || !/^mailto:[^\s]+$/i.test(url)) return false;
+    window.open(url, '_blank', 'noopener,noreferrer'); // the OS mail program / the browser's mail handler; this tab stays the app
     return true;
   };
 
@@ -298,7 +306,7 @@ VT.LinkNode = (function () {
       if (e.detail > 1) return; // the second click of a double-click edits (interaction.js), it does not open again
       if (app.editor.isEditing() || e.shiftKey || e.altKey) return;
       var t = L.targetAt(e);
-      if (t && t.url) { e.preventDefault(); if (/^mailto:[^\s]+$/i.test(t.url)) window.open(t.url, '_self'); else L.open(t.url); } // (a Markdown link may be mailto:)
+      if (t && t.url) { e.preventDefault(); if (/^mailto:/i.test(t.url)) L.openMail(t.url); else L.open(t.url); } // (a Markdown link may be mailto:)
     });
     // pointing at something that opens: a hand
     svg.addEventListener('pointermove', function (e) {

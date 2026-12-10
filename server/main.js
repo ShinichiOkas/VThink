@@ -354,7 +354,8 @@ function whoOf(sheetName, wsSet) {
 }
 const share = require('./share').create({ opts, SHEET_RE, canonSheet, WEB, TYPES, VENDOR_JS, handleBlob: handleBlobGuest, handleThumb, handleLink, sendFile, pingBody, whoOf, onConnection });
 
-const sheetsApi = require('./sheets').create({ SHEETS_DIR, SHEET_RE, sheets, canonSheet, snapshots, sheetNotes, controlToken: () => share.controlToken }); // host page only: list / create sheets
+const sheetsApi = require('./sheets').create({ SHEETS_DIR, SHEET_RE, sheets, canonSheet, snapshots, sheetNotes, controlToken: () => share.controlToken,
+  onBlobsCopied: (sheet, hashes) => guestFiles.noteCopied(sheet, hashes, sheets.has(sheet) ? sheets.get(sheet).doc : null) }); // host page only: list / create sheets (a sheet copy saves a guest's files to Downloads too)
 
 // A request can never stop the server: a malformed URL is a 400, any other failure answers that request with a 500 (C-01 / B-02:
 // a guest-written attachment hash like "%E0%A4%A" made the host page ask for /blob/%E0%A4%A and decodeURIComponent threw).
