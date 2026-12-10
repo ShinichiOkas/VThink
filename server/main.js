@@ -38,8 +38,8 @@ function parseArgs(argv) {
     else if (a === '--share-watch-ms') o.shareWatchMs = parseInt(argv[++i], 10);
     else if (a === '--share-live-ms') o.shareLiveMs = parseInt(argv[++i], 10);
     else if (a === '--share-test') o.shareTest = true;             // test: enables /api/share/_sim (fake IP change)
-    else if (a === '--no-office') o.noOffice = true;
-    else if (a === '--snapshot-ms') o.snapshotMs = parseInt(argv[++i], 10); // test: how often a sheet being edited is snapshotted (default 5 min)               // test / host choice: never use Microsoft Office for thumbnails
+    else if (a === '--no-office') o.noOffice = true;               // test / host choice: never use Microsoft Office for thumbnails
+    else if (a === '--snapshot-ms') o.snapshotMs = parseInt(argv[++i], 10); // test: how often a sheet being edited is snapshotted (default 5 min)
     else if (a === '--help' || a === '-h') o.help = true;
     else if (!a.startsWith('--')) o.sheet = a;
     else { console.error('unknown option: ' + a); process.exit(2); }
