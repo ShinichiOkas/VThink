@@ -115,7 +115,9 @@ function canonSheet(name) {
 // <id>.corrupt-<time>.yjs (not a sheet name, so not listed) and the host page is told where it is. If it cannot even be moved,
 // the sheet is not saved at all this session (noSave) - the original stays untouched either way.
 function keepCorruptAside(name, file, err) {
-  const keptAs = name + '.corrupt-' + snapshots.stamp(new Date()).replace(/-\d{3}$/, '') + '.yjs';
+  const base = name + '.corrupt-' + snapshots.stamp(new Date()).replace(/-\d{3}$/, '');
+  let keptAs = base + '.yjs';
+  for (let i = 2; fs.existsSync(path.join(SHEETS_DIR, keptAs)); i++) keptAs = base + '-' + i + '.yjs'; // never replace an earlier kept file
   const notice = { kind: 'corrupt', at: Date.now(), error: String(err && err.message || err), keptAs, file: path.join(SHEETS_DIR, keptAs), noSave: false };
   try { fs.renameSync(file, notice.file); }
   catch (e) {
