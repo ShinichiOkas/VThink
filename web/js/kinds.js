@@ -23,6 +23,7 @@
 //              minSize(n, content) / maxSize(n, content) -> {w, h}
 //              fixedOnResize  a drag marks the node manual-size (n.fixed; memo);  fitWhen(n)  `fit` applies only then
 //              wrapWidth(n) -> px | null  the text wraps at this width (richtext.js);  minHeightAt(n, content, w)  least height at width w
+//              rzOutset  screen px the corner handles stand OUTSIDE the box corners (polygon: a vertex handle may sit on a corner)
 //   render(view, g, n, model, ui, cam)  draws the kind's face inside the node's <g> (after the base box)
 //   ownLabel   true -> the base centered label is not drawn (the kind draws its own text)
 //   avatar / textStyle / composite  capabilities (inherited flags): may have avatars / takes the
@@ -248,7 +249,10 @@ VT.Resize = {
     g._rz.style.display = show ? '' : 'none';
     if (!show) return;
     if (g._rz.parentNode !== g || g._rz.nextSibling !== g._mark) g.insertBefore(g._rz, g._mark); // above the face, below the avatar mark
-    var s = 9 / cam.k, pts = { nw: [0, 0], ne: [n.w, 0], se: [n.w, n.h], sw: [0, n.h] };
+    // rzOutset: the handles stand off the corners diagonally (a polygon's vertex handle on a corner would cover them, review A R5);
+    // the drag keeps the grab offset (interaction.js startResize `off`), so the corner does not jump to the pointer
+    var s = 9 / cam.k, o = (VT.Kinds.get(n).rzOutset || 0) / cam.k;
+    var pts = { nw: [-o, -o], ne: [n.w + o, -o], se: [n.w + o, n.h + o], sw: [-o, n.h + o] };
     for (var j = 0; j < 4; j++) {
       var r = g._rz.childNodes[j], p = pts[r.getAttribute('data-corner')];
       r.setAttribute('x', p[0] - s / 2); r.setAttribute('y', p[1] - s / 2);
