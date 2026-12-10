@@ -2,7 +2,8 @@
 // the bundled icon set (web/icons/svg + catalog.json), icons the user imports (sanitized SVG, kept as a blob of the
 // sheet and, on request, in "マイアイコン" of the palette), and the placing function the palette (iconpalette.js) uses.
 //
-// The node:    type 'icon'   node attrs: rot (degrees clockwise, only the picture turns; missing = 0), icon ('<catalog id>' | 'b:<sha256 of a sanitized SVG blob>'), icolor ('#rrggbb',
+// The node:    type 'icon'   node attrs: rot (degrees clockwise, only the picture turns; missing = 0), flipX / flipY (true = the picture
+//              is mirrored in its own frame, inside the turn: 左右反転 / 上下反転, VT.Rotate.flipTransform / flipPatch), icon ('<catalog id>' | 'b:<sha256 of a sanitized SVG blob>'), icolor ('#rrggbb',
 //              missing = the icon's own colours); the content holds the label (text). Frameless and transparent by default
 //              (look), the box is exactly the icon square, the label is drawn below it. Resizable, ratio kept (VT.Resize).
 //              Block arrows (content icon 'arrow_<name>', the 「矢印」 category) are the exception: free ratio (Shift keeps it), drawn by
@@ -97,10 +98,12 @@ VT.Icons = (function () {
     render: function (view, g, n, model) {
       var c = model.doc.contents[n.contentId] || {}, st = VT.Text.styleOf(c), arrow = VT.ArrowShapes.has(c.icon), ent = arrow ? null : I.get(c.icon);
       var fr = arrow ? VT.Rotate.frame(n, n.w, n.h) : null, rot = fr ? fr.transform : VT.Rotate.transform(n, n.w, n.h);
-      var key = [c.icon, n.icolor || '', arrow ? 'arrow' : ent ? ent.state : 'loading', n.w, n.h, rot, c.text, VT.Text.styleSig(st)].join('\u0001');
+      var flip = VT.Rotate.flipTransform(n, fr ? fr.w : n.w, fr ? fr.h : n.h); // mirrored in the picture's own frame, inside the turn
+      var key = [c.icon, n.icolor || '', arrow ? 'arrow' : ent ? ent.state : 'loading', n.w, n.h, rot, flip, c.text, VT.Text.styleSig(st)].join('\u0001');
       K.face(view, g, key, function (f) {
         f.setAttribute('class', 'kind-face icon-face');
         var into = rot ? view.el('g', { 'class': 'icon-rot', transform: rot }, f) : f;
+        if (flip) into = view.el('g', { 'class': 'icon-flip', transform: flip }, into);
         if (arrow) I.drawArrow(view, into, c.icon, fr.w, fr.h, n.icolor);
         else if (ent && ent.state === 'ok') I.draw(view, into, ent, n.w, n.h, n.icolor);
         else {
@@ -130,6 +133,7 @@ VT.Icons = (function () {
         var m = app.model.node(id); // a stretched block arrow turned near 90° gets its box back the long way (VT.Rotate.patch)
         if (m) I.patchNode(id, VT.Rotate.patch(m, I.storedRect(m), VT.Rotate.of(m), 0));
       } }));
+      extra = extra.concat(I.flipItems(ctx, [id]));
       if (VT.ArrowShapes.has(iconId) && (n.w !== I.DEFAULT_SIZE || n.h !== I.DEFAULT_SIZE)) extra.push(ctx.gate(why, { key: 'icon-size-reset', label: '元の大きさに戻す', action: function () {
         var m = app.model.node(id), r = m && I.storedRect(m); // the square of a new arrow, about the same centre (the turn is kept)
         if (m) I.patchNode(id, { x: Math.round(r.x + r.w / 2 - I.DEFAULT_SIZE / 2), y: Math.round(r.y + r.h / 2 - I.DEFAULT_SIZE / 2), w: I.DEFAULT_SIZE, h: I.DEFAULT_SIZE });
@@ -151,6 +155,29 @@ VT.Icons = (function () {
   // the node's box in STORED terms (a node in a mind map / tree / grid group is drawn away from its stored x / y: sx / sy)
   I.storedRect = function (n) { return { x: n.sx == null ? n.x : n.sx, y: n.sy == null ? n.y : n.sy, w: n.w, h: n.h }; };
   I.patchNode = function (id, patch) { VT.app.setNodeAttr([id], patch); }; // one undo step, refused (toast) while someone else holds it
+
+  // ---------- flipping: 左右反転 / 上下反転 (VT.Rotate.flipPatch, kinds.js) ----------
+  // Every icon of `ids` is mirrored about its own centre as seen on screen; one batch = one undo step (the menu click marks it).
+  I.flip = function (ids, axis) {
+    var app = VT.app, N = app.model.doc.nodes;
+    ids = ids.filter(function (id) { return N[id] && N[id].type === 'icon'; });
+    if (!ids.length) return false;
+    for (var i = 0; i < ids.length; i++) if (app.deniedByLock(ids[i])) return false; // someone else holds it (toast)
+    app.model.apply({ type: 'batch', ops: ids.map(function (id) { return { type: 'updateNode', id: id, patch: VT.Rotate.flipPatch(N[id], axis) }; }) });
+    app.requestRender();
+    return true;
+  };
+  // the two menu items for the icons among `ids` ([] if there are none); ctx = {gate, lockReason} of menus.js
+  I.flipItems = function (ctx, ids) {
+    var N = VT.app.model.doc.nodes;
+    ids = ids.filter(function (id) { return N[id] && N[id].type === 'icon'; });
+    if (!ids.length) return [];
+    var why = ctx.lockReason(ids, false);
+    return [
+      ctx.gate(why, { key: 'icon-flip-h', label: '左右反転', action: function () { I.flip(ids, 'x'); } }),
+      ctx.gate(why, { key: 'icon-flip-v', label: '上下反転', action: function () { I.flip(ids, 'y'); } })
+    ];
+  };
 
   // ---------- placing ----------
   // A new icon node centred at world (wx, wy). `id` an icon id; `name` the label.

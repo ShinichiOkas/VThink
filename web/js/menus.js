@@ -489,6 +489,7 @@ VT.installMenus = function (app) {
     items = items.concat(nodeStyleItems(ids));
     var bm = VT.Badges && VT.Badges.multiItem({ app: app, gate: gate, lockReason: lockReason }, ids); // バッジを付ける for all selected boxes (badges.js)
     if (bm) items.push(bm);
+    if (VT.Icons) items = items.concat(VT.Icons.flipItems({ gate: gate, lockReason: lockReason }, ids)); // 左右反転 / 上下反転 of the selected icons (icons.js)
     items.push({ separator: true });
     items.push({ key: 'align', label: '揃える', submenu: a.align });
     items.push({ key: 'distribute', label: '等間隔', submenu: a.dist });

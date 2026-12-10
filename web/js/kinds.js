@@ -323,6 +323,24 @@ VT.Rotate = {
   // the transform that turns a w x h picture by the node's angle about its centre ('' = not turned)
   transform: function (n, w, h) { var r = VT.Rotate.of(n); return r ? 'rotate(' + r + ' ' + w / 2 + ' ' + h / 2 + ')' : ''; },
 
+  // ---- flipping (node attrs `flipX` / `flipY`: true or missing) ----
+  // The mirror is applied in the picture's OWN frame (w x h: the frame it is drawn in), inside the turn, as in PowerPoint:
+  // drawn = rotate(rot) . frame placement . mirror . picture. The handle / rotate drag only know `rot`, so they work unchanged.
+  // 左右反転 / 上下反転 mirror the picture AS SEEN ON SCREEN (flipPatch): the flag toggles and the turn becomes 360 - rot, so a
+  // right arrow turned to point down still points down, and a ring arrow turns the other way at any angle. swapped() is the same
+  // for rot and 360 - rot, so a stretched arrow's box never changes.
+  flipTransform: function (n, w, h) {
+    var fx = !!(n && n.flipX), fy = !!(n && n.flipY);
+    return fx || fy ? 'matrix(' + (fx ? -1 : 1) + ' 0 0 ' + (fy ? -1 : 1) + ' ' + (fx ? w : 0) + ' ' + (fy ? h : 0) + ')' : '';
+  },
+  // the node patch for 左右反転 (axis 'x') / 上下反転 (axis 'y') of node n
+  flipPatch: function (n, axis) {
+    var k = axis === 'y' ? 'flipY' : 'flipX', p = {}, r = VT.Rotate.of(n);
+    p[k] = n[k] ? null : true;
+    if (r) p.rot = (360 - r) % 360 || null;
+    return p;
+  },
+
   // ---- pictures that stretch (block arrows, icons.js: kind hook `turnsFrame(n, content)`) ----
   // Their picture is drawn in its own frame, turned. Nearer to 90° / 270° than to 0° / 180° the frame is the box turned (h x w), so the
   // axis-aligned box (handles, line ends, selection) is where the turned picture is: a long right arrow turned 90° is a long down
