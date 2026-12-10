@@ -3,7 +3,8 @@
 // The user's decision: 「招待した側が挙げたファイルは、ホスト側にダウンロード保存してください」.
 //   - Who added a blob is decided HERE, by which listener received the upload (loopback = host, share listener = guest),
 //     never by anything the client writes. First uploader of a content (sha256) wins; kept in <data-dir>/blob-origins/<hash>.json
-//     (by hash, so a copied sheet / a re-upload of the same bytes keeps "guest").
+//     (by hash, so a copied sheet / a re-upload of the same bytes keeps "guest"). A sheet copy made on the server (copy-blobs, sheets.js)
+//     uploads nothing: noteCopied saves the guest's files for the new sheet.
 //   - Each guest file is saved as a real file in the host's Downloads folder: <Downloads>\VThink\<sheet>\<name>
 //     (Windows known folder "Downloads"; data/settings.json "guestDownloadsDir" or env VTHINK_GUEST_DOWNLOADS_DIR override)
 //     and marked with the Mark-of-the-Web (NTFS stream Zone.Identifier, ZoneId=3 = Internet): Windows / Office open it
@@ -22,6 +23,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFile, spawn } = require('child_process');
+const Y = require('yjs');
 
 const HASH_RE = /^[0-9a-f]{64}$/;
 const iconHash = (v) => (typeof v === 'string' && /^b:[0-9a-f]{64}$/.test(v) ? v.slice(2) : null); // an imported SVG icon (icons.js)
@@ -148,6 +150,27 @@ function create(opts) {
     if (s.size) doc.getMap('nodes').forEach((n) => { if (n && typeof n.get === 'function') icon(n.get('icon')); });
   }
 
+  // called by sheets.js after POST /api/sheets/copy-blobs put blobs into a NEW sheet's store on the server (「名前を付けて保存… >
+  // VThink のシートとして保存」, the whole sheet or the selection): nothing is uploaded, so noteUpload never runs. The guest-origin
+  // ones among them are saved for that sheet now, named from the new sheet's own Y.Doc by the rules of onDocUpdate (doc: the sheet's
+  // open Y.Doc, else it is read from <sheet>.yjs, which the page wrote just before). A host-origin blob / one with no record: nothing
+  // (no record is written here: the origin is only ever decided by an upload's listener).
+  function noteCopied(sheet, hashes, doc) {
+    const guest = (hashes || []).filter((h) => HASH_RE.test(h) && isGuest(h));
+    if (!guest.length) return;
+    let s = pending.get(sheet);
+    if (!s) pending.set(sheet, s = new Set());
+    guest.forEach((h) => s.add(h));
+    let own = null;
+    if (!doc) {
+      try {
+        own = new Y.Doc();
+        Y.applyUpdate(own, fs.readFileSync(path.join(sheetsDir, sheet + '.yjs')));
+      } catch (e) { console.error('guestfiles: could not read ' + sheet + ': ' + e.message); if (own) own.destroy(); return; } // stays pending: saved once the sheet refers to it
+    }
+    try { onDocUpdate(sheet, doc || own); } finally { if (own) own.destroy(); }
+  }
+
   function reveal(file) {
     if (noReveal || process.platform !== 'win32') return false;
     try { spawn('explorer.exe', ['/select,"' + file + '"'], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).unref(); return true; } // the name has no '"' (safeName)
@@ -197,7 +220,7 @@ function create(opts) {
     return true;
   }
 
-  return { noteUpload, onDocUpdate, isGuest, officeAllowed, handle, baseDir, safeName };
+  return { noteUpload, noteCopied, onDocUpdate, isGuest, officeAllowed, handle, baseDir, safeName };
 }
 
 module.exports = { create, safeName };

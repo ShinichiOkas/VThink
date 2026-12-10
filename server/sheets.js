@@ -6,7 +6,8 @@
 //        current sheet = "duplicate", or from the selected part = "save the selection as a new sheet").
 //        -> {id, title}                     409 when a sheet with that title exists
 //   POST /api/sheets/copy-blobs  {from, to, hashes: [sha256...]}   same header   -> {copied, missing}
-//        copies those attachments (content-addressed files) from one sheet's blob store to another's, on the server
+//        copies those attachments (content-addressed files) from one sheet's blob store to another's, on the server; a guest's file
+//        among them is also saved to the host's Downloads for the new sheet (env.onBlobsCopied -> server/guestfiles.js noteCopied)
 //
 // A sheet id is the URL / file name part (A-Z a-z 0-9 _ -, 1..64: SHEET_RE, unchanged). What the user types is the sheet's TITLE
 // (any text): when it already is a valid, unused id it is the id too; otherwise the server derives an ASCII id from it and keeps the
@@ -103,12 +104,13 @@ function create(env) {
     const have = new Set(names);
     const want = hashes === 'all' ? names : hashes;
     let copied = 0, missing = 0;
+    const done = [];
     if (want.length) fs.mkdirSync(dst, { recursive: true });
     for (const h of want) {
       if (!have.has(h)) { missing++; continue; }
-      try { fs.copyFileSync(path.join(src, h), path.join(dst, h)); copied++; } catch (e) { missing++; }
+      try { fs.copyFileSync(path.join(src, h), path.join(dst, h)); copied++; done.push(h); } catch (e) { missing++; }
     }
-    return { copied, missing };
+    return { copied, missing, hashes: done };
   }
 
   async function createSheet(req, url) {
@@ -145,6 +147,9 @@ function create(env) {
     b.from = canon(String(b.from)); b.to = canon(String(b.to));
     if (!fs.existsSync(path.join(SHEETS_DIR, b.to + '.yjs'))) throw httpErr(404, 'no such sheet');
     const r = copyBlobs(b.from, b.hashes.filter((h) => typeof h === 'string' && HASH_RE.test(h)), b.to);
+    // nothing was uploaded: a GUEST's file among them is saved to the host's Downloads for the new sheet here (server/guestfiles.js
+    // noteCopied, B §1.13). Saving a copy there never fails the sheet copy itself.
+    if (env.onBlobsCopied && r.hashes.length) { try { env.onBlobsCopied(b.to, r.hashes); } catch (e) { console.error('copy-blobs: ' + e.message); } }
     return { copied: r.copied, missing: r.missing };
   }
 
