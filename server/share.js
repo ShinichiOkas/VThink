@@ -211,7 +211,18 @@ function create(env) {
     return sh.sessions.get(c) || null;
   }
 
+  // whatever a guest sends, a failure answers that request only (500) and never stops the host's server
   function shareHandler(sh) {
+    const inner = shareHandlerInner(sh);
+    return (req, res) => {
+      try { inner(req, res); }
+      catch (e) {
+        console.error('share request failed: ' + (e && e.stack || e));
+        try { if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain' }); res.end(); } catch (e2) { /* ignore */ }
+      }
+    };
+  }
+  function shareHandlerInner(sh) {
     return (req, res) => {
       if (share !== sh) { infoPage(res, 410, REASON_TEXT.ended); return; }
       let url;

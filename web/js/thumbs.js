@@ -191,6 +191,7 @@ VT.Thumbs = (function () {
 
   // ---------- office: ask the host (it makes the PNG with its Office; 202 = coming, poll) ----------
   function loadOffice(entry, c) {
+    if (!VT.Attach.okHash(c.hash)) return fail(entry); // never put a hash from the shared drawing into a URL unchecked (C-01)
     var url = '/thumb/' + c.hash + '?sheet=' + encodeURIComponent(VT.app.sheet) + '&ext=' + encodeURIComponent(extOf(c.name)), tries = 0;
     function ask() {
       fetch(url).then(function (r) {

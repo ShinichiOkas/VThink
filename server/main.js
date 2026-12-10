@@ -245,11 +245,21 @@ const share = require('./share').create({ opts, SHEET_RE, WEB, TYPES, VENDOR_JS,
 
 const sheetsApi = require('./sheets').create({ SHEETS_DIR, SHEET_RE, sheets, controlToken: () => share.controlToken }); // host page only: list / create sheets
 
+// A request can never stop the server: a malformed URL is a 400, any other failure answers that request with a 500 (C-01 / B-02:
+// a guest-written attachment hash like "%E0%A4%A" made the host page ask for /blob/%E0%A4%A and decodeURIComponent threw).
 const server = http.createServer((req, res) => {
+  try { handleHttp(req, res); }
+  catch (e) {
+    console.error('request failed: ' + (e && e.stack || e));
+    try { if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain' }); res.end(); } catch (e2) { /* ignore */ }
+  }
+});
+function handleHttp(req, res) {
   let url;
   try { url = new URL(req.url, 'http://localhost'); } catch (e) { res.writeHead(400); res.end(); return; }
   if (!share.loopbackHostOk(req)) { res.writeHead(403, { 'Content-Type': 'text/plain' }); res.end('forbidden host'); return; } // DNS rebinding / cross-site
-  const p = decodeURIComponent(url.pathname);
+  let p;
+  try { p = decodeURIComponent(url.pathname); } catch (e) { res.writeHead(400, { 'Content-Type': 'text/plain' }); res.end('bad url'); return; }
   if (share.handleControl(req, res, p)) return;
   if (sheetsApi.handle(req, res, p)) return;
   if (handleBlob(req, res, p, url)) return;
@@ -275,7 +285,7 @@ const server = http.createServer((req, res) => {
   const file = path.normalize(path.join(WEB, p));
   if (!file.startsWith(WEB + path.sep)) { res.writeHead(403); res.end(); return; }
   sendFile(res, file);
-});
+}
 
 const wss = new WebSocketServer({ noServer: true });
 server.on('upgrade', (req, socket, head) => {
@@ -348,3 +358,9 @@ process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 process.on('SIGHUP', shutdown);
 process.on('exit', () => { if (!stopping) saveAll(); });
+// last line of defence: an error nobody caught is written to the log and the sheets are saved; the host keeps serving
+// (everyone on the shared drawing would otherwise be cut off, and the sheet that triggered it would crash it again on every open)
+process.on('uncaughtException', (e) => {
+  console.error('uncaught error (the server keeps running): ' + (e && e.stack || e));
+  try { saveAll(); } catch (e2) { /* ignore */ }
+});

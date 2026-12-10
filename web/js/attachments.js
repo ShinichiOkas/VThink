@@ -19,8 +19,13 @@ VT.Attach = {
   FILE_HINT: '・ダブルクリックで取り出す',
   lastClient: null,
 
+  // The hash comes from the shared drawing (a guest can write anything there): only a real SHA-256 ever becomes a URL.
+  // Every caller checks okHash first; a bad one is drawn as a broken-file card and never requested (C-01).
+  HASH_RE: /^[0-9a-f]{64}$/,
+  okHash: function (h) { return typeof h === 'string' && VT.Attach.HASH_RE.test(h); },
+
   blobUrl: function (c, download) {
-    var u = '/blob/' + c.hash + '?sheet=' + encodeURIComponent(VT.app.sheet);
+    var u = '/blob/' + (VT.Attach.okHash(c.hash) ? c.hash : 'invalid') + '?sheet=' + encodeURIComponent(VT.app.sheet);
     if (download) u += '&dl=1&name=' + encodeURIComponent(c.name || 'file');
     return u;
   },
@@ -35,6 +40,7 @@ VT.Attach = {
   renderFace: function (view, g, n, model) {
     var c = model.doc.contents[n.contentId];
     if (!c || !c.hash) return;
+    if (!VT.Attach.okHash(c.hash)) { VT.Attach.renderBroken(view, g, n, c); return; }
     // a picture only needs its size attributes updated while it is being resized (recreating the
     // <image> would reload it); a file node's icon/name is laid out for its size, so it is redrawn
     // a file node tall enough is a thumbnail card (thumbs.js: svg / text / video / Office ...); a short one is the classic icon + name row
@@ -105,10 +111,29 @@ VT.Attach = {
     input.click();
   },
 
+  // An attachment whose hash is not a SHA-256 (a broken or hostile entry in the shared drawing): a card that says so, no request.
+  renderBroken: function (view, g, n, c) {
+    var key = 'broken|' + n.w + '|' + n.h + '|' + (c.name || '');
+    if (g._faceKey === key) return;
+    g._faceKey = key; g._img = null; g._dv = null;
+    if (g._face) g.removeChild(g._face);
+    var f = g._face = view.el('g', { 'class': 'att-face att-broken', 'data-broken': '1' }, g);
+    var narrow = n.w < 180; // a small box: icon on top, the words centred under it
+    var ix = narrow ? n.w / 2 - 13 : 10, iy = narrow ? Math.max(4, n.h / 2 - 40) : Math.max(4, (n.h - 32) / 2);
+    view.el('path', { 'class': 'att-icon att-icon-broken', d: 'M' + ix + ',' + iy + ' h17 l9,9 v23 h-26 z M' + (ix + 6) + ',' + (iy + 12) + ' l14,14 M' + (ix + 20) + ',' + (iy + 12) + ' l-14,14' }, f);
+    var tx = narrow ? n.w / 2 : 46, ty = narrow ? iy + 50 : n.h / 2 - 3, anchor = narrow ? 'middle' : 'start', room = narrow ? n.w - 8 : n.w - 56;
+    var nt = view.el('text', { 'class': 'att-name', x: tx, y: ty, 'text-anchor': anchor, style: narrow ? 'font-size:12px' : '' }, f);
+    nt.textContent = VT.Attach.fit('壊れたファイル', room);
+    var st = view.el('text', { 'class': 'att-size', x: tx, y: ty + 16, 'text-anchor': anchor }, f);
+    st.textContent = VT.Attach.fit((c.name ? c.name + ' · ' : '') + '中身を読めません', room);
+  },
+  brokenToast: function () { VT.app.toast('このファイルは壊れています（中身の指し先が正しくありません）'); },
+
   // Save an attachment under its own name (images too; double-click opens an image instead).
   download: function (nodeId) {
     var app = VT.app, n = app.model.node(nodeId), c = n && app.model.doc.contents[n.contentId];
     if (!c || !c.hash) return;
+    if (!VT.Attach.okHash(c.hash)) { VT.Attach.brokenToast(); return; }
     var a = document.createElement('a');
     a.href = VT.Attach.blobUrl(c, true);
     a.download = c.name || 'file';
@@ -123,6 +148,7 @@ VT.Attach = {
     if (!n) return;
     var c = app.model.doc.contents[n.contentId];
     if (!c || !c.hash) return;
+    if (!VT.Attach.okHash(c.hash)) { VT.Attach.brokenToast(); return; }
     if (n.type === 'image') { window.open(VT.Attach.blobUrl(c, false), '_blank'); return; }
     var a = document.createElement('a');
     a.href = VT.Attach.blobUrl(c, true);

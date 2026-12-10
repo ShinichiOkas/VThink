@@ -155,7 +155,7 @@ VT.LinkNode = (function () {
       f.setAttribute('data-link-state', info.state + (info.thumb ? '+thumb' : ''));
       if (th >= 28) {
         view.el('rect', { 'class': 'link-thumb-bg', x: pad, y: pad, width: tw, height: th, rx: 4, ry: 4 }, f);
-        if (info.state === 'ok' && info.thumb && info.hash) {
+        if (info.state === 'ok' && info.thumb && /^[0-9a-f]{64}$/.test(String(info.hash || ''))) {
           var box = view.el('svg', { x: pad, y: pad, width: tw, height: th }, f); // a nested <svg> clips the picture to the thumbnail box
           var im = view.el('image', {
             'class': 'link-thumb-img', x: 0, y: 0, width: tw, height: th, preserveAspectRatio: 'xMidYMin slice',
