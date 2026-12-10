@@ -344,8 +344,8 @@ def run():
                 check(needle in msg, f"{fname}: {msg}")
                 pa.wait_for_timeout(200)
             big = work / "big.vthink.json"
-            with open(big, "wb") as fh:
-                fh.write(b" " * (97 * 1024 * 1024))
+            with open(big, "wb") as fh:  # over the 500 MB limit (saveload.js MAX_FILE_BYTES): refused by its size, never read
+                fh.truncate(501 * 1024 * 1024)
             pick(pa, "file-open", big)
             msg = wait_toast(pa, "大きすぎます")
             check("上限" in msg, f"a huge file is refused before it is read: {msg}")
