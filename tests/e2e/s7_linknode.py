@@ -239,6 +239,21 @@ def node_eval(script):
     return out.stdout.strip()
 
 
+def wait_profiles_removed(base, timeout=120):
+    """The host removes the browser's throw-away profile folder in the background, after the picture is saved. Wait for that before the
+    host is stopped (a hard kill: nobody would remove a folder still held at that moment). -> the number still there (0 = all removed)."""
+    deadline = time.time() + timeout
+    while True:
+        try:
+            st, body = get_status(base + "/api/linkthumbs")
+            n = json.loads(body).get("profileDirs") if st == 200 else None
+        except OSError:  # a slow answer on a loaded PC: ask again
+            n = None
+        if n == 0 or time.time() > deadline:
+            return n
+        time.sleep(0.5)
+
+
 def browsers_left():
     q = "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*vthink-link-*' -and $_.ProcessId -ne $PID } | ForEach-Object { $_.ProcessId }"
     out = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", q], capture_output=True, encoding="mbcs", errors="replace").stdout or ""
@@ -551,6 +566,9 @@ def run():
             post_json(host.base, "/api/linkthumbs", {"enabled": True})
             shot(pa, "07_off")
             pa.close()
+            t_rm = time.time()
+            left_dirs = wait_profiles_removed(host.base)
+            check(left_dirs == 0, f"the host removed every browser profile folder it made ({left_dirs} left after {time.time() - t_rm:.1f} s)")
         finally:
             if browser:
                 browser.close()
@@ -652,6 +670,8 @@ def run():
                 wait_face(pe, ne["id"], "!!g.querySelector('.link-thumb-img[data-loaded=\"1\"]')", 30000)
                 check(True, "the guest sees the picture of the public page")
                 shot(pe, "10_example_guest")
+                left_dirs = wait_profiles_removed(h3.base)
+                check(left_dirs == 0, f"the host removed every browser profile folder it made ({left_dirs} left)")
             finally:
                 b3.close()
                 h3.stop()
