@@ -244,8 +244,11 @@ def wait_profiles_removed(base, timeout=120):
     host is stopped (a hard kill: nobody would remove a folder still held at that moment). -> the number still there (0 = all removed)."""
     deadline = time.time() + timeout
     while True:
-        st, body = get_status(base + "/api/linkthumbs")
-        n = json.loads(body).get("profileDirs") if st == 200 else None
+        try:
+            st, body = get_status(base + "/api/linkthumbs")
+            n = json.loads(body).get("profileDirs") if st == 200 else None
+        except OSError:  # a slow answer on a loaded PC: ask again
+            n = None
         if n == 0 or time.time() > deadline:
             return n
         time.sleep(0.5)
