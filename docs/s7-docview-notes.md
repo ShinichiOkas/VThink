@@ -5,7 +5,11 @@ instead of a thumbnail of its first lines. New nodes are created 380 x 440; an o
 document at once; a short one-line file row stays a row. Test: `tests/e2e/s7_docview.py` (screenshots `tests/e2e/out/s7_docview_*.png`).
 
 - **Markdown**: drawn by `VT.Markdown.render`, the renderer of the doc kind (same `md-doc` look). `markdown.js` also gained GFM tables (a doc node shows them too).
-  No raw HTML, `javascript:` stays text, links are inert (a click does nothing, as on a doc node).
+  No raw HTML, `javascript:` stays text. **Links open, as on a doc node** (decided 2026-12-11, spec B-13: 開く): a click on an http / https link
+  opens it in a NEW tab (`window.open(url, '_blank', 'noopener,noreferrer')`, `web/js/linknode.js` `L.open`), a `mailto:` link is handed to a NEW
+  window too (`L.openMail`: the mail program / the browser's mail handler takes it; never `_self`, so a web mail registered for `mailto:` cannot
+  replace the app page). The app page itself never navigates (`docview.js` stops the link's default), and the same click selects the node.
+  (No hand cursor over such a link; `linknode.js` shows it on doc nodes only.) The test clicks both kinds with `window.open` recorded, not run.
 - **HTML**: `<iframe sandbox="" srcdoc>` (no scripts, no same-origin, no forms, no popups, no top navigation) whose document starts with a CSP meta
   `default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:`, built from a source that a strict allow-list sanitizer rebuilt first
   (script / iframe / object / embed / base / meta / link / media dropped, `on*` dropped, `<a href>` only to `#fragment`, images only `data:`, css `url()` only `data:`).

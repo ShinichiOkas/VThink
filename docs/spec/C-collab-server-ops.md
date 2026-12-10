@@ -313,6 +313,7 @@ data/
 | 段 6 | `s6_invite` `s6_edge_reconnect` `s6_frames` `s6_icons` `s6_image_resize` `s6_multi_badge` `s6_neworth` `s6_node_kinds` `s6_richtext` `s6_routing` `s6_style` | `s6_invite` |
 | 段 7 | `s7_clipboard` `s7_clipboard_guest` `s7_docview` `s7_frame_resize_curve` `s7_image_group` `s7_inner_node` `s7_linknode` `s7_memo_resize` `s7_mindmap_radial` `s7_saveload` `s7_shapes` `s7_sheets` `s7_svg_thumb` `s7_table_resize` `s7_thumbs` `s7_toolpalette` | `s7_clipboard_guest` `s7_docview` `s7_linknode` `s7_saveload` `s7_sheets` `s7_svg_thumb` `s7_thumbs` |
 | 段 7（2026-12-10 に追加） | `s7_shape_routes` `s7_icon_paths` `s7_paste_rules` `s7_guest_files` `s7_guest_save` `s7_file_resize` `s7_clip_png` `s7_cell_sync` `s7_icon_arrows` `s7_icon_rotate` `s7_arrow_stretch` `s7_icon_flip` | `s7_guest_files` `s7_guest_save` `s7_cell_sync` |
+| 段 7（2026-12-11 に追加） | `s7_guest_icon_download` `s7_guest_sheetcopy_download` | `s7_guest_icon_download` `s7_guest_sheetcopy_download` |
 | 段 8（2026-12-10 のレビューの直し） | `s8_bad_url`（C-01）`s8_corrupt_sheet`（C-04）`s8_sheet_case`（C-05）`s8_snapshots`（C-02） | `s8_bad_url` `s8_sheet_case` `s8_snapshots` |
 | マイルストーン | `milestone_aidd.py`（＋`lib_ops.py`。`mm_lib.py` はマインドマップの試験〈`s7_mindmap_radial`・`s7_clipboard`〉の道具） | なし |
 | 性能 | `tests/perf/perf_scale.py`（合否ではなく数字） | なし |
@@ -343,7 +344,7 @@ data/
 | 読み込み（壊れたファイル: 退避・知らせ・保存しない） | `server/main.js` `getSheet` / `keepCorruptAside` / `saveSheet`（`noSave`）、`web/js/snapshots.js`（`showNotice`） | `s8_corrupt_sheet` |
 | 控え（取る・残す・戻す） | `server/snapshots.js`、`server/main.js`（`afterTransaction` の大量削除の判定・`snapshotBefore`）、`server/sheets.js`（控えの口）、`web/js/snapshots.js` | `s8_snapshots`（ゲストのクリア・ゲストに口が無いこと・残し方）、`s8_corrupt_sheet` |
 | 壊れた URL で落ちない | `server/main.js`（`handleHttp` の try・`uncaughtException`）、`server/share.js`（`shareHandler`） | `s8_bad_url`（ホストと共有の両方の待ち受け） |
-| ゲストのファイル | `server/guestfiles.js`、`server/blobs.js`（`onStored`）、`server/thumbs.js`（`officeAllowed`）、`web/js/guestfiles.js` | `s7_guest_files`、`s7_guest_icon_download` |
+| ゲストのファイル | `server/guestfiles.js`、`server/blobs.js`（`onStored`）、`server/sheets.js`（copy-blobs の `onBlobsCopied` → `noteCopied`）、`server/thumbs.js`（`officeAllowed`）、`web/js/guestfiles.js` | `s7_guest_files`、`s7_guest_icon_download`、`s7_guest_sheetcopy_download`（シートとして保存＝全体・選択部分でも新しいシートのダウンロードへ写す） |
 | シートの一覧・新規・複製 | `server/sheets.js:54-160`、`web/js/sheets.js` | `s7_sheets` |
 | 添付の置き場 | `server/blobs.js:34-116` | `stage3_attachments`、`s7_clipboard_guest` |
 | 共有の待ち受け・許可リスト | `server/share.js:214-283` | `s6_invite`、`s7_thumbs`、`s7_linknode`、`s7_sheets`、`s7_docview` |
@@ -440,6 +441,7 @@ data/
 - 影響: 招待した相手が悪意を持つと、ホスト PC と社内の資格情報が狙える。
 - 推奨: 既定を「ホストが置いたファイルだけサムネイルにする」へ。上げた人（ホスト／ゲスト）を添付の記録に残す。ゲストのファイルはホストが明示したときだけ作る。危険を spec 3.4 に書く。師匠の判断が要る（既定の見直し）。
 - 対応（2026-12-10・師匠の判断「招待した側が挙げたファイルは、ホスト側にダウンロード保存してください」）: ゲストの添付はインターネットからのダウンロードと同じ扱い。上げた人は受けた待ち受けで決めて記録する（`server/guestfiles.js`・`<data>/blob-origins/<hash>.json`・最初に上げた人）。ゲストのファイルはホストの「ダウンロード\VThink\<シート>\<名前>」に写し、MOTW（`Zone.Identifier`・`ZoneId=3`）を付ける（保存先は環境変数 `VTHINK_GUEST_DOWNLOADS_DIR` か `settings.json` の `guestDownloadsDir` で変えられる。環境変数が勝つ）。ホストの Office ではサムネイルを作らない（`/thumb` は 404 `why:'guest'`）。ホストの画面だけ、カードに「ゲストから」の印、右クリックに「ダウンロードフォルダで開く」「Office でサムネイルを作る（ゲストのファイル）」。試験 `tests/e2e/s7_guest_files.py`（Office を起こさない差し替え）。ホストが明示して作るときは COM で開くので、保護ビューは効かない（明示した 1 件だけ）。
+- 追記（2026-12-11）: ホストが「VThink のシートとして保存」（全体・選択部分）でシートを複製したときも、ゲストのファイルを新しいシートのダウンロードのフォルダへ写す（それまでは添付をサーバの中で写すだけで、写しが無かった。B §1.13、`server/guestfiles.js` `noteCopied`、試験 `tests/e2e/s7_guest_sheetcopy_download.py`）。
 
 #### C-04 壊れた `.yjs` は空で開き、最初の編集で上書きして元が消える（不具合／中／確認済み）
 

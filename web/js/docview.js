@@ -2,8 +2,8 @@
 //
 //   .md .markdown   rendered by VT.Markdown, the very renderer of the doc kind (nodekinds.js): same look (class md-doc), no raw HTML,
 //                   links open as on a doc node: a click on a link never navigates the app page (its default is stopped here), and
-//                   linknode.js (L.targetAt: an `.md-doc a[href]` under the pointer) opens an http / https link in a new tab (a mailto: link
-//                   in this tab); the same click also selects the node. (No hand cursor over such a link: linknode.js shows it on doc nodes only.)
+//                   linknode.js (L.targetAt: an `.md-doc a[href]` under the pointer) opens an http / https link in a new tab and hands a mailto:
+//                   link to a new window too (never this tab); the same click also selects the node (decided 2026-12-11, B-13: 開く). (No hand cursor over such a link: linknode.js shows it on doc nodes only.)
 //   .html .htm      shown by a sandboxed <iframe srcdoc> (sandbox="" = no scripts, no same-origin, no forms, no popups, no top navigation)
 //                   whose document starts with a CSP <meta> (default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:),
 //                   inside an app page whose own CSP <meta> says frame-src about: data: blob: (index.html), and whose source was first rebuilt by

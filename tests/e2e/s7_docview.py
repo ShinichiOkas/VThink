@@ -8,6 +8,9 @@
   - a HOSTILE .html (script, onerror, onload, external img / link / meta refresh / form / javascript: link / iframe / base) runs nothing, the probe
     server sees no request, the parent page (window.top, VT) is not reached; the iframe is sandbox="" with a CSP <meta>
   - a hostile .md (<script>, raw HTML, javascript: link) is as harmless as on a doc node
+  - links in a .md open (decided 2026-12-11, B-13): a real click on an https link = window.open(url, '_blank', 'noopener,noreferrer'), a
+    mailto: link is handed to a NEW window too (never '_self'), the app page does not navigate, the click selects the node
+    (window.open is recorded, not run: a real mailto: would start this PC's mail program)
   - a guest of an invitation sees the same documents; a file over 2 MB is shown by its first 2 MB (caption says so)
 
 Run: .venv\\Scripts\\python tests/e2e/s7_docview.py        Screenshots: tests/e2e/out/s7_docview_*.png
@@ -453,6 +456,39 @@ def run():
 
             step("HOSTILE MD: <script>, raw <img onerror>, javascript: link are inert (checked above on the page itself); the md node text is plain")
             check(pa.evaluate("window.__xss === undefined"), "window.__xss still unset")
+
+            # ---------------------------------------------------------------- links in an attached .md (decided 2026-12-11, B-13: 開く)
+            step("MD links (B-13 決定: 開く): a click on an https link opens a NEW tab, a mailto: link is handed to a NEW window; the app page never navigates; the click selects the node")
+            pan(pa, -800, 0)
+            links_md = "# Links\n\n[web](https://example.invalid/md-link)\n\n[mail](mailto:someone@example.invalid)\n".encode("utf-8")
+            drop_files(pa, 750, 400, [("links.md", "text/markdown", links_md)])
+            wait_view(pa, "links.md")
+            # window.open is recorded, not run: a real mailto: would start this PC's mail program
+            pa.evaluate("() => { window.__opened = []; window.__realOpen = window.open; window.open = (u, t, f) => { window.__opened.push([String(u), t || '', f || '']); return null; }; }")
+            page_url = pa.url
+            lnid = pa.evaluate("""() => { const f = Array.from(document.querySelectorAll('#layer-nodes .att-face')).find(f => (f.querySelector('.att-name') || {}).textContent === 'links.md');
+                return f.closest('.node').dataset.nodeId; }""")
+
+            def md_link(i):
+                return pa.evaluate("""([id, i]) => { const a = document.querySelectorAll(`.node[data-node-id="${id}"] .dv-md a`)[i]; const r = a.getClientRects()[0];
+                    return {href: a.getAttribute('href'), x: r.left + r.width / 2, y: r.top + r.height / 2}; }""", [lnid, i])
+            a0, a1 = md_link(0), md_link(1)
+            check([a0["href"], a1["href"]] == ["https://example.invalid/md-link", "mailto:someone@example.invalid"], f"the .md has the https and the mailto link {[a0['href'], a1['href']]}")
+            click_empty(pa)
+            pa.mouse.click(a0["x"], a0["y"])
+            time.sleep(0.6)
+            op = pa.evaluate("window.__opened")
+            check(op == [["https://example.invalid/md-link", "_blank", "noopener,noreferrer"]], f"https link: window.open(url, '_blank', 'noopener,noreferrer') {op}")
+            check(pa.evaluate("id => VT.app.sel.nodeIds().includes(id)", lnid), "the same click selects the node")
+            time.sleep(0.6)  # (not a double-click)
+            pa.mouse.click(a1["x"], a1["y"])
+            time.sleep(0.6)
+            op = pa.evaluate("window.__opened")
+            check(len(op) == 2 and op[1][0] == "mailto:someone@example.invalid" and op[1][1] == "_blank" and "noopener" in op[1][2],
+                  f"mailto link: handed to a NEW window, never '_self' (this tab) {op}")
+            check(pa.url == page_url and pa.evaluate("() => !!(window.VT && VT.app && window.__opened)"), f"the app page did not navigate ({pa.url})")
+            pa.evaluate("() => { window.open = window.__realOpen; }")
+            shot(pa, "07b_md_links")
 
             # ---------------------------------------------------------------- guest + big file
             step("a file over 2 MB is shown by its first 2 MB; a guest of an invitation sees the documents too")
