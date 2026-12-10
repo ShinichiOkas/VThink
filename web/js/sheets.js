@@ -240,9 +240,14 @@ VT.sheets = (function () {
     });
     if ((sheets || []).length > 40) sub.push({ header: '新しい順に 40 件まで表示しています' });
     items.push({ key: 'file-sheets', label: 'シートを開く', disabled: !!guest || !sub.length, reason: guest ? 'シートを切り替えられるのはホストだけです' : 'シートの一覧を取得できませんでした', submenu: sub.length ? sub : undefined });
+    // C-02: the host's way back after a 「クリア」 / a big delete / a broken file (web/js/snapshots.js)
+    items.push({ key: 'file-restore', label: '控えから戻す…', disabled: !!guest || !VT.snapshots, reason: guest ? '控えから戻せるのはホストだけです' : '準備中です', action: function () { VT.snapshots.dialog(); } });
     items.push({ separator: true });
     return items;
   };
+
+  // the dialog pieces, for the other host-page dialogs (web/js/snapshots.js)
+  S.ui = { dialog: dialog, buttons: buttons, el: el, control: control, jsonOrError: jsonOrError };
 
   // ---------------------------------------------------------------- start-up
   // a message left by the page we came from ("新しいシートを作りました" ...)

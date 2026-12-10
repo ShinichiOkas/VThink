@@ -154,14 +154,50 @@ function create(env) {
     const sfs = req.headers['sec-fetch-site'];
     if (sfs && sfs !== 'same-origin' && sfs !== 'none') { json(res, 403, { error: 'same-origin only' }); return true; }
     if (req.method === 'GET' && p === '/api/sheets') { json(res, 200, { sheets: list() }); return true; }
-    if (req.method !== 'POST' || (p !== '/api/sheets/create' && p !== '/api/sheets/copy-blobs')) { json(res, 404, { error: 'not found' }); return true; }
+    const SNAP = SNAP_ROUTES[req.method + ' ' + p];
+    if (!SNAP && (req.method !== 'POST' || (p !== '/api/sheets/create' && p !== '/api/sheets/copy-blobs'))) { json(res, 404, { error: 'not found' }); return true; }
     const tok = req.headers['x-vt-control'];
     if (!tok || !safeEq(tok, controlToken())) { req.resume(); json(res, 403, { error: 'control token required' }); return true; }
     let url;
     try { url = new URL(req.url, 'http://localhost'); } catch (e) { json(res, 400, { error: 'bad url' }); return true; }
+    if (SNAP) { req.resume(); SNAP(req, res, url); return true; }
     (p === '/api/sheets/create' ? createSheet(req, url) : copyBlobsApi(req)).then((r) => json(res, 200, r), (e) => json(res, e.status || 500, { error: e.message }));
     return true;
   }
+
+  // ---------------------------------------------------------------- snapshots ("控え", C-02) and the notice about a sheet (C-04)
+  //   GET  /api/sheets/snapshots?id=<id>                  -> {id, snapshots: [{name, at, reason, nodes, size}], notice}
+  //   GET  /api/sheets/snapshot?id=<id>&name=<name>       -> the snapshot's bytes (a whole Yjs state)
+  //   POST /api/sheets/snapshots/take?id=<id>             -> {name}   (reason 'restore': right before the host restores one)
+  //   POST /api/sheets/notice/dismiss?id=<id>             -> {ok}
+  // All need the control token (the host page only; the invitation listener has no route to /api/sheets*).
+  function sheetId(url) {
+    const raw = String(url.searchParams.get('id') || '');
+    return SHEET_RE.test(raw) ? canon(raw) : null;
+  }
+  const SNAP_ROUTES = {
+    'GET /api/sheets/snapshots': (req, res, url) => {
+      const id = sheetId(url);
+      if (!id || !env.snapshots) { json(res, 400, { error: 'bad sheet' }); return; }
+      json(res, 200, { id, snapshots: env.snapshots.list(id), notice: env.sheetNotes ? env.sheetNotes.notice(id) : null });
+    },
+    'GET /api/sheets/snapshot': (req, res, url) => {
+      const id = sheetId(url), buf = id && env.snapshots ? env.snapshots.read(id, url.searchParams.get('name')) : null;
+      if (!buf) { json(res, 404, { error: 'no such snapshot' }); return; }
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'Content-Length': buf.length });
+      res.end(buf);
+    },
+    'POST /api/sheets/snapshots/take': (req, res, url) => {
+      const id = sheetId(url);
+      if (!id || !env.sheetNotes) { json(res, 400, { error: 'bad sheet' }); return; }
+      json(res, 200, { name: env.sheetNotes.takeNow(id, 'restore') });
+    },
+    'POST /api/sheets/notice/dismiss': (req, res, url) => {
+      const id = sheetId(url);
+      if (id && env.sheetNotes) env.sheetNotes.dismiss(id);
+      json(res, 200, { ok: true });
+    }
+  };
 
   return { handle, list };
 }

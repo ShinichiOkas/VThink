@@ -38,7 +38,8 @@ function parseArgs(argv) {
     else if (a === '--share-watch-ms') o.shareWatchMs = parseInt(argv[++i], 10);
     else if (a === '--share-live-ms') o.shareLiveMs = parseInt(argv[++i], 10);
     else if (a === '--share-test') o.shareTest = true;             // test: enables /api/share/_sim (fake IP change)
-    else if (a === '--no-office') o.noOffice = true;               // test / host choice: never use Microsoft Office for thumbnails
+    else if (a === '--no-office') o.noOffice = true;
+    else if (a === '--snapshot-ms') o.snapshotMs = parseInt(argv[++i], 10); // test: how often a sheet being edited is snapshotted (default 5 min)               // test / host choice: never use Microsoft Office for thumbnails
     else if (a === '--help' || a === '-h') o.help = true;
     else if (!a.startsWith('--')) o.sheet = a;
     else { console.error('unknown option: ' + a); process.exit(2); }
@@ -84,6 +85,10 @@ const VENDOR_JS = buildVendorBundle();
 const MSG_SYNC = 0;
 const MSG_AWARENESS = 1;
 const SAVE_DEBOUNCE_MS = 200;
+const MASS_DELETE_MIN = 5;   // a change removing at least this many boxes AND at least half of them (or all) is snapshotted first
+const MAX_PENDING = 100000;  // updates kept since the last save (for the snapshot before a big delete)
+const snapshots = require('./snapshots').create({ SHEETS_DIR, SHEET_RE, intervalMs: opts.snapshotMs });
+snapshots.stamp = require('./snapshots').stamp;
 
 const sheets = new Map(); // name -> Sheet
 
@@ -106,20 +111,60 @@ function canonSheet(name) {
   return name;
 }
 
+// a file that cannot be read is NEVER opened as an empty sheet that the first edit would save over (C-04): it is moved aside to
+// <id>.corrupt-<time>.yjs (not a sheet name, so not listed) and the host page is told where it is. If it cannot even be moved,
+// the sheet is not saved at all this session (noSave) - the original stays untouched either way.
+function keepCorruptAside(name, file, err) {
+  const keptAs = name + '.corrupt-' + snapshots.stamp(new Date()).replace(/-\d{3}$/, '') + '.yjs';
+  const notice = { kind: 'corrupt', at: Date.now(), error: String(err && err.message || err), keptAs, file: path.join(SHEETS_DIR, keptAs), noSave: false };
+  try { fs.renameSync(file, notice.file); }
+  catch (e) {
+    console.error('could not move ' + file + ' aside: ' + e.message + ' (this sheet will not be saved this session)');
+    notice.keptAs = name + '.yjs'; notice.file = file; notice.noSave = true;
+  }
+  console.error('failed to load ' + file + ': ' + notice.error + ' -> kept as ' + notice.file);
+  return notice;
+}
+
 function getSheet(name) {
   name = canonSheet(name);
   let s = sheets.get(name);
   if (s) return s;
-  const doc = new Y.Doc();
+  let doc = new Y.Doc();
   const file = sheetFile(name);
+  let notice = null, loaded = null;
   if (fs.existsSync(file)) {
-    try { Y.applyUpdate(doc, fs.readFileSync(file)); }
-    catch (e) { console.error('failed to load ' + file + ': ' + e.message); }
+    try {
+      loaded = fs.readFileSync(file);
+      Y.applyUpdate(doc, loaded);
+      if (doc.store.pendingStructs || doc.store.pendingDs) throw new Error('the data is incomplete (missing parts)');
+    } catch (e) {
+      doc.destroy(); doc = new Y.Doc(); loaded = null; // nothing half-read survives
+      notice = keepCorruptAside(name, file, e);
+    }
   }
   const awareness = new awarenessProtocol.Awareness(doc);
   awareness.setLocalState(null); // the server is not a user
-  s = { name, doc, awareness, conns: new Map(), saveTimer: null, dirty: false };
+  const ynodes = doc.getMap('nodes');
+  s = { name, doc, awareness, conns: new Map(), saveTimer: null, dirty: false, notice, noSave: !!(notice && notice.noSave),
+        pending: [], nodeKeys: new Set(ynodes.keys()), massDelete: 0 };
   sheets.set(name, s);
+  if (loaded && ynodes.size > 0 && snapshots.due(name)) snapshots.take(name, 'open', loaded, ynodes.size); // the state as it was opened
+
+  // a change that removes most of the boxes (「クリア」, a big delete, by anyone - a guest too): note it here, the snapshot of the state
+  // BEFORE it is written in the 'update' handler below (Yjs emits 'update' after 'afterTransaction')
+  doc.on('afterTransaction', (tr) => {
+    const keys = tr.changed.get(ynodes);
+    if (!keys) return;
+    const before = s.nodeKeys.size;
+    let removed = 0;
+    for (const k of keys) {
+      if (k == null) continue;
+      if (ynodes.has(k)) s.nodeKeys.add(k);
+      else if (s.nodeKeys.delete(k)) removed++;
+    }
+    if (removed > 0 && (s.nodeKeys.size === 0 || (removed >= MASS_DELETE_MIN && removed * 2 >= before))) s.massDelete = before;
+  });
 
   doc.on('update', (update, origin) => {
     const enc = encoding.createEncoder();
@@ -127,6 +172,8 @@ function getSheet(name) {
     syncProtocol.writeUpdate(enc, update);
     const msg = encoding.toUint8Array(enc);
     for (const ws of s.conns.keys()) send(s, ws, msg);
+    if (s.massDelete) { const n = s.massDelete; s.massDelete = 0; snapshotBefore(s, n); }
+    if (s.pending) { s.pending.push(update); if (s.pending.length > MAX_PENDING) s.pending = null; } // null: lost track (saves keep failing)
     scheduleSave(s);
   });
 
@@ -154,16 +201,56 @@ function scheduleSave(s) {
 
 function saveSheet(s) {
   if (!s.dirty) return;
+  if (s.noSave) return; // its file could not be read nor moved aside (C-04): never overwrite it
   s.dirty = false;
   const file = sheetFile(s.name), tmp = file + '.tmp';
+  let state;
   try {
-    fs.writeFileSync(tmp, Y.encodeStateAsUpdate(s.doc));
+    state = Y.encodeStateAsUpdate(s.doc);
+    fs.writeFileSync(tmp, state);
     fs.renameSync(tmp, file);
   } catch (e) {
     s.dirty = true;
     console.error('failed to save ' + file + ': ' + e.message);
+    return;
   }
+  s.pending = []; // the file now holds everything up to here
+  const n = s.doc.getMap('nodes').size;
+  if (snapshots.due(s.name) && (n > 0 || snapshots.list(s.name).length)) snapshots.take(s.name, 'auto', state, n);
 }
+
+// The state just BEFORE the change being applied: the file (last save) + the updates received since then, without the current one.
+function snapshotBefore(s, nodesBefore) {
+  try {
+    const parts = [];
+    if (fs.existsSync(sheetFile(s.name)) && !s.noSave) parts.push(fs.readFileSync(sheetFile(s.name)));
+    if (!s.pending) { console.error('no snapshot before the big delete in ' + s.name + ' (changes since the last save are unknown)'); return; }
+    for (const u of s.pending) parts.push(u);
+    if (!parts.length) return;
+    const pre = parts.length === 1 ? parts[0] : Y.mergeUpdates(parts.map((x) => new Uint8Array(x)));
+    const check = new Y.Doc(); Y.applyUpdate(check, pre);
+    const n = check.getMap('nodes').size; check.destroy();
+    if (n !== nodesBefore) console.error('snapshot before the big delete in ' + s.name + ': ' + n + ' boxes, expected ' + nodesBefore);
+    const name = snapshots.take(s.name, 'clear', pre, n);
+    if (name) console.log('snapshot before a big delete in ' + s.name + ': ' + name);
+  } catch (e) { console.error('failed to snapshot ' + s.name + ' before a big delete: ' + e.message); }
+}
+
+// host page API (server/sheets.js): snapshots of a sheet + the notice about it
+function sheetState(id) {
+  const s = sheets.get(id);
+  if (s) return { state: Y.encodeStateAsUpdate(s.doc), nodes: s.doc.getMap('nodes').size };
+  try {
+    const buf = fs.readFileSync(sheetFile(id));
+    const d = new Y.Doc(); Y.applyUpdate(d, buf); const n = d.getMap('nodes').size; d.destroy();
+    return { state: buf, nodes: n };
+  } catch (e) { return null; }
+}
+const sheetNotes = {
+  notice: (id) => { const s = sheets.get(id); return s && s.notice ? { kind: s.notice.kind, at: s.notice.at, keptAs: s.notice.keptAs, file: s.notice.file, noSave: s.notice.noSave, error: s.notice.error } : null; },
+  dismiss: (id) => { const s = sheets.get(id); if (s) s.notice = null; },
+  takeNow: (id, reason) => { const st = sheetState(id); return st ? snapshots.take(id, reason, st.state, st.nodes) : null; }
+};
 
 function saveAll() {
   for (const s of sheets.values()) {
@@ -261,7 +348,7 @@ function whoOf(sheetName, wsSet) {
 }
 const share = require('./share').create({ opts, SHEET_RE, canonSheet, WEB, TYPES, VENDOR_JS, handleBlob, handleThumb, handleLink, sendFile, pingBody, whoOf, onConnection });
 
-const sheetsApi = require('./sheets').create({ SHEETS_DIR, SHEET_RE, sheets, canonSheet, controlToken: () => share.controlToken }); // host page only: list / create sheets
+const sheetsApi = require('./sheets').create({ SHEETS_DIR, SHEET_RE, sheets, canonSheet, snapshots, sheetNotes, controlToken: () => share.controlToken }); // host page only: list / create sheets
 
 // A request can never stop the server: a malformed URL is a 400, any other failure answers that request with a 500 (C-01 / B-02:
 // a guest-written attachment hash like "%E0%A4%A" made the host page ask for /blob/%E0%A4%A and decodeURIComponent threw).
