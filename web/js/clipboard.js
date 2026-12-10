@@ -661,6 +661,7 @@ VT.Clipboard = (function () {
       var cl = closure(), why = cl.order.length ? null : '箱を選んでください（線だけはコピーできません）', held = why ? why : heldReason();
       var add = [
         { key: 'clip-copy', label: 'コピー', shortcut: 'Ctrl+C', disabled: !!why, reason: why, action: function () { C.copy(); } },
+        { key: 'clip-image', label: '画像としてコピー（PNG）', disabled: !!why, reason: why, action: function () { C.copyImage(); } },
         { key: 'clip-cut', label: '切り取り', shortcut: 'Ctrl+X', disabled: !!held, reason: held, action: function () { C.cut(); } },
         { key: 'clip-paste', label: '貼り付け', shortcut: 'Ctrl+V', action: function () { C.menuPaste(cp, function () { app.toast('貼り付けるものがありません（箱をコピーするか、ブラウザの許可を確かめてください）'); }); } },
         { separator: true }
@@ -668,6 +669,9 @@ VT.Clipboard = (function () {
       items.splice.apply(items, [at, 0].concat(add));
       return items;
     };
+
+    // 画像としてコピー（PNG）: only the picture of the selection (未実装 until the renderer lands)
+    C.copyImage = function () { app.toast('画像としてコピー（PNG）は未実装です'); return false; };
 
     C.MARK = MARK;
     C.build = build;
