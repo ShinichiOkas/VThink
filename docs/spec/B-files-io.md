@@ -249,13 +249,15 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 
 - **誰が上げたか**: ホストのサーバが、上げた要求を受けた待ち受けで決める（ループバック = ホスト、共有の待ち受け = ゲスト）。画面や Y.Doc に書かれた物は見ない。記録は中身の hash ごとに `<data>/blob-origins/<hash>.json`。**最初に上げた人**が残る（同じ中身をあとで別の人が上げても変わらない。シートを複製しても hash が同じなのでゲストのまま）。
 - **ダウンロードへの写し**: ゲストが上げた添付は、画像も含めて（例外は下の 2 つ目の小項目）、ホスト PC の `<ダウンロード>\VThink\<シート>\<名前>` に写す（ダウンロードは Windows の既知のフォルダ。読めなければ `%USERPROFILE%\Downloads`）。同名があれば `名前 (2).拡張子` のように番号を付け、上書きしない。写しには Mark-of-the-Web（NTFS の `Zone.Identifier` に `ZoneId=3`）を付ける。名前はパス・ストリーム・デバイス名・制御文字・双方向の制御文字を除いた 1 つのファイル名にする（server/guestfiles.js `safeName`）。
-  - 名前を付けずに送る経路（VThink の箱の貼り付けで運ぶ添付〈clipboard.js〉・JSON の読み込みの添付〈saveload.js〉）は、その `hash` を持つ中身が図に現れた時点で、その中身の `name` で写す（server/guestfiles.js `onDocUpdate`）。ファイルの選択・ドロップ・画像の貼り付け・SVG の取り込みは名前つきで送る。
-  - 例外（コードから。試験なし）: 取り込んだ SVG アイコンの blob を、ゲストが VThink の箱の貼り付けか JSON の読み込みで運んだときは写さない。名前なしで送られ、アイコンの中身は `hash` ではなく `icon: 'b:<hash>'` を持つので、`onDocUpdate` が見つけない。意図した動きかは未確定。
+  - 名前を付けずに送る経路（VThink の箱の貼り付けで運ぶ添付〈clipboard.js〉・JSON の読み込み／取り込みの添付〈saveload.js〉）は、シートがその blob を指した時点で写す（server/guestfiles.js `onDocUpdate`）。中身の `hash` なら、その中身の `name` で写す。取り込んだ SVG アイコン（中身の `icon: 'b:<hash>'`、古いデータではノードの `icon`）なら `icon-<hash の先頭 8 桁>.svg` で写す（アイコンにはファイル名が無く、ラベルはファイル名に使わない）。ファイルの選択・ドロップ・画像の貼り付け・SVG の取り込み・「アイコンにする」・マイアイコンを置く操作は名前つきで送り、すぐ写す（「アイコンにする」は `<元の名前>.svg`。元の SVG ファイルの写しと同名なら `(2)` が付く）。
+  - 写すかどうかは、その blob の**記録された出どころ**（最初に上げた人）で決める。今送ったのが誰かではない。ゲストの blob をホストが自分の別のシートへ運んだとき（ホストの画面での貼り付け・取り込み）も、そのシートのフォルダに写す。ホストが最初に上げた blob は、誰が運んでも写さない。同じシートで同じ blob は 1 回だけ写す（貼り付けを繰り返しても増えない）。
+  - 写さない経路（コードから。試験なし）: ホストの「名前を付けて保存… > VThink のシートとして保存」（選択部分も同じ）は、添付をサーバの中で写す（`POST /api/sheets/copy-blobs`）ので、送り直しが起きず、新しいシートのフォルダには写さない（元のシートの写しはそのまま）。
   - 保存先を変える: 環境変数 `VTHINK_GUEST_DOWNLOADS_DIR`、無ければ `data/settings.json` の `guestDownloadsDir`（環境変数が勝つ）。指定したフォルダの直下に `<シート>\` を作る（`VThink` の段は足さない）。
 - **Office**: ゲストのファイルはホストの Office で自動ではサムネイルにしない（§1.2）。
 - **ホストの画面だけ**: ゲストのファイルのカード・画像の左上に「ゲストから」の印。右クリックに「ダウンロードフォルダで開く」（写しをエクスプローラーで選んで見せる）と、Office のファイルなら「Office でサムネイルを作る（ゲストのファイル）」。ゲストの画面には印もメニューも出ない（印は `GET /api/blob-origin/<hash>` から。この口はループバックにしか無い）。
 - ホストが明示して Office で作るときは COM で開くので、写しの MOTW による保護ビューは効かない（明示した 1 件だけ）。
 - 試験 `tests/e2e/s7_guest_files.py`（Office は起こさない: `VTHINK_THUMB_STUB=1`、エクスプローラーも開かない: `VTHINK_NO_REVEAL=1`、保存先は一時フォルダ）。
+- 試験 `tests/e2e/s7_guest_icon_download.py`（ゲストが運んだアイコン: 「アイコンにする」・ゲスト自身の別の VThink からの貼り付け・JSON の取り込み、同じアイコンの 2 回目の貼り付け、ホストが別のシートへ運ぶ、ホストのアイコンは写さない。保存先は `VTHINK_GUEST_DOWNLOADS_DIR` の一時フォルダ、Office は `--no-office`）。
 
 ---
 
@@ -282,7 +284,7 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 | 招待の口の許可表（この領域の分） | server/share.js:255-266 | s7_saveload.py 9; s7_sheets.py 6; s7_linknode.py; s7_docview.py; s7_clipboard_guest.py |
 | ファイルノードのリサイズ・「元の大きさに戻す」 | web/js/nodekinds.js（`file`）; web/js/thumbs.js（`layoutCard`）; web/js/attachments.js（`defaultFileSize`） | s7_file_resize.py |
 | 壊れた hash の添付（「壊れたファイル」） | web/js/attachments.js（`okHash` `renderBroken`）; web/js/thumbs.js（`loadOffice`） | s8_bad_url.py |
-| ゲストが上げたファイル（ダウンロードへの写し・Office の止め） | server/guestfiles.js; server/thumbs.js（`officeAllowed`）; server/main.js（`handleBlobHost` / `handleBlobGuest`）; web/js/guestfiles.js | s7_guest_files.py |
+| ゲストが上げたファイル（ダウンロードへの写し・Office の止め） | server/guestfiles.js; server/thumbs.js（`officeAllowed`）; server/main.js（`handleBlobHost` / `handleBlobGuest`）; web/js/guestfiles.js | s7_guest_files.py; s7_guest_icon_download.py |
 | PNG のコピー・「画像としてコピー（PNG）」 | web/js/clipimage.js; web/js/clipboard.js（`copyImage`・`decorate`） | s7_clip_png.py; s7_clipboard_guest.py |
 | 貼り付けの表の規則 | web/js/table.js（`isGrid` `parseTSV`）; web/js/clipboard.js | s7_paste_rules.py |
 | ゲストの JSON 保存（添付をすべて同梱）・参照のみの添付の取り寄せ | web/js/saveload.js（`EMBED_ALL`・`uploadAttachments`） | s7_guest_save.py |

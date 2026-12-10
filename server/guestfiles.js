@@ -24,6 +24,7 @@ const path = require('path');
 const { execFile, spawn } = require('child_process');
 
 const HASH_RE = /^[0-9a-f]{64}$/;
+const iconHash = (v) => (typeof v === 'string' && /^b:[0-9a-f]{64}$/.test(v) ? v.slice(2) : null); // an imported SVG icon (icons.js)
 const DOWNLOADS_GUID = '{374DE290-123F-4565-9164-39C4925E467B}';
 const MOTW = '[ZoneTransfer]\r\nZoneId=3\r\n';
 const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9]|conin\$|conout\$)$/i;
@@ -123,22 +124,28 @@ function create(opts) {
   }
 
   // called by blobs.js when a blob is on disk. origin is decided by main.js from the listener ('host' | 'guest').
+  // What counts is the blob's RECORDED origin (the first uploader), not who sends it now: a guest's blob the host carries into
+  // another of its sheets (Ctrl+C / Ctrl+V, 取り込む) is copied for that sheet too; a host-first blob never is.
   function noteUpload(sheet, hash, origin, name) {
     let rec = read(hash);
     if (!rec) { rec = { origin, at: Date.now() }; write(hash, rec); } // first uploader wins
-    if (rec.origin !== 'guest' || origin !== 'guest') return;
+    if (rec.origin !== 'guest') return;
     if (name) saveCopy(sheet, hash, name);
     else { let s = pending.get(sheet); if (!s) pending.set(sheet, s = new Set()); s.add(hash); } // the name arrives with the node
   }
 
-  // a guest blob uploaded without a name (clipboard / file load): saved once a node with its hash appears in the sheet
+  // a guest blob uploaded without a name (VThink's own clip payload / a JSON file, clipboard.js / saveload.js): saved once the sheet
+  // refers to it - a content's `hash` (under the content's `name`), or an imported SVG icon "b:<hash>" in a content's `icon`
+  // (old data: in a node's `icon`), saved as icon-<hash8>.svg (an icon has no file name of its own; its label is not one)
   function onDocUpdate(sheet, doc) {
     const s = pending.get(sheet);
     if (!s || !s.size) return;
-    doc.getMap('contents').forEach((c) => {
-      const hash = c && typeof c.get === 'function' ? c.get('hash') : null;
-      if (hash && s.has(hash)) { s.delete(hash); saveCopy(sheet, hash, c.get('name')); }
-    });
+    const take = (hash, name) => { if (typeof hash === 'string' && s.has(hash)) { s.delete(hash); saveCopy(sheet, hash, name); } };
+    const icon = (v) => { const h = iconHash(v); if (h) take(h, 'icon-' + h.slice(0, 8) + '.svg'); };
+    const contents = doc.getMap('contents');
+    contents.forEach((c) => { if (c && typeof c.get === 'function') take(c.get('hash'), c.get('name')); }); // a file's own name first
+    if (s.size) contents.forEach((c) => { if (c && typeof c.get === 'function') icon(c.get('icon')); });
+    if (s.size) doc.getMap('nodes').forEach((n) => { if (n && typeof n.get === 'function') icon(n.get('icon')); });
   }
 
   function reveal(file) {

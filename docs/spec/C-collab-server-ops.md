@@ -343,7 +343,7 @@ data/
 | 読み込み（壊れたファイル: 退避・知らせ・保存しない） | `server/main.js` `getSheet` / `keepCorruptAside` / `saveSheet`（`noSave`）、`web/js/snapshots.js`（`showNotice`） | `s8_corrupt_sheet` |
 | 控え（取る・残す・戻す） | `server/snapshots.js`、`server/main.js`（`afterTransaction` の大量削除の判定・`snapshotBefore`）、`server/sheets.js`（控えの口）、`web/js/snapshots.js` | `s8_snapshots`（ゲストのクリア・ゲストに口が無いこと・残し方）、`s8_corrupt_sheet` |
 | 壊れた URL で落ちない | `server/main.js`（`handleHttp` の try・`uncaughtException`）、`server/share.js`（`shareHandler`） | `s8_bad_url`（ホストと共有の両方の待ち受け） |
-| ゲストのファイル | `server/guestfiles.js`、`server/blobs.js`（`onStored`）、`server/thumbs.js`（`officeAllowed`）、`web/js/guestfiles.js` | `s7_guest_files` |
+| ゲストのファイル | `server/guestfiles.js`、`server/blobs.js`（`onStored`）、`server/thumbs.js`（`officeAllowed`）、`web/js/guestfiles.js` | `s7_guest_files`、`s7_guest_icon_download` |
 | シートの一覧・新規・複製 | `server/sheets.js:54-160`、`web/js/sheets.js` | `s7_sheets` |
 | 添付の置き場 | `server/blobs.js:34-116` | `stage3_attachments`、`s7_clipboard_guest` |
 | 共有の待ち受け・許可リスト | `server/share.js:214-283` | `s6_invite`、`s7_thumbs`、`s7_linknode`、`s7_sheets`、`s7_docview` |
