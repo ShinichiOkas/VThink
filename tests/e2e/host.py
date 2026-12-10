@@ -2,8 +2,12 @@
 
 Runs the portable Node in .tools\\node directly (not start.bat) so that stop() kills
 exactly this process. Always passes --port, --data-dir and --no-open, so tests never
-open the user's browser nor touch the real data/ folder.
+open the user's browser nor touch the real data/ folder. Files a guest adds are saved to
+<data-dir>/guest-downloads (VTHINK_GUEST_DOWNLOADS_DIR), never to the user's real Downloads,
+unless the test chose a folder itself (data-dir/settings.json guestDownloadsDir).
 """
+import json
+import os
 import re
 import socket
 import subprocess
@@ -43,9 +47,16 @@ class Host:
             raise RuntimeError(f"{NODE} missing: run install.bat first")
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self._logf = open(self.log, "ab")
+        env = dict(os.environ)
+        try:
+            chosen = json.loads((self.data_dir / "settings.json").read_text(encoding="utf-8")).get("guestDownloadsDir")
+        except (OSError, ValueError):
+            chosen = None
+        if not chosen and not env.get("VTHINK_GUEST_DOWNLOADS_DIR"):
+            env["VTHINK_GUEST_DOWNLOADS_DIR"] = str(self.data_dir / "guest-downloads")  # server/guestfiles.js: never the real Downloads
         self.proc = subprocess.Popen(
             [str(NODE), str(ROOT / "server" / "main.js"), "--port", str(self.port), "--data-dir", str(self.data_dir), "--no-open", *self.extra_args],
-            cwd=str(ROOT), stdin=subprocess.DEVNULL, stdout=self._logf, stderr=subprocess.STDOUT,
+            cwd=str(ROOT), stdin=subprocess.DEVNULL, stdout=self._logf, stderr=subprocess.STDOUT, env=env,
         )
         deadline = time.time() + timeout
         last_err = None

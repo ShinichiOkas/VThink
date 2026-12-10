@@ -143,7 +143,7 @@ function create(opts) {
 
   function reveal(file) {
     if (noReveal || process.platform !== 'win32') return false;
-    try { spawn('explorer.exe', ['/select,', file], { detached: true, stdio: 'ignore', windowsHide: false }).unref(); return true; }
+    try { spawn('explorer.exe', ['/select,"' + file + '"'], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).unref(); return true; } // the name has no '"' (safeName)
     catch (e) { return false; }
   }
 
