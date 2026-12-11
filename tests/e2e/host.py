@@ -28,10 +28,16 @@ def free_port():
 
 
 class Host:
+    """port=None: the first start lets the server pick a free port (--port 0, read from its 'LISTENING <port>' line), so two
+    tests can never race for the same port; a restart (stop() then start()) keeps that port, as pages reconnect to it.
+    After start(), `boot` is the token of that start of the server (host page /api/ping): the answer came from the server
+    this object started, not from an older one still on the port."""
+
     def __init__(self, data_dir, port=None, extra_args=None):
         self.extra_args = list(extra_args or [])
         self.data_dir = Path(data_dir)
-        self.port = port or free_port()
+        self.port = port
+        self.boot = None
         self.proc = None
         self.log = self.data_dir / "server.log"
 
@@ -46,6 +52,7 @@ class Host:
         if not NODE.exists():
             raise RuntimeError(f"{NODE} missing: run install.bat first")
         self.data_dir.mkdir(parents=True, exist_ok=True)
+        log_from = self.log.stat().st_size if self.log.exists() else 0  # this start's lines come after this offset
         self._logf = open(self.log, "ab")
         env = dict(os.environ)
         try:
@@ -54,28 +61,51 @@ class Host:
             chosen = None
         if not chosen and not env.get("VTHINK_GUEST_DOWNLOADS_DIR"):
             env["VTHINK_GUEST_DOWNLOADS_DIR"] = str(self.data_dir / "guest-downloads")  # server/guestfiles.js: never the real Downloads
+        old_boot = self.boot
         self.proc = subprocess.Popen(
-            [str(NODE), str(ROOT / "server" / "main.js"), "--port", str(self.port), "--data-dir", str(self.data_dir), "--no-open", *self.extra_args],
+            [str(NODE), str(ROOT / "server" / "main.js"), "--port", str(self.port or 0), "--data-dir", str(self.data_dir), "--no-open", *self.extra_args],
             cwd=str(ROOT), stdin=subprocess.DEVNULL, stdout=self._logf, stderr=subprocess.STDOUT, env=env,
         )
         deadline = time.time() + timeout
         last_err = None
+        listening = None
         # generous upper bound: node start-up under a loaded machine (parallel e2e runs, CPU hogs) can take well over 20 s
         while time.time() < deadline:
             if self.proc.poll() is not None:
                 raise RuntimeError(f"server exited with {self.proc.returncode}: {self.log.read_text(errors='replace')}")
+            if listening is None:  # the server's own 'LISTENING <port>' line (main.js), written once it listens
+                with open(self.log, "rb") as f:
+                    f.seek(log_from)
+                    m = re.search(rb"^LISTENING (\d+)\r?$", f.read(), re.M)
+                if not m:
+                    time.sleep(0.1)
+                    continue
+                listening = int(m.group(1))
+                if self.port and listening != self.port:
+                    raise RuntimeError(f"server listens on {listening}, asked for {self.port}")
+                self.port = listening
             try:
-                with urllib.request.urlopen(f"{self.base}/api/ping", timeout=1) as r:
-                    if b"vthink" in r.read():
-                        print(f"  host server up on port {self.port} (pid {self.proc.pid})", flush=True)
-                        return self
+                p = self.ping()
+                if p.get("app") == "vthink" and p.get("boot") and p.get("boot") != old_boot:
+                    self.boot = p["boot"]
+                    print(f"  host server up on port {self.port} (pid {self.proc.pid})", flush=True)
+                    return self
                 time.sleep(0.1)
-            except OSError as e:
+            except (OSError, ValueError) as e:
                 last_err = e
                 time.sleep(0.1)
         self.stop()
         log = self.log.read_text(errors="replace")[-1000:] if self.log.exists() else ""
         raise RuntimeError(f"server did not come up on port {self.port} within {timeout}s (last error: {last_err!r}); log tail: {log!r}")
+
+    def ping(self):
+        """The host page's /api/ping (dict). Raises OSError when the server does not answer."""
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/ping", timeout=2) as r:
+            return json.loads(r.read().decode("utf-8"))
+
+    def changes(self):
+        """Changes the server has received since it started (every sheet): take it before an edit, pass it to wait_saved()."""
+        return self.ping()["save"]["changes"]
 
     def stop(self):
         if self.proc and self.proc.poll() is None:
@@ -86,6 +116,23 @@ class Host:
         if getattr(self, "_logf", None):
             self._logf.close()
             self._logf = None
+
+
+def wait_saved(host, since=None, timeout=30):
+    """Wait until every change the server received is on disk (host page /api/ping: save.unsaved == 0).
+    since: host.changes() taken before the edit - then also wait until the edit has reached the server (changes > since),
+    so "nothing unsaved" is not read before the change arrived. Use it instead of a fixed sleep before stopping the host."""
+    deadline = time.time() + timeout
+    last = None
+    while time.time() < deadline:
+        try:
+            last = host.ping().get("save") or {}
+            if last.get("unsaved") == 0 and (since is None or last.get("changes", 0) > since):
+                return last
+        except (OSError, ValueError) as e:
+            last = repr(e)
+        time.sleep(0.05)
+    raise AssertionError(f"the host did not save within {timeout}s (since={since}): {last}")
 
 
 def wait_synced(page, timeout=30000):
