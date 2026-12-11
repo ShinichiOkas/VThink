@@ -4,7 +4,7 @@ One host on a sheet:
   1. Three boxes; the sheet is saved as JSON (the file keeps the boxes' ids).
   2. Two more boxes are drawn and one of the three is renamed (the edits after saving).
   2b. While the host does not answer the snapshot request, opening the file replaces nothing and the toast says so.
-  2c. The same while the host cannot write the snapshot.
+  2c. The same while the host cannot write the snapshot (and 「控えから戻す」 does not go on either).
   3. The saved file is opened (replace, the confirm accepted): the drawing is the file's three boxes again. (Just before, a
      'replace' snapshot of the same drawing was taken by hand: the newest one already holding it is enough, no second one.)
   4. A 'replace' snapshot of the sheet before opening (5 boxes) is in the sheet's history and in the list of 控え; restoring it
@@ -84,6 +84,9 @@ def run():
         check(texts(page) == ["mon-b", "mon-c", "week-a", "week-d", "week-e"], f"the drawing is as it was: {texts(page)}")
         msg = page.evaluate("() => document.getElementById('toast').textContent")
         check("控えにできなかった" in msg, f"the toast says the snapshot failed: {msg!r}")
+        why = page.evaluate("() => VT.snapshots.restore({ name: 'x', at: Date.now(), nodes: 0 }).then(() => 'restored', e => String(e && e.message || e))")
+        check("控えを書けません" in why, f"「控えから戻す」 does not go on either: {why!r}")
+        check(texts(page) == ["mon-b", "mon-c", "week-a", "week-d", "week-e"], f"the drawing is as it was: {texts(page)}")
         hdir.unlink()
         if moved.exists():
             moved.rename(hdir)
