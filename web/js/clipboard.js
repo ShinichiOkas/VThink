@@ -25,7 +25,7 @@ VT.Clipboard = (function () {
   var SHIFT_PX = 16;             // a repeated paste at the same spot moves by this many screen px
   var EMBED_ONE = 4 * 1024 * 1024, EMBED_ALL = 12 * 1024 * 1024; // attachments embedded in the clipboard text
   var HASH_RE = /^[0-9a-f]{64}$/;
-  var TEXT_KEYS = { text: 1, label: 1, name: 1, title: 1 };
+  var Ent = VT.Entity, remapDeep = Ent.remapDeep, b64 = Ent.b64, unb64 = Ent.unb64; // entity.js
 
   // ---------------------------------------------------------------- plain <-> Yjs entities (same shape as saveload.js)
   function entityOf(ym) {
@@ -53,12 +53,6 @@ VT.Clipboard = (function () {
   }
   function clone(v) { return v === undefined ? v : JSON.parse(JSON.stringify(v)); }
   function strHash(s) { var h = 5381, i; for (i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return s.length + ':' + h; }
-  function b64(buf) {
-    var bytes = new Uint8Array(buf), s = '', i, CH = 0x8000;
-    for (i = 0; i < bytes.length; i += CH) s += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
-    return btoa(s);
-  }
-  function unb64(s) { var bin = atob(s), n = bin.length, a = new Uint8Array(n), i; for (i = 0; i < n; i++) a[i] = bin.charCodeAt(i); return a; }
 
   // ---------------------------------------------------------------- tables <-> Excel formats
   // A table goes out as text/plain = TSV (Excel's way: a cell with a tab / line break / " is wrapped in "..." with " doubled, rows end with CRLF)
@@ -603,20 +597,6 @@ VT.Clipboard = (function () {
         });
       });
       return p.then(function () { return res; });
-    }
-
-    // Replace every string that is an old node id (a part id "<table>#..." too) inside a plain value; free text keys are left alone.
-    function remapDeep(v, map, key) {
-      if (typeof v === 'string') {
-        if (TEXT_KEYS[key]) return v;
-        if (map[v] !== undefined) return map[v];
-        var h = v.indexOf('#');
-        if (h > 0 && map[v.slice(0, h)] !== undefined) return map[v.slice(0, h)] + v.slice(h);
-        return v;
-      }
-      if (Array.isArray(v)) return v.map(function (x) { return remapDeep(x, map, key); });
-      if (v && typeof v === 'object') { var o = {}; Object.keys(v).forEach(function (kk) { o[kk] = remapDeep(v[kk], map, kk); }); return o; }
-      return v;
     }
 
     // A copy of content `c` with new inner-node ids ({@id}..{/@id}); marks[oldId] = newId is filled for the lines that end on those ranges.
