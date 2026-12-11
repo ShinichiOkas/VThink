@@ -19,6 +19,32 @@ VT.Editor = function (app, textarea) {
   // keep canvas interactions from firing while the pointer is on the editor
   textarea.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
   textarea.addEventListener('wheel', function (e) { e.stopPropagation(); });
+  // the box / line being edited can disappear under the editor (someone clears the sheet, replaces it, restores a
+  // snapshot, deletes a row of the table): close the editor and say so (review A-6)
+  if (app.model && app.model.onChange) app.model.onChange(function (op) { self.closeIfGone(op); });
+};
+
+// After a change of the model: when what is being edited no longer exists, the editor closes. When someone else's
+// change removed it, a toast says so, and the text typed in it is put on the clipboard (it is gone from the sheet).
+VT.Editor.prototype.closeIfGone = function (op) {
+  if (!this.isEditing() || (op && op.type === 'anim')) return;
+  var app = this.app, isEdge = !!this.edgeId;
+  var gone = isEdge ? !app.model.edge(this.edgeId) : !app.model.node(this.nodeId);
+  if (!gone) return;
+  var typed = this.ta.value || '';
+  this.commit(); // the node / line is missing: commit writes nothing, it only closes and lets go of the lock
+  if (op && op.type === 'local') return; // my own operation: nothing to tell
+  var what = isEdge ? '線' : '箱';
+  function say(copied) {
+    app.toast('ほかの人の操作で、編集中の' + what + 'が消えました' + (copied ? '（打っていた文字はクリップボードに写しました）' : ''));
+  }
+  var cb = typeof navigator !== 'undefined' && navigator.clipboard;
+  if (typed.trim() && cb && cb.writeText) {
+    var p;
+    try { p = cb.writeText(typed); } catch (e) { p = null; }
+    if (p && p.then) p.then(function () { say(true); }, function () { say(false); });
+    else say(false);
+  } else say(false);
 };
 
 VT.Editor.prototype.isEditing = function () { return this.nodeId !== null || !!this.edgeId; };
