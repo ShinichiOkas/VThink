@@ -169,9 +169,8 @@ VT.Clipboard = (function () {
     function heldReason() { // why the selection cannot be cut right now (someone else holds a box of it), or null
       var cl = closure(), i, l;
       for (i = 0; i < cl.order.length; i++) {
-        l = app.presence.lockedByOther(cl.order[i]);
+        l = app.presence.holderOf(cl.order[i], { inside: true }); // a box, a cell being typed in, anything inside a group
         if (l) return l.name + ' さんが操作中です';
-        if (nodes()[cl.order[i]].type === 'table' && app.tableHeldBy && app.tableHeldBy(cl.order[i])) return 'ほかの人が表を編集中です';
       }
       return null;
     }

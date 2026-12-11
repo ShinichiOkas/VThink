@@ -55,19 +55,15 @@ VT.installTables = function (app) {
   // ---------- locks ----------
   // A lock held by someone else on something inside row/col `rid` of table `tid` (a cell being edited), or null.
   function heldInside(tid, axis, rid) {
-    var locks = app.ui.locks || {};
-    for (var k in locks) {
-      var p = T.parse(k), l = locks[k];
-      if (!p || p.tableId !== tid || l.clientID === app.ui.me) continue;
-      if (p.kind === 'cell' ? (axis === 'row' ? p.rowId === rid : p.colId === rid) : (axis === 'row' ? p.kind === 'row' && p.rowId === rid : p.kind === 'col' && p.colId === rid)) return l;
-    }
-    return null;
+    return app.presence.heldWhere(function (k) {
+      var p = T.parse(k);
+      if (!p || p.tableId !== tid) return false;
+      return p.kind === 'cell' ? (axis === 'row' ? p.rowId === rid : p.colId === rid) : (axis === 'row' ? p.kind === 'row' && p.rowId === rid : p.kind === 'col' && p.colId === rid);
+    });
   }
   // Someone else is editing a cell of this table (used before deleting the whole table).
   app.tableHeldBy = function (tid) {
-    var locks = app.ui.locks || {};
-    for (var k in locks) if (T.parse(k) && T.baseId(k) === tid && locks[k].clientID !== app.ui.me) return locks[k];
-    return null;
+    return app.presence.heldWhere(function (k) { var p = T.parse(k); return !!p && p.tableId === tid; });
   };
 
   // ---------- structure ----------
