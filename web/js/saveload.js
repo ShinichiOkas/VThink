@@ -153,6 +153,7 @@ VT.SaveLoad = (function () {
 
   // Fetch the blobs the sheet uses and embed them (all of them, up to EMBED_ALL in all). Resolves the file object
   // (stats in file._stats, not serialized: embedded / tooBig = over EMBED_ALL, a reference only / missing = could not be read).
+  // The size that decides is the one the host reads (the answer's Content-Length, then the bytes), never the size written in a content.
   function embed(app, file) {
     var hashes = file._hashes; delete file._hashes;
     var list = Object.keys(hashes).sort(), total = 0, att = {}, embedded = 0, tooBig = 0, missing = 0;
@@ -163,9 +164,14 @@ VT.SaveLoad = (function () {
         var declared = typeof info.size === 'number' ? info.size : 0;
         var entry = { name: info.name || null, mime: info.mime || null, size: declared || null, embedded: false };
         att[h] = entry;
-        if (total + declared > EMBED_ALL) { tooBig++; return null; }
         return fetch('/blob/' + h + '?sheet=' + encodeURIComponent(app.sheet)).then(function (r) {
           if (!r.ok) { missing++; return null; }
+          var len = Number(r.headers && r.headers.get ? r.headers.get('Content-Length') : NaN);
+          if (isFinite(len) && len >= 0 && total + len > EMBED_ALL) { // too big to put in: do not read it
+            tooBig++; entry.size = len;
+            try { if (r.body && r.body.cancel) r.body.cancel(); } catch (e) { /* nothing to stop */ }
+            return null;
+          }
           return r.arrayBuffer();
         }).then(function (buf) {
           if (!buf) return;
@@ -252,7 +258,7 @@ VT.SaveLoad = (function () {
     return o;
   }
 
-  var TABLE_ARRAYS = { rows: 1, cols: 1 }, TABLE_MAPS = { colW: 1, rowH: 1, cells: 1, cellColor: 1 };
+  var TABLE_SHAPE = Ent.TABLE_SHAPE; // a table's rows / cols are arrays, the rest maps (entity.js)
 
   // text -> {file: validated plain object, repaired: n, dropped: n}  or throws Error with .userMessage (Japanese)
   function parse(text) {
@@ -295,8 +301,8 @@ VT.SaveLoad = (function () {
       if (!n.$y && n.type === 'table') { // a hand-made table file without "$y": rows / cols are arrays, the rest maps
         var y = {};
         Object.keys(n).forEach(function (k) {
-          if (TABLE_ARRAYS[k] && Array.isArray(n[k])) y[k] = 'array';
-          else if (TABLE_MAPS[k] && n[k] && typeof n[k] === 'object' && !Array.isArray(n[k])) y[k] = 'map';
+          if (TABLE_SHAPE[k] === 'array' && Array.isArray(n[k])) y[k] = 'array';
+          else if (TABLE_SHAPE[k] === 'map' && n[k] && typeof n[k] === 'object' && !Array.isArray(n[k])) y[k] = 'map';
         });
         n.$y = y;
       }
@@ -607,10 +613,22 @@ VT.SaveLoad = (function () {
         return readFile(file).then(function (r) {
           var cur = counts();
           if (cur.nodes || cur.edges) {
-            if (!confirm('「' + r.name + '」（' + summary(r.parsed) + '）を開きます。\n現在のシート（箱 ' + cur.nodes + '・線 ' + cur.edges + '）の内容は置き換えられます（参加している全員の画面が置き換わります。Ctrl+Z で元に戻せます）。\nよろしいですか？')) return false;
+            if (!confirm('「' + r.name + '」（' + summary(r.parsed) + '）を開きます。\n現在のシート（箱 ' + cur.nodes + '・線 ' + cur.edges + '）の内容は置き換えられます（参加している全員の画面が置き換わります。Ctrl+Z で元に戻せます。今の内容は控えにも残します）。\nよろしいですか？')) return false;
           }
           app.toast('読み込んでいます…');
-          return uploadAttachments(app, r.parsed.file.attachments, r.parsed.file.sheetName).then(function (failed) {
+          var failed = 0;
+          return uploadAttachments(app, r.parsed.file.attachments, r.parsed.file.sheetName).then(function (n) {
+            failed = n;
+            // the sheet as it is now goes to the 控え first (the server cannot tell a replace by the same ids from edits).
+            // If the host does not answer, nothing is replaced (the toast says so; the file itself was read).
+            var now = counts();
+            if (!(now.nodes || now.edges) || !VT.snapshots || !VT.snapshots.take) return true;
+            return VT.snapshots.take('replace').then(function () { return true; }, function (e) {
+              app.toast('今の内容を控えにできなかったため、「' + r.name + '」で置き換えていません（' + (e && e.message || e) + '）');
+              return false;
+            });
+          }).then(function (ok) {
+            if (!ok) return false;
             applyReplace(app, r.parsed);
             fit();
             app.requestRender();

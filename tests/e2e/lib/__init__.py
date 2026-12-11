@@ -21,6 +21,7 @@ listener saw nothing: during time.sleep no page event reaches a listener.
 Scripts that still use the old words (`check`, `step`, `OUT` from stage1_smoke) keep working: stage1_smoke re-exports them.
 """
 from .core import OUT, ROOT, check, shot, step
+from .saved import page_state, wait_page_saved
 from .session import PageErrors, Session, quiet, session
 
-__all__ = ["OUT", "ROOT", "check", "shot", "step", "PageErrors", "Session", "quiet", "session"]
+__all__ = ["OUT", "ROOT", "check", "shot", "step", "page_state", "wait_page_saved", "PageErrors", "Session", "quiet", "session"]

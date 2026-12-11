@@ -19,7 +19,8 @@ import time
 
 from playwright.sync_api import sync_playwright
 
-from host import Host, join, reload
+from host import Host, join, reload, restart_noise
+from lib import wait_page_saved
 from stage1_smoke import OUT, check, handle_center, step, wait_editor
 from stage3_groups import box, drag, errors, wait_js, watch_errors
 
@@ -369,7 +370,7 @@ def run():
             shot(pa, "5_after_reload")
 
             step("restart the host: the drawing (with kinds) is read back from disk")
-            time.sleep(0.8)
+            wait_page_saved(host, page=pa)  # the host has written it (a kill does not save)
             host.stop()
             host.start()
             pc = browser.new_context(viewport={"width": 1400, "height": 850}).new_page()
@@ -381,7 +382,7 @@ def run():
             check(len(pc.evaluate("Object.keys(VT.app.model.doc.edges)")) == 2, "after restart the lines are there")
             shot(pc, "6_after_restart")
 
-            errs = [e for e in errors if "WebSocket" not in e and "ERR_CONNECTION_REFUSED" not in e]  # reconnect noise around the host restart
+            errs = [e for e in errors if not restart_noise(e)]  # reconnect noise around the host restart (pages stay open)
             check(not errs, f"no page errors: {errs}")
             print("\nALL STEPS PASSED")
             return 0
