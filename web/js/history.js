@@ -184,12 +184,15 @@ VT.History.prototype.vet = function (stackItem) {
     }
     return !!rcCache[ck][rc];
   }
-  // what a removed node leaves behind of someone else's: lines on it, boxes in it, avatars of its text
+  // what a removed node leaves behind of someone else's: lines on it, boxes someone else put in it.
+  // (a box I put in it in this same step gets its old parent back; avatars matter only when the text goes: see touch)
   function foreignRefs(nid) {
-    var n = N[nid], i, l;
+    var i, l;
     for (l = idx().edgesOf[nid] || [], i = 0; i < l.length; i++) if (foreignEntry(model.yedges.get(l[i]), me)) return true;
-    for (l = idx().byParent[nid] || [], i = 0; i < l.length; i++) if (l[i] !== nid && foreignEntry(model.ynodes.get(l[i]), me)) return true;
-    for (l = n ? nodesWithContent(n.contentId) : [], i = 0; i < l.length; i++) if (l[i] !== nid && foreignEntry(model.ynodes.get(l[i]), me)) return true;
+    for (l = idx().byParent[nid] || [], i = 0; i < l.length; i++) {
+      var yc = model.ynodes.get(l[i]), cur = yc && yc._map && yc._map.get('parentId'); // who put it here (the current value)
+      if (l[i] !== nid && cur && cur.id.client !== me) return true;
+    }
     return false;
   }
 

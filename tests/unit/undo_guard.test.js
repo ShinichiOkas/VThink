@@ -205,6 +205,19 @@ scene('3. Nobody else touched it: undo and redo work as before', function () {
   A.history.mark();
   check(A.history.redo() === true && B.model.textOf(X.id) === 'idea A', 'Ctrl+Y brings it back');
 
+  var gh = pair(), G1 = gh[0], H1 = gh[1];                           // Alice groups two of Bob's boxes, then undoes it
+  var b1 = box(H1, 0), b2 = box(H1, 200);
+  G1.history.mark();
+  G1.model.apply({ type: 'batch', ops: [
+    { type: 'addNode', node: { id: 'G', type: 'group', parentId: 'root', contentId: 'cG', x: 0, y: 0, w: 10, h: 10 }, content: { id: 'cG', text: 'grp' } },
+    { type: 'updateNode', id: b1.id, patch: { parentId: 'G' } }, { type: 'updateNode', id: b2.id, patch: { parentId: 'G' } }] });
+  G1.history.mark();
+  check(G1.history.undo() === true && !H1.model.doc.nodes.G && H1.model.doc.nodes[b1.id].parentId === 'root', 'undoing a grouping of Bob\'s boxes runs: the group goes, the boxes go back to root');
+  var av = H1.model.doc.nodes[b1.id];                                 // Alice makes an avatar of Bob's box, then undoes it
+  G1.history.mark(); G1.model.apply({ type: 'addNode', node: { id: 'AV', type: 'text', parentId: 'root', contentId: av.contentId, x: 0, y: 300, w: 80, h: 36 } });
+  G1.history.mark();
+  check(G1.history.undo() === true && !H1.model.doc.nodes.AV && !!H1.model.doc.contents[av.contentId], 'undoing an avatar of Bob\'s box runs; his text stays');
+
   var cd = pair(), C = cd[0];
   C.history.mark();
   C.model.apply({ type: 'addTable', node: { id: 'T', contentId: 'cT', x: 0, y: 0 }, content: { id: 'cT', text: '' }, rows: ['r1'], cols: ['k1'] });
