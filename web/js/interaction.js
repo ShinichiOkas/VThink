@@ -325,12 +325,7 @@ VT.Interaction.prototype.onMove = function (e) {
   if (!this.mode) { this.updateHover(e); return; }
   var M = VT.Interaction.modes[this.mode];
   if (M) { M.move.call(this, e, sp, wp, d); return; }
-  if (this.mode === 'pan') {
-    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) >= this.MOVE_MIN_PX) d.moved = true;
-    app.camera.x = d.cx + (sp.x - d.startScreen.x);
-    app.camera.y = d.cy + (sp.y - d.startScreen.y);
-    app.requestRender();
-  } else if (this.mode === 'move') {
+  if (this.mode === 'move') {
     var n = app.model.node(d.nodeId);
     if (!n) return;
     // ignore click wobble so a plain click never nudges/snaps the box
@@ -459,10 +454,7 @@ VT.Interaction.prototype.onUp = function (e) {
 
   var M = VT.Interaction.modes[mode];
   if (M) M.end.call(this, e, d);
-  else if (mode === 'pan') {
-    app.saveCamera();
-    if (d.right && !d.moved && app.menus) app.menus.openFor(e, d.hit); // right click without movement
-  } else if (mode === 'move') {
+  else if (mode === 'move') {
     app.ui.guides = [];
     app.presence.release(null, 'move');
     if (!d.moved) {
@@ -822,3 +814,20 @@ VT.Interaction.prototype.updateHover = function (e) {
   else if (h.kind === 'handle' && VT.Table.isPart(h.nodeId)) id = h.nodeId;
   if (id !== (app.ui.hoverPart || null)) { app.ui.hoverPart = id; app.requestRender(); }
 };
+
+// ---------- drag modes (VT.Interaction.modes: the rules are at the top of this file) ----------
+
+// pan: right / middle button, or Space + left (onDown starts it with startPan). A right click without movement opens the menu.
+VT.Interaction.defineMode('pan', {
+  move: function (e, sp, wp, d) {
+    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) >= this.MOVE_MIN_PX) d.moved = true;
+    this.app.camera.x = d.cx + (sp.x - d.startScreen.x);
+    this.app.camera.y = d.cy + (sp.y - d.startScreen.y);
+    this.app.requestRender();
+  },
+  end: function (e, d) {
+    var app = this.app;
+    app.saveCamera();
+    if (d.right && !d.moved && app.menus) app.menus.openFor(e, d.hit); // right click without movement
+  }
+});
