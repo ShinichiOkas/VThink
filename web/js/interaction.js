@@ -165,24 +165,6 @@ VT.Interaction.prototype.onDown = function (e) {
     app.requestRender();
     return;
   }
-  if (h.kind === 'edge-seg') { // drag a segment handle of a selected orthogonal line: bend its route (stored as waypoints on release)
-    var bd = app.model.edge(h.edgeId), bp = bd && VT.Geo.edgePoints(app.model, bd), bch = bp && bp.ortho && bp.chain;
-    var curved = !!(bp && bp.curve); // a curved line: its round handle (seg = the waypoint's index, -1 = the middle: a first waypoint)
-    if ((!curved && (!bch || !bch[h.seg + 1])) || app.deniedByLock(h.edgeId) || !app.presence.acquire([h.edgeId], 'bend').length) {
-      try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-      return;
-    }
-    app.sel.only('edge', h.edgeId);
-    this.mode = 'bend';
-    if (curved) {
-      this.drag = { edgeId: h.edgeId, seg: h.seg, curve: true, wps: Array.isArray(bd.waypoints) ? bd.waypoints.map(function (q) { return { x: q.x, y: q.y }; }) : [], startWorld: wp, startScreen: sp, dist: 0, moved: false };
-      app.requestRender();
-      return;
-    }
-    this.drag = { edgeId: h.edgeId, seg: h.seg, chain: bch, horiz: Math.abs(bch[h.seg].y - bch[h.seg + 1].y) < 1e-6, startWorld: wp, startScreen: sp, dist: 0, moved: false };
-    app.requestRender();
-    return;
-  }
   if (h.kind === 'tins') { // "+" on a boundary: insert a row / column there (one atomic operation)
     try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     app.tableInsert(h.tableId, h.axis, h.idx);
@@ -339,22 +321,6 @@ VT.Interaction.prototype.onMove = function (e) {
     app.model.apply({ type: 'batch', ops: ops }); // one transaction: others see the group move as one
     var tg = app.dropTarget(d.mv, d.nodeId); // the group a drop here puts it in: highlighted
     app.ui.dropGroupId = tg !== 'root' ? tg : null;
-  } else if (this.mode === 'bend') {
-    var be = app.model.edge(d.edgeId);
-    if (!be) { this.cancel(); return; } // the line was deleted by someone else meanwhile
-    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
-    d.moved = true;
-    if (d.curve) { // a curved line: the curve is pulled through the pointer (the round handle = one waypoint)
-      var cw = d.wps.slice(), cp = { x: Math.round(wp.x), y: Math.round(wp.y) };
-      if (d.seg < 0) cw = [cp]; else cw[d.seg] = cp;
-      d.dist = 1;
-      app.ui.bend = { edgeId: d.edgeId, waypoints: cw };
-      app.requestRender();
-      return;
-    }
-    d.dist = Math.round(d.horiz ? wp.y - d.startWorld.y : wp.x - d.startWorld.x); // the segment only moves sideways
-    app.ui.bend = { edgeId: d.edgeId, waypoints: VT.Route.dragSegment(d.chain, d.seg, d.dist) };
-    app.requestRender();
   } else if (this.mode === 'reconnect') {
     var re = app.model.edge(d.edgeId);
     if (!re) { this.cancel(); return; } // the line was deleted by someone else meanwhile
@@ -423,8 +389,6 @@ VT.Interaction.prototype.onUp = function (e) {
     this.finishLink(e, d, false);
   } else if (mode === 'reconnect') {
     this.finishReconnect(e, d);
-  } else if (mode === 'bend') {
-    this.finishBend(d);
   }
   app.requestRender();
 };
@@ -525,7 +489,6 @@ VT.Interaction.prototype.cancel = function () {
   this.app.ui.dropAnchor = null;
   this.app.ui.dropInnerId = null;
   if (mode === 'reconnect' && d) { this.app.ui.reconnect = null; this.app.presence.release(d.edgeId); }
-  if (mode === 'bend' && d) { this.app.ui.bend = null; this.app.presence.release(d.edgeId); } // nothing was written yet
   if (mode === 'move' && d) { this.app.presence.release(null, 'move'); this.app.abortMove(); }
   var M = VT.Interaction.modes[mode];
   if (M && M.cancel && d) M.cancel.call(this, d);
@@ -536,7 +499,7 @@ VT.Interaction.prototype.cancel = function () {
 // keep moving the rest. Nothing left -> stop the drag.
 VT.Interaction.prototype.dropFromGroup = function (nodeId) {
   var d = this.drag;
-  if ((this.mode === 'reconnect' || this.mode === 'bend') && d && d.edgeId === nodeId) { this.cancel(); return true; } // lost the line to someone else
+  if (this.mode === 'reconnect' && d && d.edgeId === nodeId) { this.cancel(); return true; } // lost the line to someone else
   var M = VT.Interaction.modes[this.mode];
   if (M && M.holds && d && M.holds.call(this, d, nodeId)) { this.cancel(); return true; } // e.g. a table being resized was grabbed by someone else first
   if (this.mode !== 'move' || !d || !d.group) return false;
@@ -646,7 +609,8 @@ VT.Interaction.prototype.onKeyDown = function (e) {
   if (mod && z && !e.shiftKey) { e.preventDefault(); app.undo(); return; }
   if (mod && ((z && e.shiftKey) || y)) { e.preventDefault(); app.redo(); return; }
   if (e.key === 'Escape' && this.mode === 'link' && this.drag && this.drag.sticky) { e.preventDefault(); this.cancel(); return; }
-  if (e.key === 'Escape' && (this.mode === 'reconnect' || this.mode === 'bend')) { e.preventDefault(); this.cancel(); return; } // put the end / the route back
+  var EM = VT.Interaction.modes[this.mode];
+  if (e.key === 'Escape' && (this.mode === 'reconnect' || (EM && EM.escCancels))) { e.preventDefault(); this.cancel(); return; } // put the end / the route back
   app.history.mark(); // one key press = one undo step
   if (mod && e.code === 'KeyA') { e.preventDefault(); app.selectAll(); return; }
   // groups and avatars (stage 3); e.code so Shift does not change the key
@@ -856,4 +820,49 @@ VT.Interaction.defineMode('resize', {
     }
   },
   holds: function (d, id) { return d.nodeId === id; } // a picture being resized was grabbed by someone else first
+});
+
+// bend: a segment handle of a selected orthogonal line (or the round handle of a curved one): the route is drawn as it is
+// dragged (app.ui.bend) and stored as waypoints on release (finishBend). Esc puts it back.
+VT.Interaction.defineMode('bend', {
+  hit: 'edge-seg',
+  escCancels: true,
+  start: function (e, h, wp) {
+    var app = this.app, sp = this.screenPt(e);
+    var bd = app.model.edge(h.edgeId), bp = bd && VT.Geo.edgePoints(app.model, bd), bch = bp && bp.ortho && bp.chain;
+    var curved = !!(bp && bp.curve); // a curved line: its round handle (seg = the waypoint's index, -1 = the middle: a first waypoint)
+    if ((!curved && (!bch || !bch[h.seg + 1])) || app.deniedByLock(h.edgeId) || !app.presence.acquire([h.edgeId], 'bend').length) {
+      try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      return;
+    }
+    app.sel.only('edge', h.edgeId);
+    this.mode = 'bend';
+    if (curved) {
+      this.drag = { edgeId: h.edgeId, seg: h.seg, curve: true, wps: Array.isArray(bd.waypoints) ? bd.waypoints.map(function (q) { return { x: q.x, y: q.y }; }) : [], startWorld: wp, startScreen: sp, dist: 0, moved: false };
+      app.requestRender();
+      return;
+    }
+    this.drag = { edgeId: h.edgeId, seg: h.seg, chain: bch, horiz: Math.abs(bch[h.seg].y - bch[h.seg + 1].y) < 1e-6, startWorld: wp, startScreen: sp, dist: 0, moved: false };
+    app.requestRender();
+  },
+  move: function (e, sp, wp, d) {
+    var app = this.app, be = app.model.edge(d.edgeId);
+    if (!be) { this.cancel(); return; } // the line was deleted by someone else meanwhile
+    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
+    d.moved = true;
+    if (d.curve) { // a curved line: the curve is pulled through the pointer (the round handle = one waypoint)
+      var cw = d.wps.slice(), cp = { x: Math.round(wp.x), y: Math.round(wp.y) };
+      if (d.seg < 0) cw = [cp]; else cw[d.seg] = cp;
+      d.dist = 1;
+      app.ui.bend = { edgeId: d.edgeId, waypoints: cw };
+      app.requestRender();
+      return;
+    }
+    d.dist = Math.round(d.horiz ? wp.y - d.startWorld.y : wp.x - d.startWorld.x); // the segment only moves sideways
+    app.ui.bend = { edgeId: d.edgeId, waypoints: VT.Route.dragSegment(d.chain, d.seg, d.dist) };
+    app.requestRender();
+  },
+  end: function (e, d) { this.finishBend(d); },
+  cancel: function (d) { this.app.ui.bend = null; this.app.presence.release(d.edgeId); }, // nothing was written yet
+  holds: function (d, id) { return d.edgeId === id; } // lost the line to someone else
 });
