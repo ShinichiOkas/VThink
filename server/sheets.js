@@ -98,18 +98,20 @@ function create(env) {
     });
   }
 
-  function copyBlobs(fromId, hashes, toId) {
+  // the files are copied off the event loop, one after another (a sheet with many large attachments never holds the server:
+  // sync, sharing and every other sheet go on meanwhile - review F-8)
+  async function copyBlobs(fromId, hashes, toId) {
     const src = path.join(SHEETS_DIR, fromId + '.blobs'), dst = path.join(SHEETS_DIR, toId + '.blobs');
     let names;
-    try { names = fs.readdirSync(src).filter((n) => HASH_RE.test(n)); } catch (e) { names = []; }
+    try { names = (await fs.promises.readdir(src)).filter((n) => HASH_RE.test(n)); } catch (e) { names = []; }
     const have = new Set(names);
     const want = hashes === 'all' ? names : hashes;
     let copied = 0, missing = 0;
     const done = [];
-    if (want.length) fs.mkdirSync(dst, { recursive: true });
+    if (want.length) await fs.promises.mkdir(dst, { recursive: true });
     for (const h of want) {
       if (!have.has(h)) { missing++; continue; }
-      try { fs.copyFileSync(path.join(src, h), path.join(dst, h)); copied++; done.push(h); } catch (e) { missing++; }
+      try { await fs.promises.copyFile(path.join(src, h), path.join(dst, h)); copied++; done.push(h); } catch (e) { missing++; }
     }
     return { copied, missing, hashes: done };
   }
@@ -145,7 +147,7 @@ function create(env) {
     if (!b || !SHEET_RE.test(String(b.from)) || !SHEET_RE.test(String(b.to)) || !Array.isArray(b.hashes)) throw httpErr(400, 'bad request');
     b.from = canon(String(b.from)); b.to = canon(String(b.to));
     if (!fs.existsSync(path.join(SHEETS_DIR, b.to + '.yjs'))) throw httpErr(404, 'no such sheet');
-    const r = copyBlobs(b.from, b.hashes.filter((h) => typeof h === 'string' && HASH_RE.test(h)), b.to);
+    const r = await copyBlobs(b.from, b.hashes.filter((h) => typeof h === 'string' && HASH_RE.test(h)), b.to);
     // nothing was uploaded: a GUEST's file among them is saved to the host's Downloads for the new sheet here (server/guestfiles.js
     // noteCopied, B §1.13). Saving a copy there never fails the sheet copy itself.
     if (env.onBlobsCopied && r.hashes.length) { try { env.onBlobsCopied(b.to, r.hashes); } catch (e) { console.error('copy-blobs: ' + e.message); } }

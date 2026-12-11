@@ -97,6 +97,9 @@ def run():
             check(pa.evaluate("VT.app.history.canUndo()"), "Alice has one step to undo")
 
             step("Bob opens the same box and types ' and Bob' (still editing) -> Alice sees the text and Bob's lock")
+            # Alice's edit lock goes away by presence, which can reach Bob after the text: wait for it, else Bob's
+            # double-click is refused ("Alice is working on it") and no editor opens
+            pb.wait_for_function("() => Object.keys(VT.app.ui.locks || {}).length === 0", timeout=10000)
             b = node_by_text(pb, "alice box")
             pb.mouse.dblclick(b["cx"], b["cy"])
             wait_editor(pb)

@@ -10,14 +10,17 @@
 var VT = window.VT || (window.VT = {});
 
 VT.Entity = (function () {
-  var TEXT_KEYS = { text: 1, label: 1, name: 1, title: 1 };
+  var TEXT_KEYS = Object.create(null); // looked up with keys from a file / paste: own names only
+  TEXT_KEYS.text = TEXT_KEYS.label = TEXT_KEYS.name = TEXT_KEYS.title = 1;
+  var own = Object.prototype.hasOwnProperty;
 
+  // map is a plain object the caller fills with the old ids: only the ids put into it count (not names every object has)
   function remapDeep(v, map, key) {
     if (typeof v === 'string') {
       if (TEXT_KEYS[key]) return v;
-      if (map[v] !== undefined) return map[v];
-      var h = v.indexOf('#');
-      if (h > 0 && map[v.slice(0, h)] !== undefined) return map[v.slice(0, h)] + v.slice(h);
+      if (own.call(map, v) && map[v] !== undefined) return map[v];
+      var h = v.indexOf('#'), base = h > 0 ? v.slice(0, h) : null;
+      if (base !== null && own.call(map, base) && map[base] !== undefined) return map[base] + v.slice(h);
       return v;
     }
     if (Array.isArray(v)) return v.map(function (x) { return remapDeep(x, map, key); });

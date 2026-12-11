@@ -44,8 +44,8 @@ var VT = window.VT || (window.VT = {});
 
 VT.Kinds = {
   BASE: 'text',
-  aliases: { box: 'text' },
-  specs: {},     // as defined
+  aliases: Object.assign(Object.create(null), { box: 'text' }), // the tables are looked up with a type from the sheet: own names only
+  specs: Object.create(null), // as defined
   resolved: {},  // spec with the prototype chain to its parent
 
   // spec.parent defaults to the base kind (the base itself has none)
@@ -453,7 +453,7 @@ VT.Kinds.define('table', { label: '表', creatable: false, composite: true, avat
 // ---------- edge kinds ----------
 VT.EdgeKinds = {
   BASE: 'line',
-  specs: {},
+  specs: Object.create(null), // looked up with a type from the sheet: own names only
   resolved: {},
   define: function (name, spec) {
     spec = spec || {};
