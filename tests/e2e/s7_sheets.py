@@ -443,7 +443,7 @@ def run():
             wait_js(pb, "n => Object.keys(VT.app.model.doc.nodes).length === n", n_nodes)
             check(menu_state(pb, "file-new")[0] and menu_state(pb, "file-sheets")[0], "guest: 新規シート and シートを開く are greyed")
             check(not menu_state(pb, "file-saveas")[0], "guest: 名前を付けて保存 is available")
-            check(pb.locator(".ctx-root").count() == 0 or True, "menu closed")
+            check(pb.locator(".ctx-root").count() == 0, "menu closed")
             pb.keyboard.press("Control+Shift+s")
             dlg_visible(pb, "#dlg-save-as")
             check(pb.locator("#dlg-save-as input[data-mode=sheet]").is_disabled() and pb.locator("#dlg-save-as input[data-mode=json]").is_checked(), "guest dialog: the sheet option is off, JSON is chosen")

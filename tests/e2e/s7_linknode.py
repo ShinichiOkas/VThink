@@ -283,7 +283,7 @@ def run():
             pa.add_init_script("window.__x = undefined;")
             join(pa, url, "Alice")
             pa.wait_for_function("VT.LinkNode && VT.LinkNode.caps.hostPage === true && VT.LinkNode.caps.detected === true", timeout=15000)
-            pa.wait_for_function("VT.LinkNode.caps.browser === true || true")
+            check(pa.evaluate("VT.LinkNode.caps.browser") is True, "the host found a browser for the link pictures")
             print("  link caps:", pa.evaluate("VT.LinkNode.caps"), flush=True)
 
             # ------------------------------------------------------------------------ Ctrl+V of a URL
@@ -348,7 +348,7 @@ def run():
             open_check(ctx_a, pa, lambda: pa.mouse.click(row["x"] + row["w"] - 10, row["y"] + row["h"] / 2), u1, "click on the open icon")
             bx = f1["box"]
             no_popup(ctx_a, lambda: pa.mouse.click(bx["x"] + bx["w"] / 2, bx["y"] + 40), "plain click on the picture (it only selects)")
-            check(pa.evaluate("Object.keys(VT.app.sel.nodes || {}).length") >= 0, "(selection works)")
+            check(pa.evaluate("id => VT.app.sel.has('node', id)", n1["id"]), "the plain click on the picture selected the card")
             pa.keyboard.down("Control")
             open_check(ctx_a, pa, lambda: pa.mouse.click(bx["x"] + bx["w"] / 2, bx["y"] + 40), u1, "Ctrl+click on the picture")
             pa.keyboard.up("Control")
@@ -403,11 +403,11 @@ def run():
             pa.mouse.click(bx["x"] + bx["w"] / 2, bx["y"] + 30)
             time.sleep(0.2)
             hd = pa.locator('.node[data-node-id="%s"] .rz-se' % n1["id"]).first.bounding_box()
-            if hd:
-                pa.mouse.move(hd["x"] + hd["width"] / 2, hd["y"] + hd["height"] / 2)
-                pa.mouse.down(); pa.mouse.move(hd["x"] + 90, hd["y"] + 60, steps=5); pa.mouse.up()
-                time.sleep(0.3)
-                check(face(pa, n1["id"])["box"]["w"] > f2["box"]["w"] + 40, "the card became wider")
+            check(hd is not None, "the selected card shows its corner handle")
+            pa.mouse.move(hd["x"] + hd["width"] / 2, hd["y"] + hd["height"] / 2)
+            pa.mouse.down(); pa.mouse.move(hd["x"] + 90, hd["y"] + 60, steps=5); pa.mouse.up()
+            time.sleep(0.3)
+            check(face(pa, n1["id"])["box"]["w"] > f2["box"]["w"] + 40, "the card became wider")
             shot(pa, "04_resized")
 
             # ------------------------------------------------------------------------ never open an unsafe URL
