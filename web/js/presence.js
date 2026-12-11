@@ -27,6 +27,26 @@ VT.Presence = function (app, awareness) {
 
 VT.Presence.prototype.me = function () { return this.aw.clientID; };
 
+// A peer's user as this page shows it: what comes over the network is checked here, once (C-10). The name is at most 24 characters
+// (the same cut as our own, main.js setUser), the colour is '#rrggbb' or the default grey.
+VT.Presence.NAME_MAX = 24;
+VT.Presence.cleanUser = function (u) {
+  u = u && typeof u === 'object' ? u : {};
+  var name = typeof u.name === 'string' ? u.name.slice(0, VT.Presence.NAME_MAX) : '';
+  var color = typeof u.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(u.color) ? u.color : '#888';
+  return { name: name || '?', color: color };
+};
+
+// The sync connection is back (main.js, status 'connected'). While it was down, y-websocket dropped everybody else's presence here but kept
+// their clocks, so the same presence sent again by the host would be refused until each of them changes something (15 s or more, C-3):
+// forget those clocks, and send my own presence again with a new clock so every page takes it at once.
+VT.Presence.prototype.rejoin = function () {
+  var aw = this.aw, me = this.me(), gone = [];
+  aw.meta.forEach(function (m, id) { if (id !== me && !aw.getStates().has(id)) gone.push(id); });
+  for (var i = 0; i < gone.length; i++) aw.meta.delete(gone[i]);
+  if (aw.getLocalState() !== null) aw.setLocalState(aw.getLocalState());
+};
+
 VT.Presence.prototype.setUser = function (user) {
   this.aw.setLocalStateField('user', { name: user.name, color: user.color });
 };
@@ -34,7 +54,7 @@ VT.Presence.prototype.setUser = function (user) {
 // Colors already used by other people here (to give a newcomer a distinct one).
 VT.Presence.prototype.usedColors = function () {
   var used = {}, me = this.me();
-  this.aw.getStates().forEach(function (st, id) { if (id !== me && st.user) used[st.user.color] = true; });
+  this.aw.getStates().forEach(function (st, id) { if (id !== me && st && st.user) used[VT.Presence.cleanUser(st.user).color] = true; });
   return used;
 };
 
@@ -168,7 +188,7 @@ VT.Presence.prototype.refresh = function () {
   var me = this.me(), raw = [], peers = [];
   this.aw.getStates().forEach(function (st, id) {
     if (!st) return;
-    var u = st.user || { name: '?', color: '#888' };
+    var u = VT.Presence.cleanUser(st.user);
     if (id !== me && st.user) peers.push({ clientID: id, name: u.name, color: u.color, cursor: st.cursor || null });
     var l = st.lock;
     if (!l) return;
