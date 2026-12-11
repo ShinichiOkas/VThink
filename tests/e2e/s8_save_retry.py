@@ -21,7 +21,7 @@ for _s in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-from host import Host, join, restart_noise
+from host import Host, join, restart_noise, wait_saved
 from stage1_smoke import OUT, check, step
 from stage3_groups import errors, make_box, watch_errors
 
@@ -63,16 +63,18 @@ def run():
             step("Alice draws 2 boxes; they are saved")
             join(pa, host.sheet_url(SHEET), "Alice")
             make_box(pa, 300, 300, "first")
+            since = host.changes()
             make_box(pa, 600, 300, "second")
-            size2 = wait_for(lambda: sheet_file.exists() and sheet_file.stat().st_size, "the sheet file")
-            time.sleep(0.6)  # the second box's save (200 ms after the change)
-            check(sheet_file.stat().st_size >= size2, "saved")
+            saved = wait_saved(host, since)
+            check(sheet_file.exists() and saved["failing"] == [], f"saved: {saved}")
 
             step("another program holds the file: the 3rd box cannot be saved; the host page says so")
             held = open(sheet_file, "rb")  # Python opens without FILE_SHARE_DELETE: replacing the file fails
             before = sheet_file.read_bytes()
             make_box(pa, 450, 500, "third")
             pa.wait_for_selector("#save-notice", state="visible", timeout=30000)
+            f = host.ping()["save"]
+            check(f["unsaved"] == 1 and [x["sheet"] for x in f["failing"]] == [SHEET], f"the host's ping lists the sheet: {f}")
             t = pa.inner_text("#save-notice")
             check("保存できていません" in t and "失敗" in t, f"the notice: {t!r}")
             check(sheet_file.read_bytes() == before, "the file is unchanged while it is held")

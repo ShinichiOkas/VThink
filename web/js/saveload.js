@@ -29,7 +29,9 @@ VT.SaveLoad = (function () {
   var SHEET_RE = /^[A-Za-z0-9_-]{1,64}$/;
   var HASH_RE = /^[0-9a-f]{64}$/;
   var BAD_KEYS = { '__proto__': 1, 'constructor': 1, 'prototype': 1 };
-  var Ent = VT.Entity, TEXT_KEYS = Ent.TEXT_KEYS, remapDeep = Ent.remapDeep, b64 = Ent.b64, unb64 = Ent.unb64; // entity.js
+  var Ent = VT.Entity, remap = Ent.remap, b64 = Ent.b64, unb64 = Ent.unb64; // entity.js
+  // One Y.Map entry <-> a plain object (+ "$y" naming nested Yjs types; a table's parts are always Yjs types): entity.js
+  var entityOf = Ent.entityOf, toYEntity = Ent.toYEntity;
 
   // ---------------------------------------------------------------- writing
   function plain(v) { return v === undefined ? null : JSON.parse(JSON.stringify(v)); }
@@ -38,20 +40,6 @@ VT.SaveLoad = (function () {
     var out = {};
     Object.keys(o).sort().forEach(function (k) { out[k] = o[k]; });
     return out;
-  }
-
-  // One Y.Map entry -> a plain object (+ "$y" when it holds nested Yjs types)
-  function entityOf(ym) {
-    var o = {}, y = null;
-    ym.forEach(function (v, k) {
-      if (v instanceof Y.Array) { o[k] = v.toJSON(); (y = y || {})[k] = 'array'; }
-      else if (v instanceof Y.Map) { o[k] = v.toJSON(); (y = y || {})[k] = 'map'; }
-      else if (Y.Text && v instanceof Y.Text) { o[k] = v.toString(); (y = y || {})[k] = 'text'; }
-      else if (v !== undefined) o[k] = plain(v);
-    });
-    o = sortedObj(o);
-    if (y) o.$y = sortedObj(y);
-    return o;
   }
 
   function entitiesOf(ymap) {
@@ -141,13 +129,8 @@ VT.SaveLoad = (function () {
     });
     function base(end) { return end && typeof end.nodeId === 'string' ? end.nodeId.split('#')[0] : ''; }
     var edges = full.edges.filter(function (e) { return keep[base(e.from)] && keep[base(e.to)]; }).map(plain);
-    var cmap = {}, need = {};
-    full.contents.forEach(function (c) { cmap[c.id] = c; });
-    (function scan(v, key) {
-      if (typeof v === 'string') { if (!TEXT_KEYS[key] && cmap[v]) need[v] = true; }
-      else if (Array.isArray(v)) v.forEach(function (x) { scan(x, key); });
-      else if (v && typeof v === 'object') Object.keys(v).forEach(function (k) { scan(v[k], k); });
-    })(nodes, '');
+    var need = Object.create(null); // the contents the kept boxes refer to (their reference places: entity.js REFS)
+    nodes.forEach(function (n) { Ent.eachRef(n, 'node', function (id) { need[id] = true; }); });
     var contents = full.contents.filter(function (c) { return need[c.id]; }).map(plain);
     var file = {
       format: FORMAT, version: VERSION, savedAt: full.savedAt, generator: 'VThink',
@@ -354,23 +337,9 @@ VT.SaveLoad = (function () {
     return { file: { sheetName: sheetName, savedAt: typeof d.savedAt === 'string' ? d.savedAt : '', settings: obj, styles: sty, maps: maps, nodes: nodes, contents: contents, edges: edges, attachments: attachments }, repaired: repaired, dropped: dropped };
   }
 
-  // ---------------------------------------------------------------- writing into the sheet
-  // plain entity -> Y.Map (nested Yjs types from "$y")
-  function toYEntity(e) {
-    var y = e.$y || {}, m = new Y.Map();
-    Object.keys(e).forEach(function (k) {
-      if (k === '$y' || e[k] === undefined) return;
-      var v = e[k], t = y[k];
-      if (t === 'array' && Array.isArray(v)) { var ya = new Y.Array(); ya.push(v); m.set(k, ya); }
-      else if (t === 'map' && v && typeof v === 'object' && !Array.isArray(v)) { var ym = new Y.Map(); Object.keys(v).forEach(function (kk) { if (!BAD_KEYS[kk]) ym.set(kk, v[kk]); }); m.set(k, ym); }
-      else if (t === 'text' && typeof v === 'string') { var yt = new Y.Text(); yt.insert(0, v); m.set(k, yt); }
-      else m.set(k, v);
-    });
-    return m;
-  }
-
-  // Add-mode id remap: remapDeep (entity.js) replaces strings equal to an old node / content / edge id (or a table part id "<node>#...");
-  // free text is left alone.
+  // ---------------------------------------------------------------- writing into the sheet (toYEntity: entity.js)
+  // Add-mode id remap: remap (entity.js) writes the new ids into the named reference places only (parent, content, table cells,
+  // a layout's centre / root, a line's ends; a table part id "<node>#..." too). A value that only looks like an id stays.
 
   function bbox(nodes) {
     var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -476,18 +445,18 @@ VT.SaveLoad = (function () {
     ydoc.transact(function () {
       var snap = VT.CellSync && f.edges.length ? VT.CellSync.snapshot(app.model) : null;
       f.contents.forEach(function (c) {
-        var o = remapDeep(c, map, ''); o.id = map[c.id];
+        var o = remap(c, map, 'content'); o.id = map[c.id];
         C.set(o.id, toYEntity(o));
       });
       f.nodes.forEach(function (n) {
-        var o = remapDeep(n, map, ''); o.id = map[n.id];
+        var o = remap(n, map, 'node'); o.id = map[n.id];
         o.x = n.x + dx; o.y = n.y + dy;
         if (o.parentId !== 'root') o.parentId = map[n.parentId] || 'root';
         N.set(o.id, toYEntity(o));
         ids.push(o.id);
       });
       f.edges.forEach(function (e) {
-        var o = remapDeep(e, map, ''); o.id = map[e.id];
+        var o = remap(e, map, 'edge'); o.id = map[e.id];
         if (Array.isArray(o.waypoints)) o.waypoints = o.waypoints.map(function (p) { return p && typeof p.x === 'number' ? Object.assign({}, p, { x: p.x + dx, y: p.y + dy }) : p; });
         E.set(o.id, toYEntity(o));
       });

@@ -173,7 +173,7 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 
 読み込みの検証: 500 MB 超・JSON でない・別形式・新しい版は日本語のトーストで断る。件数 60000 まで。id の無い件は拒否。親が無い→root、座標・大きさの欠け→既定、中身の無い箱→空の中身（補正）、端の無い線・重複 id→除外。`__proto__` 等は捨てる。
 
-取り込みの id 振り直し: `text label name title` 以外の文字列で、旧 id（表の部品 `<表>#…` を含む）と同じものを張り替える。動かすのは x・y と線の `waypoints` だけ（多角形・直線の `pts` はノード基準の相対座標なので動かさなくてよい）。
+取り込みの id 振り直し: 参照の場所（箱の `parentId`・`contentId`・表の `cells` の値・`layout.radial.centerNodeId`・`layout.tree.rootNodeId`、線の `from.nodeId`・`to.nodeId`。表の部品 `<表>#…` を含む）だけを張り替える（`web/js/entity.js` の `REFS`。他の id を持つ種類は `VT.Entity.addRef` で場所を足す）。id と同じ綴りのほかの値は書き換えない。動かすのは x・y と線の `waypoints` だけ（多角形・直線の `pts` はノード基準の相対座標なので動かさなくてよい）。
 
 ### 1.9 シート（新規・開く・名前を付けて保存・選択部分を保存）
 

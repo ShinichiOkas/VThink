@@ -89,7 +89,9 @@ VT.Thumbs = (function () {
     done(entry, { state: 'none', again: Date.now() + wait, tries: (entry.tries || 0) + 1 });
     if (ticks) setTimeout(function () { if (VT.app) VT.app.requestRender(); }, wait + 50);
   }
-  function failedFetch(entry) { later(entry, true); }
+  function failedFetch(entry, e) { // refused (not this sheet's, a bad name): asking again changes nothing
+    if (/^HTTP (400|403)$/.test(e && e.message)) fail(entry); else later(entry, true);
+  }
 
   // ---------- svg ----------
   // The ORIGINAL SVG, untouched, shown as a picture: the bytes become a Blob typed image/svg+xml and go to an <image> (the
@@ -124,7 +126,7 @@ VT.Thumbs = (function () {
       im.onload = function () { end(true); };
       im.onerror = function () { end(false); };
       im.src = url;
-    }, function () { failedFetch(entry); }).catch(function () { fail(entry); }); // (a failure after the fetch: no thumbnail)
+    }, function (e) { failedFetch(entry, e); }).catch(function () { fail(entry); }); // (a failure after the fetch: no thumbnail)
   }
 
   // ---------- raster the host does not serve inline ----------
@@ -135,7 +137,7 @@ VT.Thumbs = (function () {
       im.onload = function () { done(entry, { state: 'ok', href: url, w: im.naturalWidth, h: im.naturalHeight }); };
       im.onerror = function () { URL.revokeObjectURL(url); fail(entry); };
       im.src = url;
-    }, function () { failedFetch(entry); }).catch(function () { fail(entry); }); // (a failure after the fetch: no thumbnail)
+    }, function (e) { failedFetch(entry, e); }).catch(function () { fail(entry); }); // (a failure after the fetch: no thumbnail)
   }
 
   // ---------- text: the first lines ----------
@@ -165,7 +167,7 @@ VT.Thumbs = (function () {
       if (s.indexOf('\u0000') >= 0 || !s.trim()) return fail(entry);
       var lines = s.replace(/\r\n?/g, '\n').split('\n').slice(0, 16).map(function (l) { l = l.replace(/\t/g, '  '); return l.length > 56 ? l.slice(0, 55) + '…' : l; });
       done(entry, { state: 'ok', lines: lines });
-    }, function () { failedFetch(entry); }).catch(function () { fail(entry); }); // (a failure after the fetch: no thumbnail)
+    }, function (e) { failedFetch(entry, e); }).catch(function () { fail(entry); }); // (a failure after the fetch: no thumbnail)
   }
 
   // ---------- video: the first frame ----------
@@ -195,7 +197,7 @@ VT.Thumbs = (function () {
         } catch (e) { end(null); }
       };
       v.src = url;
-    }, function () { failedFetch(entry); }).catch(function () { fail(entry); }); // (a failure after the fetch: no thumbnail)
+    }, function (e) { failedFetch(entry, e); }).catch(function () { fail(entry); }); // (a failure after the fetch: no thumbnail)
   }
 
   // ---------- office: ask the host (it makes the PNG with its Office; 202 = coming, poll) ----------

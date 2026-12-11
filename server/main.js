@@ -64,6 +64,9 @@ const links = require('./linkthumb').create({ dataDir: opts.dataDir, sheetRe: SH
 const handleThumb = (req, res, p, url) => thumbs.handle(req, res, p, url, false); // the invitation listener gets /thumb only
 const handleLink = (req, res, p, url) => links.handle(req, res, p, url, false);   // ... and /api/link + /linkthumb (a guest never gets private addresses)
 const buildInfo = require('./buildinfo').create(ROOT); // version badge / stale detection
+const datalock = require('./datalock'); // one server per data folder (<data-dir>/vthink.lock)
+const BOOT = require('crypto').randomBytes(8).toString('hex'); // this start of the server (host page /api/ping `boot`, the data folder lock)
+let dataLock = null;
 
 // ---------- client bundle (Yjs + y-websocket provider), built in memory at start ----------
 function buildVendorBundle() {
@@ -250,8 +253,9 @@ function handleHttp(req, res) {
   if (p === '/') { res.writeHead(302, { Location: '/s/' + opts.sheet }); res.end(); return; }
   if (p === '/api/ping') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    // host page only (the share listener answers pingBody() alone): the saves (changes received, sheets not on disk yet, failing saves)
-    res.end(JSON.stringify(Object.assign(pingBody(), { hostPage: true, save: store.saveState() })));
+    // host page only (the share listener answers pingBody() alone): which start of the server this is (boot), and the saves
+    // (changes received since start, sheets not on disk yet, failing saves)
+    res.end(JSON.stringify(Object.assign(pingBody(), { hostPage: true, boot: BOOT, save: store.saveState() })));
     return;
   }
   if (p === '/vendor/yjs.js') {
@@ -288,15 +292,38 @@ function openBrowser(url) {
   } catch (e) { console.error('could not open the browser: ' + e.message); }
 }
 
-// If a VThink host already runs on this port, just open the browser there.
-function probeExisting(cb) {
-  const req = http.get({ host: '127.0.0.1', port: opts.port, path: '/api/ping', timeout: 1500 }, (res) => {
+// the /api/ping answer of a server on this PC's port (null: no answer / not JSON)
+function pingPort(port, timeoutMs, cb) {
+  const req = http.get({ host: '127.0.0.1', port, path: '/api/ping', timeout: timeoutMs }, (res) => {
     let body = '';
     res.on('data', (c) => { body += c; });
-    res.on('end', () => { try { cb(JSON.parse(body).app === 'vthink'); } catch (e) { cb(false); } });
+    res.on('end', () => { try { cb(JSON.parse(body)); } catch (e) { cb(null); } });
   });
-  req.on('error', () => cb(false));
-  req.on('timeout', () => { req.destroy(); cb(false); });
+  req.on('error', () => cb(null));
+  req.on('timeout', () => { req.destroy(); cb(null); });
+}
+
+// If a VThink host already runs on this port, just open the browser there.
+function probeExisting(cb) { pingPort(opts.port, 1500, (p) => cb(!!(p && p.app === 'vthink'))); }
+
+// One server per data folder (review S-11, server/datalock.js). When another VThink is using this data folder and answers on its
+// port with the same boot token, its page is opened instead (like a second start on the same port). A holder that is gone, or that
+// does not answer as that server (a reused process id), is taken over.
+function takeDataLock(then) {
+  const l = datalock.acquire(opts.dataDir, { port: opts.port, boot: BOOT });
+  if (l.ok) { dataLock = l; then(); return; }
+  const held = l.held || {};
+  pingPort(held.port, 5000, (p) => {
+    if (p && p.app === 'vthink' && p.boot && p.boot === held.boot) {
+      const url = 'http://localhost:' + held.port + '/s/' + opts.sheet;
+      console.log('VThink is already running with this data folder (' + opts.dataDir + ') on port ' + held.port + '. Opening ' + url);
+      openBrowser(url);
+      process.exit(0);
+    }
+    console.error('the data folder lock names process ' + held.pid + ' (port ' + held.port + '), which does not answer as VThink: taking it over');
+    dataLock = datalock.acquire(opts.dataDir, { port: opts.port, boot: BOOT }, { force: true });
+    then();
+  });
 }
 
 server.on('error', (e) => {
@@ -317,8 +344,9 @@ server.on('error', (e) => {
   process.exit(1);
 });
 
-server.listen(opts.port, opts.host, () => {
+takeDataLock(() => server.listen(opts.port, opts.host, () => {
   const port = server.address().port;
+  if (dataLock) dataLock.update({ port });
   const url = 'http://localhost:' + port + '/s/' + opts.sheet;
   console.log('VThink host server');
   console.log('  build: ' + buildInfo.line());
@@ -327,7 +355,7 @@ server.listen(opts.port, opts.host, () => {
   console.log('  (only this PC can connect; press Ctrl+C to stop)');
   console.log('LISTENING ' + port);
   openBrowser(url);
-});
+}));
 
 let stopping = false;
 function shutdown() {
@@ -342,7 +370,7 @@ function shutdown() {
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 process.on('SIGHUP', shutdown);
-process.on('exit', () => { if (!stopping) saveAll(); });
+process.on('exit', () => { if (!stopping) saveAll(); if (dataLock) dataLock.release(); });
 // last line of defence: an error nobody caught is written to the log and the sheets are saved; the host keeps serving
 // (everyone on the shared drawing would otherwise be cut off, and the sheet that triggered it would crash it again on every open)
 process.on('uncaughtException', (e) => {
