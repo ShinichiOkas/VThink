@@ -237,10 +237,18 @@ VT.Table = {
   applyOp: function (m, op) {
     var T = VT.Table, N = m.ynodes, C = m.ycontents, E = m.yedges, yn;
     function table() { return N.get(op.tableId); }
+    // the table's Y array / map `name`. Missing -> a new one. Not the Yjs type (a file or someone else's edit put a plain value
+    // there) -> the Yjs type again, holding what the plain list / object held (anything else is dropped).
     function sub(name, kind) {
-      var y = yn.get(name);
-      if (!y) { y = kind === 'array' ? new Y.Array() : new Y.Map(); yn.set(name, y); }
-      return y;
+      var y = yn.get(name), arr = kind === 'array';
+      if (arr ? y instanceof Y.Array : y instanceof Y.Map) return y;
+      var fresh = arr ? new Y.Array() : new Y.Map();
+      if (arr && Array.isArray(y)) fresh.push(y.filter(function (v) { return typeof v === 'string'; }));
+      else if (!arr && y && typeof y === 'object' && !Array.isArray(y)) {
+        Object.keys(y).forEach(function (k) { var v = y[k]; if (v === null || typeof v !== 'object') fresh.set(k, v); });
+      }
+      yn.set(name, fresh);
+      return fresh;
     }
     function indexOf(yarr, id) { return yarr.toArray().indexOf(id); }
     function dropEdges(test) {

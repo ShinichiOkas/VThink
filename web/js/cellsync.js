@@ -58,20 +58,23 @@ VT.CellSync = (function () {
     return { id: id, cid: cid, type: type };
   }
 
-  // a cell part that exists now: the parsed id, or null
+  // a cell part that exists now: the parsed id, or null. A table whose rows / cols are not Y arrays (a file or someone else's
+  // edit can put plain values there) has no cells to link: its lines are skipped, the op itself goes on.
   function cellInfo(m, id) {
     var p = VT.Table.parse(id);
     if (!p || p.kind !== 'cell') return null;
     var yt = m.ynodes.get(p.tableId);
-    if (!yt || yt.get('type') !== 'table') return null;
+    if (!(yt instanceof Y.Map) || yt.get('type') !== 'table') return null;
     var rows = yt.get('rows'), cols = yt.get('cols');
-    if (!rows || !cols || rows.toArray().indexOf(p.rowId) < 0 || cols.toArray().indexOf(p.colId) < 0) return null;
+    if (!(rows instanceof Y.Array) || !(cols instanceof Y.Array)) return null;
+    if (rows.toArray().indexOf(p.rowId) < 0 || cols.toArray().indexOf(p.colId) < 0) return null;
     p.pid = id;
     return p;
   }
 
   function cellVal(m, p) {
-    var yt = m.ynodes.get(p.tableId), cells = yt && yt.get('cells'), cid = cells && cells.get(VT.Table.cellKey(p.rowId, p.colId));
+    var yt = m.ynodes.get(p.tableId), cells = yt && yt.get('cells');
+    var cid = cells instanceof Y.Map ? cells.get(VT.Table.cellKey(p.rowId, p.colId)) : null;
     var yc = cid && m.ycontents.get(cid);
     return yc ? String(yc.get('text') || '') : '';
   }
