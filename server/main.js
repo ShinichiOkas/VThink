@@ -200,8 +200,14 @@ function getSheet(name) {
   awareness.on('update', ({ added, updated, removed }, origin) => {
     const changed = added.concat(updated, removed);
     if (origin && s.conns.has(origin)) {
+      // a presence belongs to the connection it last came over: after a reconnect the server may still hold the old connection,
+      // and the same id then arrives as 'updated' on the new one (C-11). It moves, so closing either connection does the right thing.
       const ids = s.conns.get(origin);
-      for (const id of added) ids.add(id);
+      for (const id of added.concat(updated)) {
+        if (ids.has(id)) continue;
+        for (const other of s.conns.values()) other.delete(id);
+        ids.add(id);
+      }
       for (const id of removed) ids.delete(id);
     }
     const enc = encoding.createEncoder();
@@ -300,6 +306,9 @@ function onConnection(ws, sheetName) {
   s.conns.set(ws, new Set());
 
   ws.on('message', (data) => {
+    // only an open connection that is still in the table is read: one being closed (kicked, link re-issued, share over) is not,
+    // even while the other end has not answered the close yet (S-03)
+    if (ws.readyState !== ws.OPEN || !s.conns.has(ws)) return;
     try {
       const buf = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
       const dec = decoding.createDecoder(buf);
