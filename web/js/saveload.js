@@ -29,6 +29,7 @@ VT.SaveLoad = (function () {
   var SHEET_RE = /^[A-Za-z0-9_-]{1,64}$/;
   var HASH_RE = /^[0-9a-f]{64}$/;
   var BAD_KEYS = { '__proto__': 1, 'constructor': 1, 'prototype': 1 };
+  var Ent = VT.Entity, TEXT_KEYS = Ent.TEXT_KEYS, remapDeep = Ent.remapDeep, b64 = Ent.b64, unb64 = Ent.unb64; // entity.js
 
   // ---------------------------------------------------------------- writing
   function plain(v) { return v === undefined ? null : JSON.parse(JSON.stringify(v)); }
@@ -167,17 +168,6 @@ VT.SaveLoad = (function () {
     return file;
   }
 
-  function b64(buf) {
-    var bytes = new Uint8Array(buf), s = '', i, CH = 0x8000;
-    for (i = 0; i < bytes.length; i += CH) s += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
-    return btoa(s);
-  }
-  function unb64(s) {
-    var bin = atob(s), n = bin.length, a = new Uint8Array(n);
-    for (var i = 0; i < n; i++) a[i] = bin.charCodeAt(i);
-    return a;
-  }
-
   // Fetch the blobs the sheet uses and embed them (all of them, up to EMBED_ALL in all). Resolves the file object
   // (stats in file._stats, not serialized: embedded / tooBig = over EMBED_ALL, a reference only / missing = could not be read).
   function embed(app, file) {
@@ -296,14 +286,14 @@ VT.SaveLoad = (function () {
     var nIn = d.nodes || [], cIn = d.contents || [], eIn = d.edges || [];
     if (nIn.length + cIn.length + eIn.length > MAX_ENTITIES) throw ja('ファイルの中身が多すぎます（上限 ' + MAX_ENTITIES + ' 件）。');
     var repaired = 0, dropped = 0, i;
-    var contents = [], cById = {};
+    var contents = [], cById = Object.create(null); // id tables: own names only (the ids come from the file)
     for (i = 0; i < cIn.length; i++) {
       var c = cleanEntity(cIn[i], 'contents', i);
       if (cById[c.id]) { dropped++; continue; }
       if (typeof c.text !== 'string') { c.text = c.text == null ? '' : String(c.text); repaired++; }
       cById[c.id] = c; contents.push(c);
     }
-    var nodes = [], nById = {};
+    var nodes = [], nById = Object.create(null);
     for (i = 0; i < nIn.length; i++) {
       var n = cleanEntity(nIn[i], 'nodes', i);
       if (nById[n.id]) { dropped++; continue; }
@@ -336,7 +326,7 @@ VT.SaveLoad = (function () {
         n.$y = ok;
       }
     });
-    var edges = [], eById = {};
+    var edges = [], eById = Object.create(null);
     for (i = 0; i < eIn.length; i++) {
       var e = cleanEntity(eIn[i], 'edges', i);
       var f = e.from, t = e.to;
@@ -379,20 +369,8 @@ VT.SaveLoad = (function () {
     return m;
   }
 
-  // Add-mode id remap. Strings equal to an old node / content / edge id (or a table part id "<node>#...") are replaced; free text is left alone.
-  var TEXT_KEYS = { text: 1, label: 1, name: 1, title: 1 };
-  function remapDeep(v, map, key) {
-    if (typeof v === 'string') {
-      if (TEXT_KEYS[key]) return v;
-      if (map[v] !== undefined) return map[v];
-      var h = v.indexOf('#');
-      if (h > 0 && map[v.slice(0, h)] !== undefined) return map[v.slice(0, h)] + v.slice(h);
-      return v;
-    }
-    if (Array.isArray(v)) return v.map(function (x) { return remapDeep(x, map, key); });
-    if (v && typeof v === 'object') { var o = {}; Object.keys(v).forEach(function (k) { o[k] = remapDeep(v[k], map, k); }); return o; }
-    return v;
-  }
+  // Add-mode id remap: remapDeep (entity.js) replaces strings equal to an old node / content / edge id (or a table part id "<node>#...");
+  // free text is left alone.
 
   function bbox(nodes) {
     var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -486,7 +464,7 @@ VT.SaveLoad = (function () {
   function applyImport(app, parsed, at) {
     var f = parsed.file, ydoc = app.ydoc, N = ydoc.getMap('nodes'), C = ydoc.getMap('contents'), E = ydoc.getMap('edges');
     var ystyles = ydoc.getMap('styles');
-    var map = {};
+    var map = Object.create(null); // old id -> new id (own names only: the ids come from the file)
     f.nodes.forEach(function (n) { map[n.id] = VT.newId('n'); });
     f.contents.forEach(function (c) { map[c.id] = VT.newId('c'); });
     f.edges.forEach(function (e) { map[e.id] = VT.newId('e'); });

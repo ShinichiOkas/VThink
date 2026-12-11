@@ -29,15 +29,14 @@ VT.installMenus = function (app) {
 
   // ---------- locks (silent versions of what interaction does with a toast) ----------
   // Why `ids` (and what is inside them / what contains them) cannot be changed right now, or null.
+  // includeInside: true (delete) = everything inside a group and the cells of a table count too; 'boxes' (align) = the
+  // boxes inside a group count, the cells being typed in do not (presence.holderOf).
   function lockReason(ids, includeInside) {
     var N = nodes(), seen = {};
     for (var i = 0; i < ids.length; i++) {
-      var id = ids[i], all = [id];
-      if (includeInside && N[id] && N[id].type === 'group') all = all.concat(G.descendants(N, id));
-      for (var j = 0; j < all.length; j++) {
-        var l = app.presence.lockedByOther(all[j]);
-        if (l) return l.name + ' さんが操作中です';
-      }
+      var id = ids[i];
+      var l = includeInside ? app.presence.holderOf(id, { inside: true, parts: includeInside !== 'boxes' }) : app.presence.lockedByOther(id);
+      if (l) return l.name + ' さんが操作中です';
       var anc = G.ancestors(N, id);
       for (var k = 0; k < anc.length; k++) {
         var la = app.presence.lockedByOther(anc[k]);
@@ -90,7 +89,7 @@ VT.installMenus = function (app) {
     var N = nodes();
     if (ids.length < min) return min + ' 個以上を選んでください';
     if (ids.some(function (id) { return G.isLive(N[N[id].parent]); })) return 'レイアウトが自動のグループの中の箱は、自由配置に戻すまで並べ替えられません';
-    return lockReason(ids, true);
+    return lockReason(ids, 'boxes');
   }
   // deltas: [{id, dx, dy}] -> every box (a group: with everything inside it) moves by its own delta
   function moveByDeltas(deltas) {
@@ -235,10 +234,13 @@ VT.installMenus = function (app) {
         return;
       }
     }
-    var N = nodes(), n = app.selectedNodeIds().length + app.sel.edgeIds().length;
-    var hasGroup = app.selectedNodeIds().some(function (id) { return N[id] && N[id].type === 'group'; });
-    app.deleteSelection();
-    app.toast((hasGroup ? 'グループを中身ごと消しました' : n + ' 個を消しました') + '（Ctrl+Z で戻せます）');
+    var N = nodes();
+    var hasGroup = app.selectedNodeIds().some(function (id) { return N[id] && N[id].type === 'group' && !app.presence.holderOf(id, { inside: true }); });
+    var r = app.deleteSelection(); // what someone else holds stays: say how many went and how many stayed (review A-7)
+    var held = r.who ? r.who.name + ' さんが操作中' : '';
+    if (!r.removed && r.kept) app.toast(held + 'のため消せませんでした');
+    else if (r.kept) app.toast(r.removed + ' 個を消しました。' + r.kept + ' 個は' + held + 'のため残しました（Ctrl+Z で戻せます）');
+    else if (r.removed) app.toast((hasGroup ? 'グループを中身ごと消しました' : r.removed + ' 個を消しました') + '（Ctrl+Z で戻せます）');
   };
 
   // ---------- item builders ----------

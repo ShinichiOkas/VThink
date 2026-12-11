@@ -355,29 +355,33 @@ VT.installGroups = function (app) {
   };
 
   // Delete: selected lines and boxes; a group goes with everything inside it; groups left
-  // empty disappear. Anything someone else holds (or a group with such a box inside) stays.
-  // One transaction = one Ctrl+Z restores all.
+  // empty disappear. Anything someone else holds (a box, a cell of a table, anything inside a group:
+  // presence.holderOf) stays. One transaction = one Ctrl+Z restores all.
+  // Returns {removed, kept, who}: how many of the selected boxes / lines went, how many stayed, and the
+  // lock of the first one that stayed (null when none).
   app.deleteSelection = function () {
-    var N = nodes(), ids = app.selectedNodeIds(), eids = app.sel.edgeIds(), gone = {}, order = [], blocked = null;
+    var N = nodes(), ids = app.selectedNodeIds(), eids = app.sel.edgeIds(), gone = {}, order = [], who = null;
+    var removed = 0, kept = 0;
     ids.forEach(function (id) {
+      var held = app.presence.holderOf(id, { inside: true });
+      if (held) { who = who || held; kept++; return; }
+      removed++;
       var all = N[id].type === 'group' ? G.descendants(N, id).concat([id]) : [id];
-      var held = all.filter(function (x) { return app.presence.lockedByOther(x); })[0];
-      if (!held && N[id].type === 'table') held = app.tableHeldBy(id) ? id : null; // someone is editing one of its cells
-      if (held) { blocked = blocked || held; return; }
       all.forEach(function (x) { if (!gone[x]) { gone[x] = true; order.push(x); } });
     });
     var ops = [];
     eids.forEach(function (id) {
-      if (app.presence.lockedByOther(id)) { blocked = blocked || id; return; } // label being edited: keep it
+      var held = app.presence.holderOf(id); // label being edited: keep it
+      if (held) { who = who || held; kept++; return; }
+      removed++;
       ops.push({ type: 'removeEdge', id: id });
     });
     ops = ops.concat(order.map(function (id) { return { type: 'removeNode', id: id }; })); // also removes their lines
     ops = ops.concat(pruneOps(order));
-    if (blocked) app.deniedByLock(blocked);
     if (ops.length) app.model.apply({ type: 'batch', ops: ops });
     app.sel.clear();
     app.requestRender();
-    return true;
+    return { removed: removed, kept: kept, who: who };
   };
 
   // ---------- avatars ----------

@@ -41,11 +41,7 @@ var VT = window.VT || (window.VT = {});
 
   // undo/redo: drop the edit box and any selection that may no longer exist
   // A step that would remove / change what someone else holds or wrote does not run (history.js `vet`): say why.
-  app.history.heldBy = function (test) {
-    var locks = app.ui.locks || {}, me = app.presence.me();
-    for (var k in locks) if (locks[k].clientID !== me && test(k)) return locks[k];
-    return null;
-  };
+  app.history.heldBy = function (test) { return app.presence.heldWhere(test); }; // the same locks every "may I change it" check reads (presence.js)
   function stepOrSay(which) {
     app.editor.commit(); app.sel.clear(); app.history.mark();
     var done = which === 'undo' ? app.history.undo() : app.history.redo();
