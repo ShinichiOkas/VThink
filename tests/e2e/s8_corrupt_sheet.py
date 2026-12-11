@@ -29,7 +29,7 @@ for _s in (sys.stdout, sys.stderr):
         pass
 
 from host import Host, join, reload, restart_noise
-from lib import quiet, wait_saved
+from lib import quiet, wait_page_saved
 from stage1_smoke import OUT, check, step
 from stage3_groups import errors, make_box, watch_errors
 
@@ -103,7 +103,7 @@ def run():
                 time.sleep(0.6)
             time.sleep(1.3)
             make_box(pa, 300, 550, "four")
-            wait_saved(host, page=pa)  # the host has written it (a kill does not save)
+            wait_page_saved(host, page=pa)  # the host has written it (a kill does not save)
             deadline = time.time() + 30
             while True:  # the automatic snapshot (--snapshot-ms 1000) follows a save
                 snaps = sorted(p.name for p in (sd / "broken.history").glob("*.yjs"))

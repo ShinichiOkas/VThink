@@ -17,7 +17,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 from host import Host, join, restart_noise
-from lib import page_state, wait_saved
+from lib import page_state, wait_page_saved
 from stage1_smoke import OUT, check, edges, handle_center, node_by_text, nodes, step, wait_editor
 
 errors = []
@@ -301,7 +301,7 @@ def run():
             final_bob = {n["text"]: world_pos(pb, n["text"]) for n in nodes(pb)}
             want = page_state(pb)
             cb.close()
-            wait_saved(host, want)  # the host has written what Bob saw (a kill does not save)
+            wait_page_saved(host, want)  # the host has written what Bob saw (a kill does not save)
             check(sheet_file.exists() and sheet_file.stat().st_size > 0, f"sheet saved by the host: {sheet_file.name} ({sheet_file.stat().st_size} bytes)")
             host.stop()
             host.start()

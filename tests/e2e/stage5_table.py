@@ -19,7 +19,7 @@ import time
 from playwright.sync_api import sync_playwright
 
 from host import Host, join, reload
-from lib import page_state, wait_saved
+from lib import page_state, wait_page_saved
 from stage1_smoke import OUT, check, step, wait_editor
 from stage3_groups import box, click_empty, errors, groups, make_box, parent, wait_js, watch_errors
 from stage4_layouts import connect, marquee, overlaps, settle, world
@@ -563,7 +563,7 @@ def run():
             want = page_state(pa)
             ca.close()
             cb.close()
-            wait_saved(host, want)  # the host has written it (a kill does not save)
+            wait_page_saved(host, want)  # the host has written it (a kill does not save)
             host.stop()
             host.start()
             cc = browser.new_context(viewport=VIEW)

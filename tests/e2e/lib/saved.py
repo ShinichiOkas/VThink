@@ -1,16 +1,19 @@
-"""wait_saved(): wait until the host's file for a sheet holds what a page shows, before the host is killed.
+"""wait_page_saved(): wait until the host's file for a sheet holds what a page shows, before the host is killed.
 
 The host writes a sheet 200 ms after a change (server/main.js), and Host.stop() kills the process (no save on the way out).
 A fixed sleep before the kill is a guess that fails on a loaded machine. Here the condition itself is checked: the maps of the
 saved file (read with yjs by tests/e2e/lib/sheet_json.js) equal the maps of the page's document.
 
-    wait_saved(host, page=pa)           # the page is still open
+    wait_page_saved(host, page=pa)           # the page is still open
     host.stop()
 
     want = page_state(pa)               # the pages are closed before the restart: take it while the page is open
     ca.close()
-    wait_saved(host, want)
+    wait_page_saved(host, want)
     host.stop()
+
+host.wait_saved(host, since) asks the server instead (/api/ping: nothing unsaved). This one checks the result on disk
+against a page, so it also covers "the page's last change reached the server" without taking host.changes() first.
 """
 import json
 import subprocess
@@ -45,7 +48,7 @@ def file_state(host, sheet, names):
         return None
 
 
-def wait_saved(host, want=None, page=None, timeout=30):
+def wait_page_saved(host, want=None, page=None, timeout=30):
     """Wait until the host's file of the sheet holds `want` (a page_state), or what `page` shows now."""
     if want is None:
         want = page_state(page)

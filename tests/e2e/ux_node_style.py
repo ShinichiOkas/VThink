@@ -17,7 +17,7 @@ import time
 from playwright.sync_api import sync_playwright
 
 from host import Host, join, reload, restart_noise
-from lib import wait_saved
+from lib import wait_page_saved
 from stage1_smoke import OUT, check, edges, handle_center, node_by_text, on_border, step
 from stage3_groups import box, click_empty, make_box, wait_js, watch_errors, errors
 from ux_menu_groups import choose, item, rclick, shot as _shot
@@ -235,7 +235,7 @@ def run():
 
             step("restart the server -> everything persists; the untouched look is unchanged")
             want = {i: look(pa, i) for i in (A, B, C, C2)}
-            wait_saved(host, page=pa)  # the host has written it (a kill does not save)
+            wait_page_saved(host, page=pa)  # the host has written it (a kill does not save)
             port = host.port
             host.stop()
             host = Host(tmp, port).start()

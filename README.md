@@ -317,7 +317,7 @@ set PYTHONUTF8=1
 .venv\Scripts\python tests\e2e\stage1_smoke.py
 ```
 
-新しい本は `tests/e2e/lib/` の `session()`（起動・全ページのエラー集め・後片付け）・`quiet()`（イベントを回す待ち）・`wait_saved()`（ホストが書き終えるまで待つ）を使う（見本は `stage1_smoke.py`・`selftest_lib.py`）。
+新しい本は `tests/e2e/lib/` の `session()`（起動・全ページのエラー集め・後片付け）・`quiet()`（イベントを回す待ち）・`wait_page_saved()`（ホストのファイルがページの中身になるまで待つ。サーバーに問うのは `host.wait_saved()`）を使う（見本は `stage1_smoke.py`・`selftest_lib.py`）。
 
 ```powershell
 # PowerShell

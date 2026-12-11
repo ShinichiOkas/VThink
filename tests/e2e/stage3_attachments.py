@@ -26,7 +26,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 from host import Host, join, restart_noise
-from lib import page_state, wait_saved
+from lib import page_state, wait_page_saved
 from stage1_smoke import OUT, check, edges, handle_center, node_by_text, step, wait_editor
 
 errors = []
@@ -294,7 +294,7 @@ def run():
             want = page_state(pa)
             ca.close()
             cb.close()
-            wait_saved(host, want)  # the host has written it (a kill does not save)
+            wait_page_saved(host, want)  # the host has written it (a kill does not save)
             host.stop()
             host.start()
             cc = browser.new_context(viewport={"width": 1280, "height": 800}, accept_downloads=True)

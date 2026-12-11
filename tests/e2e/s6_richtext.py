@@ -23,7 +23,7 @@ import time
 from playwright.sync_api import sync_playwright
 
 from host import Host, join, reload, restart_noise
-from lib import wait_saved
+from lib import wait_page_saved
 from stage1_smoke import OUT, check, handle_center, step, wait_editor
 from stage3_groups import box, drag, wait_js, watch_errors, errors
 
@@ -517,7 +517,7 @@ def run():
             shot(pa, "6_after_reload")
 
             step("restart the host: everything is read back from disk")
-            wait_saved(host, page=pa)  # the host has written it (a kill does not save)
+            wait_page_saved(host, page=pa)  # the host has written it (a kill does not save)
             host.stop()
             host.start()
             pc = browser.new_context(viewport={"width": 1400, "height": 850}).new_page()
