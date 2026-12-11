@@ -78,12 +78,18 @@ function create(env) {
 
   // write one; returns its name, or null when it was the same as the newest of its group (or could not be written)
   function take(id, reason, state, nodes) {
+    const r = keep(id, reason, state, nodes);
+    return r && !r.same ? r.name : null;
+  }
+  // the same, telling the two apart: {name} written | {name, same: true} the newest of its group already holds this state |
+  // null not written (the host page's 「置き換え」 / 「戻す」 do not go on without a 控え)
+  function keep(id, reason, state, nodes) {
     if (!SHEET_RE.test(id) || !GROUP[reason] || !state) return null;
     const buf = Buffer.from(state);
     const same = list(id).find((x) => GROUP[x.reason] === GROUP[reason]);
     if (same && same.size === buf.length) {
       const old = read(id, same.name);
-      if (old && old.equals(buf)) return null;
+      if (old && old.equals(buf)) return { name: same.name, same: true };
     }
     const dir = dirOf(id);
     try {
@@ -92,7 +98,7 @@ function create(env) {
       do { name = stampUtc(new Date(t++)) + '_' + reason + '_n' + Math.max(0, nodes | 0) + '.yjs'; } while (fs.existsSync(path.join(dir, name)));
       writeAtomic(path.join(dir, name), buf);
       prune(id);
-      return name;
+      return { name };
     } catch (e) {
       console.error('failed to write a snapshot of ' + id + ': ' + e.message);
       return null;
@@ -117,7 +123,7 @@ function create(env) {
     }
   }
 
-  return { list, read, take, due, intervalMs, NAME_RE };
+  return { list, read, take, keep, due, intervalMs, NAME_RE };
 }
 
 module.exports = { create, NAME_RE, stamp, stampUtc, parse };
