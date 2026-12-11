@@ -1,31 +1,49 @@
 // Plain copies of the sheet's entities (nodes / contents / edges), shared by saving / loading (saveload.js) and copying /
 // pasting (clipboard.js), which used to keep their own copies of these helpers.
 //
-//   VT.Entity.TEXT_KEYS        keys whose string values are free text (never taken for an id)
-//   VT.Entity.remapDeep(v, map, key)
-//                              a copy of the plain value v in which every string equal to an old id (map[old] = new), or a table part
-//                              id "<old>#...", is replaced; strings under a TEXT_KEYS key are left alone. key = the key v sits under.
+//   VT.Entity.REFS             where a node / content / line holds the id of another one (lists of key paths; '*' = every value of a map)
+//   VT.Entity.addRef(kind, path)   a node kind that keeps another id in its data names the place (kind: 'node' | 'content' | 'edge')
+//   VT.Entity.eachRef(e, kind, fn) calls fn(id) for every id in e's reference places (a table part id "<id>#..." gives <id>)
+//   VT.Entity.remap(e, map, kind)  a copy of the plain entity e whose reference places hold the new ids (map[old] = new; a table part
+//                              id "<old>#..." becomes "<new>#..."). Nothing else changes, also e.id (the caller sets it).
 //   VT.Entity.b64(buf)         bytes (ArrayBuffer / typed array) -> base64 text
 //   VT.Entity.unb64(s)         base64 text -> Uint8Array (throws on bad text, as atob does)
 var VT = window.VT || (window.VT = {});
 
 VT.Entity = (function () {
-  var TEXT_KEYS = Object.create(null); // looked up with keys from a file / paste: own names only
-  TEXT_KEYS.text = TEXT_KEYS.label = TEXT_KEYS.name = TEXT_KEYS.title = 1;
   var own = Object.prototype.hasOwnProperty;
 
+  var REFS = {
+    node: [['parentId'], ['contentId'], ['cells', '*'], ['layout', 'radial', 'centerNodeId'], ['layout', 'tree', 'rootNodeId']],
+    content: [],
+    edge: [['from', 'nodeId'], ['to', 'nodeId']],
+  };
+  function addRef(kind, path) { (REFS[kind] = REFS[kind] || []).push(path.slice()); }
+
+  // visit the strings at one key path of o (own keys only: the data come from a file / paste)
+  function walk(o, path, i, fn) {
+    if (!o || typeof o !== 'object') return;
+    var k = path[i], keys = k === '*' ? Object.keys(o) : (own.call(o, k) ? [k] : []);
+    keys.forEach(function (kk) {
+      if (i < path.length - 1) walk(o[kk], path, i + 1, fn);
+      else if (typeof o[kk] === 'string') { var nv = fn(o[kk]); if (nv !== undefined) o[kk] = nv; }
+    });
+  }
+  function baseOf(v) { var h = v.indexOf('#'); return h > 0 ? v.slice(0, h) : v; }
+  function eachRef(e, kind, fn) {
+    (REFS[kind] || []).forEach(function (path) { walk(e, path, 0, function (v) { fn(baseOf(v)); }); });
+  }
   // map is a plain object the caller fills with the old ids: only the ids put into it count (not names every object has)
-  function remapDeep(v, map, key) {
-    if (typeof v === 'string') {
-      if (TEXT_KEYS[key]) return v;
-      if (own.call(map, v) && map[v] !== undefined) return map[v];
-      var h = v.indexOf('#'), base = h > 0 ? v.slice(0, h) : null;
-      if (base !== null && own.call(map, base) && map[base] !== undefined) return map[base] + v.slice(h);
-      return v;
-    }
-    if (Array.isArray(v)) return v.map(function (x) { return remapDeep(x, map, key); });
-    if (v && typeof v === 'object') { var o = {}; Object.keys(v).forEach(function (k) { o[k] = remapDeep(v[k], map, k); }); return o; }
+  function newIdOf(v, map) {
+    if (own.call(map, v) && map[v] !== undefined) return map[v];
+    var h = v.indexOf('#'), base = h > 0 ? v.slice(0, h) : null;
+    if (base !== null && own.call(map, base) && map[base] !== undefined) return map[base] + v.slice(h);
     return v;
+  }
+  function remap(e, map, kind) {
+    var out = e === undefined ? e : JSON.parse(JSON.stringify(e));
+    (REFS[kind] || []).forEach(function (path) { walk(out, path, 0, function (v) { return newIdOf(v, map); }); });
+    return out;
   }
 
   function b64(buf) {
@@ -88,5 +106,5 @@ VT.Entity = (function () {
     return m;
   }
 
-  return { TEXT_KEYS: TEXT_KEYS, remapDeep: remapDeep, b64: b64, unb64: unb64, entityOf: entityOf, toYEntity: toYEntity, TABLE_SHAPE: TABLE_SHAPE };
+  return { REFS: REFS, addRef: addRef, eachRef: eachRef, remap: remap, b64: b64, unb64: unb64, entityOf: entityOf, toYEntity: toYEntity, TABLE_SHAPE: TABLE_SHAPE };
 })();

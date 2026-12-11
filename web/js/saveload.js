@@ -29,7 +29,7 @@ VT.SaveLoad = (function () {
   var SHEET_RE = /^[A-Za-z0-9_-]{1,64}$/;
   var HASH_RE = /^[0-9a-f]{64}$/;
   var BAD_KEYS = { '__proto__': 1, 'constructor': 1, 'prototype': 1 };
-  var Ent = VT.Entity, TEXT_KEYS = Ent.TEXT_KEYS, remapDeep = Ent.remapDeep, b64 = Ent.b64, unb64 = Ent.unb64; // entity.js
+  var Ent = VT.Entity, remap = Ent.remap, b64 = Ent.b64, unb64 = Ent.unb64; // entity.js
   // One Y.Map entry <-> a plain object (+ "$y" naming nested Yjs types; a table's parts are always Yjs types): entity.js
   var entityOf = Ent.entityOf, toYEntity = Ent.toYEntity;
 
@@ -129,13 +129,8 @@ VT.SaveLoad = (function () {
     });
     function base(end) { return end && typeof end.nodeId === 'string' ? end.nodeId.split('#')[0] : ''; }
     var edges = full.edges.filter(function (e) { return keep[base(e.from)] && keep[base(e.to)]; }).map(plain);
-    var cmap = {}, need = {};
-    full.contents.forEach(function (c) { cmap[c.id] = c; });
-    (function scan(v, key) {
-      if (typeof v === 'string') { if (!TEXT_KEYS[key] && cmap[v]) need[v] = true; }
-      else if (Array.isArray(v)) v.forEach(function (x) { scan(x, key); });
-      else if (v && typeof v === 'object') Object.keys(v).forEach(function (k) { scan(v[k], k); });
-    })(nodes, '');
+    var need = Object.create(null); // the contents the kept boxes refer to (their reference places: entity.js REFS)
+    nodes.forEach(function (n) { Ent.eachRef(n, 'node', function (id) { need[id] = true; }); });
     var contents = full.contents.filter(function (c) { return need[c.id]; }).map(plain);
     var file = {
       format: FORMAT, version: VERSION, savedAt: full.savedAt, generator: 'VThink',
@@ -343,8 +338,8 @@ VT.SaveLoad = (function () {
   }
 
   // ---------------------------------------------------------------- writing into the sheet (toYEntity: entity.js)
-  // Add-mode id remap: remapDeep (entity.js) replaces strings equal to an old node / content / edge id (or a table part id "<node>#...");
-  // free text is left alone.
+  // Add-mode id remap: remap (entity.js) writes the new ids into the named reference places only (parent, content, table cells,
+  // a layout's centre / root, a line's ends; a table part id "<node>#..." too). A value that only looks like an id stays.
 
   function bbox(nodes) {
     var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -450,18 +445,18 @@ VT.SaveLoad = (function () {
     ydoc.transact(function () {
       var snap = VT.CellSync && f.edges.length ? VT.CellSync.snapshot(app.model) : null;
       f.contents.forEach(function (c) {
-        var o = remapDeep(c, map, ''); o.id = map[c.id];
+        var o = remap(c, map, 'content'); o.id = map[c.id];
         C.set(o.id, toYEntity(o));
       });
       f.nodes.forEach(function (n) {
-        var o = remapDeep(n, map, ''); o.id = map[n.id];
+        var o = remap(n, map, 'node'); o.id = map[n.id];
         o.x = n.x + dx; o.y = n.y + dy;
         if (o.parentId !== 'root') o.parentId = map[n.parentId] || 'root';
         N.set(o.id, toYEntity(o));
         ids.push(o.id);
       });
       f.edges.forEach(function (e) {
-        var o = remapDeep(e, map, ''); o.id = map[e.id];
+        var o = remap(e, map, 'edge'); o.id = map[e.id];
         if (Array.isArray(o.waypoints)) o.waypoints = o.waypoints.map(function (p) { return p && typeof p.x === 'number' ? Object.assign({}, p, { x: p.x + dx, y: p.y + dy }) : p; });
         E.set(o.id, toYEntity(o));
       });
