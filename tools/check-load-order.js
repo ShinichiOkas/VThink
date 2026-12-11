@@ -74,11 +74,7 @@ function functions(code) {
 
 // Problems that were there when this check was added, each with the plan step that removes it.
 // Remove the line when the step is done; a new problem is never added here.
-const KNOWN = [
-  'VT.Editor.prototype.begin is assigned in 2 files', // K1: imagegroup.js wraps it
-  'app.requestRender is set to a function in 3 files', // K1: styleops.js and imagegroup.js wrap it
-  'app.ungroupSelection is set to a function in 2 files', // K1: imagegroup.js wraps it
-];
+const KNOWN = [];
 
 function lineOf(code, off) { let l = 1; for (let i = 0; i < off; i++) if (code.charCodeAt(i) === 10) l++; return l; }
 
