@@ -52,6 +52,7 @@ var VT = window.VT || (window.VT = {});
     var r = app.history.refused, word = which === 'undo' ? '元に戻せません' : 'やり直せません';
     if (r && r.reason === 'lock') app.toast(r.who.name + ' さんが' + VT.lockWord(r.who.kind) + 'のため' + word);
     else if (r) app.toast('ほかの人が手を加えたため' + word + '（この 1 歩は飛ばします）');
+    if (!done) app.requestRender(); // nothing changed in the model: draw the cleared selection
     return done;
   }
   app.undo = function () { return stepOrSay('undo'); };

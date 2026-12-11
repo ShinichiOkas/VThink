@@ -184,14 +184,17 @@ VT.History.prototype.vet = function (stackItem) {
     }
     return !!rcCache[ck][rc];
   }
-  // what a removed node leaves behind of someone else's: lines on it, boxes someone else put in it.
-  // (a box I put in it in this same step gets its old parent back; avatars matter only when the text goes: see touch)
-  function foreignRefs(nid) {
+  // a removed node must not leave things behind: lines on it, boxes in it (and, when its text goes, avatars of the
+  // text: see touch). Fine only when they go in this same step (or, a box, gets its old parent back in it).
+  // Not "written by me": a step dropped earlier (refused) can leave my own later things alive.
+  function leaving(ymap) { return !!ymap && !!ymap._item && goneEntries.has(ymap._item); }
+  function leavesRefs(nid) {
     var i, l;
-    for (l = idx().edgesOf[nid] || [], i = 0; i < l.length; i++) if (foreignEntry(model.yedges.get(l[i]), me)) return true;
+    for (l = idx().edgesOf[nid] || [], i = 0; i < l.length; i++) if (!leaving(model.yedges.get(l[i]))) return true;
     for (l = idx().byParent[nid] || [], i = 0; i < l.length; i++) {
-      var yc = model.ynodes.get(l[i]), cur = yc && yc._map && yc._map.get('parentId'); // who put it here (the current value)
-      if (l[i] !== nid && cur && cur.id.client !== me) return true;
+      if (l[i] === nid) continue;
+      var yc = model.ynodes.get(l[i]), cur = yc && yc._map && yc._map.get('parentId');
+      if (!leaving(yc) && !(cur && goneItems.has(cur))) return true;
     }
     return false;
   }
@@ -219,19 +222,20 @@ VT.History.prototype.vet = function (stackItem) {
     }
     if (!gone || others) return;
     if (depth === 1) {
-      if (foreignEntry(item.content && item.content.type, me) || (loc.root === 'nodes' && foreignRefs(key))) others = true;
+      if (foreignEntry(item.content && item.content.type, me) || (loc.root === 'nodes' && leavesRefs(key))) others = true;
       if (!others && loc.root === 'contents') {
         var nn = nodesWithContent(key);
-        for (var i = 0; i < nn.length; i++) if (foreignEntry(model.ynodes.get(nn[i]), me)) { others = true; break; }
+        for (var i = 0; i < nn.length; i++) if (!leaving(model.ynodes.get(nn[i]))) { others = true; break; }
       }
     } else if (item.content instanceof Y.ContentType && foreignIn(item.content.type, me)) others = true;
   }
 
-  var gone = [], back = [], goneEntries = new Set();
+  var gone = [], back = [], goneEntries = new Set(), goneItems = new Set();
   eachItem(store, stackItem.insertions, function (item, from, to) {
     var f = followRedone(store, item, from);
     if (f.item.deleted || !inScope(f.item)) return;
     gone.push([f.item, f.off, f.off + (to - from)]);
+    goneItems.add(f.item);
     if (f.item.parent && !f.item.parent._item) goneEntries.add(f.item); // a whole node / content / line
   });
   eachItem(store, stackItem.deletions, function (item, from, to) {

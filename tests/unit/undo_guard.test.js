@@ -140,6 +140,29 @@ scene('1g. Bob made an avatar of Alice\'s box: undoing the creation is refused',
   check(!!B.model.doc.nodes[X.id] && !!B.model.doc.contents[X.contentId], 'the box and its text stay (the avatar keeps its text)');
 });
 
+scene('1h. After a refused (dropped) step, the steps before it do not leave its things behind', function () {
+  var ab = pair(), A = ab[0], B = ab[1];
+  var X = box(A, 0);                                                 // step 1: X
+  var made = A.VT.Kinds.newNode(A.VT.Kinds.BASE, 300, 0, 'root');    // step 2: W and a line X -> W
+  A.history.mark();
+  A.model.apply({ type: 'addNode', node: made.node, content: made.content });
+  A.model.apply({ type: 'addEdge', edge: { id: 'eXW', from: { nodeId: X.id, anchor: 'auto' }, to: { nodeId: made.node.id, anchor: 'auto' }, label: '' } });
+  B.history.mark(); type(B, made.content.id, 'Bob in W');
+  A.history.mark(); check(A.history.undo() === false, 'undo of W + line is refused (Bob wrote in W)');
+  A.history.mark(); check(A.history.undo() === false, 'undo of X is refused too: the line on it stays');
+  check(!!B.model.doc.nodes[X.id] && !!B.model.doc.edges.eXW, 'X and the line stay');
+
+  var cd = pair(), C = cd[0], D = cd[1];
+  C.history.mark();                                                  // step 1: group G
+  C.model.apply({ type: 'addNode', node: { id: 'G', type: 'group', parentId: 'root', contentId: 'cG', x: 0, y: 0, w: 200, h: 200 }, content: { id: 'cG', text: 'grp' } });
+  var W2 = C.VT.Kinds.newNode(C.VT.Kinds.BASE, 50, 50, 'G');         // step 2: W2 inside G
+  C.history.mark(); C.model.apply({ type: 'addNode', node: W2.node, content: W2.content });
+  D.history.mark(); type(D, W2.content.id, 'Bob in W2');
+  C.history.mark(); check(C.history.undo() === false, 'undo of W2 is refused');
+  C.history.mark(); check(C.history.undo() === false, 'undo of the group is refused too: W2 is still in it');
+  check(!!D.model.doc.nodes.G && D.model.doc.nodes[W2.node.id].parentId === 'G', 'the group and W2 stay');
+});
+
 scene('1c. Alice deletes her box, undoes the delete, Bob writes in it, Alice redoes: the redo is refused', function () {
   var ab = pair(), A = ab[0], B = ab[1];
   var X = box(A, 0); type(A, X.contentId, 'mine');
@@ -190,6 +213,11 @@ scene('2b. Tables: Alice adds a row, Bob edits a cell in that row: Alice\'s undo
   C.history.mark();
   check(C.history.undo() === false, 'undo of the row insert does not run when Bob wrote in a cell of it');
   check(JSON.stringify(D.model.doc.nodes.T.rows) === '["r1","r2"]' && D.model.textOf('T#x:r2|k1') === 'Bob cell', 'the row and Bob\'s cell stay');
+
+  C.history.mark(); C.model.apply({ type: 'insertCol', tableId: 'T', index: 1, colId: 'k2' });
+  D.history.mark(); D.model.apply({ type: 'setCell', tableId: 'T', rowId: 'r1', colId: 'k2', text: 'Bob col cell' });
+  C.history.mark();
+  check(C.history.undo() === false && JSON.stringify(D.model.doc.nodes.T.cols) === '["k1","k2"]', 'the same for a column');
 });
 
 scene('3. Nobody else touched it: undo and redo work as before', function () {
