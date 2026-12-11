@@ -37,17 +37,13 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFile, execFileSync, spawn } = require('child_process');
 
-const HASH_RE = /^[0-9a-f]{64}$/;
+const { json, readBody, HASH_RE } = require('./lib/http'); // JSON answers, request bodies, a blob's name
+const { writeAtomic } = require('./lib/fsx'); // a file whole or not at all
 const MAX_URL = 2000;
 const FETCH_MS = parseInt(process.env.VTHINK_LINK_FETCH_MS || '', 10) || 10000;
 const SHOT_MS = parseInt(process.env.VTHINK_LINK_TIMEOUT_MS || '', 10) || 40000;
 const FAIL_RETRY_MS = 10 * 60 * 1000;   // a failed page is tried again after this
 const MAX_QUEUE = 20;
-
-function json(res, code, obj) {
-  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(JSON.stringify(obj));
-}
 
 // ---------------------------------------------------------------- addresses
 function parseV6(ip) { // -> 8 x 16 bit, or null
@@ -442,9 +438,7 @@ function create(opts) {
         const png = await shoot(url, allowPrivate);
         if (png) {
           fs.mkdirSync(thumbDir, { recursive: true });
-          const tmpPng = files(hash).png + '.tmp' + process.pid;
-          fs.writeFileSync(tmpPng, png);
-          fs.renameSync(tmpPng, files(hash).png);
+          writeAtomic(files(hash).png, png);
           m.thumb = true;
         } else m.why = 'no picture';
       } else m.why = 'no browser';
@@ -517,18 +511,12 @@ function create(opts) {
     });
   }
 
-  function readBody(req, cb) {
-    let body = '';
-    req.on('data', (c) => { if (body.length < 8192) body += c; });
-    req.on('end', () => cb(body));
-  }
-
   // returns true when the request was one of ours
   function handle(req, res, p, url, hostPage) {
     if (p === '/api/link') {
       if (req.method !== 'POST') { json(res, 405, { error: 'POST only' }); return true; }
       if (req.headers['x-vthink'] !== '1') { json(res, 403, { error: 'missing header' }); return true; }
-      readBody(req, (body) => apiLink(req, res, hostPage, body));
+      readBody(req, 8192).then((b) => b.toString('utf8'), () => '').then((body) => apiLink(req, res, hostPage, body)); // too long / broke off: not JSON
       return true;
     }
     if (p.startsWith('/linkthumb/')) {
@@ -541,9 +529,7 @@ function create(opts) {
       if (req.method === 'GET') { json(res, 200, Object.assign(caps(), { profileDirs: profileDirs.size })); return true; } // (profileDirs: tests wait for the background clean-up)
       if (req.method === 'POST') {
         if (req.headers['x-vthink'] !== '1') { json(res, 403, { error: 'missing header' }); return true; }
-        readBody(req, (body) => {
-          let j = null;
-          try { j = JSON.parse(body); } catch (e) { /* bad */ }
+        readBody(req, 8192).then((b) => JSON.parse(b.toString('utf8'))).catch(() => null).then((j) => { // null: not JSON, too long or broke off
           if (!j || (typeof j.enabled !== 'boolean' && typeof j.private !== 'boolean')) { json(res, 400, { error: 'enabled / private: true|false' }); return; }
           saveSettings(j);
           json(res, 200, caps());

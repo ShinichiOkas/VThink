@@ -15,6 +15,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
 const { WebSocketServer } = require('ws');
+const { json, httpErr, safeEq, readBody } = require('./lib/http');
 
 // websocket close codes the guest page understands
 const CLOSE = { kicked: 4401, expired: 4402, ended: 4403, revoked: 4404, moved: 4405, full: 4406, unbound: 4403 }; // 4400-4499: y-websocket stops reconnecting
@@ -47,11 +48,6 @@ function parseCookies(h) {
     if (i > 0) o[kv.slice(0, i).trim()] = kv.slice(i + 1).trim();
   });
   return o;
-}
-
-function safeEq(a, b) {
-  const x = Buffer.from(String(a)), y = Buffer.from(String(b));
-  return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
 function rid() { return crypto.randomBytes(16).toString('base64url'); }
@@ -517,8 +513,6 @@ function create(env) {
   }
 
   // ---------- loopback control API ----------
-  function httpErr(status, message) { const e = new Error(message); e.status = status; return e; }
-
   function loopbackHostOk(req) {
     const h = String(req.headers.host || '');
     const m = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.exec(h);
@@ -528,16 +522,10 @@ function create(env) {
     return true;
   }
 
-  function json(res, code, obj) {
-    res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify(obj));
-  }
-
   function readJson(req) {
-    return new Promise((resolve, reject) => {
-      let b = '';
-      req.on('data', (c) => { b += c; if (b.length > 10000) { reject(httpErr(413, 'too large')); req.destroy(); } });
-      req.on('end', () => { try { resolve(b ? JSON.parse(b) : {}); } catch (e) { reject(httpErr(400, 'bad json')); } });
+    return readBody(req, 10000).then((b) => {
+      if (!b.length) return {};
+      try { return JSON.parse(b.toString('utf8')); } catch (e) { throw httpErr(400, 'bad json'); }
     });
   }
 
