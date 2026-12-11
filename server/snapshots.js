@@ -1,14 +1,17 @@
 // Snapshots ("控え") of each sheet, kept by the host next to the sheet (C-02: there was no history, a guest's 「クリア」 could not be undone).
 //
-//   <data-dir>/sheets/<id>.history/<yyyymmdd-hhmmss-mmm>_<reason>_n<nodes>.yjs      a whole Yjs state of the sheet at that time
+//   <data-dir>/sheets/<id>.history/<yyyymmdd-hhmmss-mmm>Z_<reason>_n<nodes>.yjs      a whole Yjs state of the sheet at that time
+//   (the time is UTC, so a change of the PC's time zone does not reorder them; names written before 2026-12-12 have no Z and are
+//   in the PC's local time - they are still read as such)
 //
 // reasons: auto    while the sheet is edited, at most every `intervalMs` (default 5 min), the state just saved
 //          open    when a sheet with something in it is opened and the newest auto/open one is older than the interval
 //          clear   right BEFORE a change that removed most of the boxes (「クリア」, a big delete): the state before it
 //          restore right before the host restores a snapshot (the restore itself is also one Ctrl+Z step on the host's page)
 // Kept: per group (auto+open / clear+restore, pruned separately so routine snapshots never push out the one taken before a clear)
-// the newest `keepRecent` (20) plus the newest one of each of the last `keepDays` (7) days. A snapshot whose bytes equal the newest
-// of its group is not written again.
+// the newest `keepRecent` (20) plus the newest one of each of the last `keepDays` (7) days. In the clear+restore group, a snapshot
+// with more boxes than every newer one is kept too (at most `keepRecent` of those): many small 「クリア」 after a big one never push
+// out the big one. A snapshot whose bytes equal the newest of its group is not written again.
 //
 // Only the host page reaches these (server/sheets.js /api/sheets/snapshots*, loopback + control token); the invitation listener has no route.
 'use strict';
@@ -16,18 +19,24 @@
 const fs = require('fs');
 const path = require('path');
 
-const NAME_RE = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})-(\d{3})_(auto|open|clear|restore)_n(\d{1,9})\.yjs$/;
+const NAME_RE = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})-(\d{3})(Z?)_(auto|open|clear|restore)_n(\d{1,9})\.yjs$/;
 const GROUP = { auto: 'routine', open: 'routine', clear: 'guard', restore: 'guard' };
 
 function pad(n, w) { return String(n).padStart(w || 2, '0'); }
+// local time (the kept-aside name of an unreadable sheet file, server/main.js; snapshot names before 2026-12-12)
 function stamp(d) {
   return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds()) + '-' + pad(d.getMilliseconds(), 3);
+}
+// UTC, with a Z: the snapshot names
+function stampUtc(d) {
+  return d.getUTCFullYear() + pad(d.getUTCMonth() + 1) + pad(d.getUTCDate()) + '-' + pad(d.getUTCHours()) + pad(d.getUTCMinutes()) + pad(d.getUTCSeconds()) + '-' + pad(d.getUTCMilliseconds(), 3) + 'Z';
 }
 function parse(name) {
   const m = NAME_RE.exec(name);
   if (!m) return null;
-  const at = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6], +m[7]).getTime();
-  return { name, at, reason: m[8], nodes: +m[9], day: m[1] + m[2] + m[3] };
+  const f = [+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6], +m[7]];
+  const at = m[8] ? Date.UTC(f[0], f[1], f[2], f[3], f[4], f[5], f[6]) : new Date(f[0], f[1], f[2], f[3], f[4], f[5], f[6]).getTime();
+  return { name, at, reason: m[9], nodes: +m[10], day: stamp(new Date(at)).slice(0, 8) }; // day: in the PC's local time now
 }
 
 function create(env) {
@@ -60,7 +69,9 @@ function create(env) {
   // the newest auto/open snapshot is older than the interval (or there is none)
   function due(id) {
     const l = list(id).filter((x) => GROUP[x.reason] === 'routine');
-    return !l.length || Date.now() - l[0].at >= intervalMs;
+    if (!l.length) return true;
+    const age = Date.now() - l[0].at;
+    return age >= intervalMs || age < 0; // dated in the future: the clock went back - do not wait for it to catch up
   }
 
   // write one; returns its name, or null when it was the same as the newest of its group (or could not be written)
@@ -76,7 +87,7 @@ function create(env) {
     try {
       fs.mkdirSync(dir, { recursive: true });
       let t = Date.now(), name;
-      do { name = stamp(new Date(t++)) + '_' + reason + '_n' + Math.max(0, nodes | 0) + '.yjs'; } while (fs.existsSync(path.join(dir, name)));
+      do { name = stampUtc(new Date(t++)) + '_' + reason + '_n' + Math.max(0, nodes | 0) + '.yjs'; } while (fs.existsSync(path.join(dir, name)));
       const tmp = path.join(dir, name + '.tmp');
       fs.writeFileSync(tmp, buf);
       fs.renameSync(tmp, path.join(dir, name));
@@ -98,6 +109,10 @@ function create(env) {
       const keep = new Set(l.slice(0, keepRecent).map((x) => x.name));
       const days = new Set();
       for (const x of l) if (x.day >= dayMin && !days.has(x.day)) { days.add(x.day); keep.add(x.name); }
+      if (g === 'guard') { // the state before a big 「クリア」 outlives the small ones after it
+        let most = -1, n = 0;
+        for (const x of l) if (x.nodes > most && n < keepRecent) { most = x.nodes; n++; keep.add(x.name); }
+      }
       for (const x of l) if (!keep.has(x.name)) { try { fs.unlinkSync(path.join(dir, x.name)); } catch (e) { /* ignore */ } }
     }
   }
@@ -105,4 +120,4 @@ function create(env) {
   return { list, read, take, due, intervalMs, NAME_RE };
 }
 
-module.exports = { create, NAME_RE, stamp };
+module.exports = { create, NAME_RE, stamp, stampUtc, parse };
