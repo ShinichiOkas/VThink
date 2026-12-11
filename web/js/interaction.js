@@ -154,17 +154,6 @@ VT.Interaction.prototype.onDown = function (e) {
     return;
   }
   var h = this.hit(e.target);
-  if (h.kind === 'edge-end') { // drag a selected line's end handle onto another box: reconnect that end
-    var ed = app.model.edge(h.edgeId);
-    if (!ed || app.deniedByLock(h.edgeId)) { try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ } return; }
-    app.sel.only('edge', h.edgeId);
-    app.presence.acquire([h.edgeId], 'reconnect'); // others see the line as held (soft lock) until I let go
-    this.mode = 'reconnect';
-    this.drag = { edgeId: h.edgeId, end: h.end, startScreen: sp, moved: false };
-    app.ui.reconnect = { edgeId: h.edgeId, end: h.end };
-    app.requestRender();
-    return;
-  }
   if (h.kind === 'tins') { // "+" on a boundary: insert a row / column there (one atomic operation)
     try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     app.tableInsert(h.tableId, h.axis, h.idx);
@@ -321,25 +310,6 @@ VT.Interaction.prototype.onMove = function (e) {
     app.model.apply({ type: 'batch', ops: ops }); // one transaction: others see the group move as one
     var tg = app.dropTarget(d.mv, d.nodeId); // the group a drop here puts it in: highlighted
     app.ui.dropGroupId = tg !== 'root' ? tg : null;
-  } else if (this.mode === 'reconnect') {
-    var re = app.model.edge(d.edgeId);
-    if (!re) { this.cancel(); return; } // the line was deleted by someone else meanwhile
-    if (Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) >= this.LINK_MIN_PX) d.moved = true;
-    if (!d.moved) return;
-    var fixedEnd = d.end === 'from' ? re.to : re.from; // the end that stays
-    var fnode = app.model.node(fixedEnd.nodeId);
-    if (!fnode) return;
-    var rt = this.reconnectTarget(e, wp, fixedEnd.nodeId, re), rtarget = rt.id; // never the fixed end's own box (no loops)
-    app.ui.dropTargetId = rtarget;
-    app.ui.dropInnerId = rt.innerId || null; // the range of that node's text under the pointer (inner nodes)
-    app.ui.dropAnchor = rt.t != null ? null : rt.anchor; // a position along an edge (t) is not one of the 4 midpoint handles
-    var rtn = rtarget && app.model.node(rtarget);
-    var fixedPt = VT.Geo.endPoint(fnode, fixedEnd.anchor, rtn ? VT.Geo.refPoint(rtn, rt.anchor, rt.t) : wp, fixedEnd.t);
-    var freePt = rtn ? VT.Geo.endPoint(rtn, rt.anchor, VT.Geo.refPoint(fnode, fixedEnd.anchor, fixedEnd.t), rt.t) : wp;
-    if (rtn && rt.innerId) freePt = VT.Inner.borderPoint(app.model, rtn, rt.innerId, fnode) || freePt;
-    if (fixedEnd.anchorId) fixedPt = VT.Inner.borderPoint(app.model, fnode, fixedEnd.anchorId, rtn || wp) || fixedPt;
-    app.ui.tempLine = { x1: fixedPt.x, y1: fixedPt.y, x2: freePt.x, y2: freePt.y };
-    app.requestRender();
   } else if (this.mode === 'link') {
     var src = app.model.node(d.sourceId);
     if (!src) return;
@@ -387,8 +357,6 @@ VT.Interaction.prototype.onUp = function (e) {
     }
   } else if (mode === 'link') {
     this.finishLink(e, d, false);
-  } else if (mode === 'reconnect') {
-    this.finishReconnect(e, d);
   }
   app.requestRender();
 };
@@ -488,7 +456,6 @@ VT.Interaction.prototype.cancel = function () {
   this.app.ui.marquee = null;
   this.app.ui.dropAnchor = null;
   this.app.ui.dropInnerId = null;
-  if (mode === 'reconnect' && d) { this.app.ui.reconnect = null; this.app.presence.release(d.edgeId); }
   if (mode === 'move' && d) { this.app.presence.release(null, 'move'); this.app.abortMove(); }
   var M = VT.Interaction.modes[mode];
   if (M && M.cancel && d) M.cancel.call(this, d);
@@ -499,7 +466,6 @@ VT.Interaction.prototype.cancel = function () {
 // keep moving the rest. Nothing left -> stop the drag.
 VT.Interaction.prototype.dropFromGroup = function (nodeId) {
   var d = this.drag;
-  if (this.mode === 'reconnect' && d && d.edgeId === nodeId) { this.cancel(); return true; } // lost the line to someone else
   var M = VT.Interaction.modes[this.mode];
   if (M && M.holds && d && M.holds.call(this, d, nodeId)) { this.cancel(); return true; } // e.g. a table being resized was grabbed by someone else first
   if (this.mode !== 'move' || !d || !d.group) return false;
@@ -610,7 +576,7 @@ VT.Interaction.prototype.onKeyDown = function (e) {
   if (mod && ((z && e.shiftKey) || y)) { e.preventDefault(); app.redo(); return; }
   if (e.key === 'Escape' && this.mode === 'link' && this.drag && this.drag.sticky) { e.preventDefault(); this.cancel(); return; }
   var EM = VT.Interaction.modes[this.mode];
-  if (e.key === 'Escape' && (this.mode === 'reconnect' || (EM && EM.escCancels))) { e.preventDefault(); this.cancel(); return; } // put the end / the route back
+  if (e.key === 'Escape' && EM && EM.escCancels) { e.preventDefault(); this.cancel(); return; } // e.g. put the end / the route back
   app.history.mark(); // one key press = one undo step
   if (mod && e.code === 'KeyA') { e.preventDefault(); app.selectAll(); return; }
   // groups and avatars (stage 3); e.code so Shift does not change the key
@@ -864,5 +830,44 @@ VT.Interaction.defineMode('bend', {
   },
   end: function (e, d) { this.finishBend(d); },
   cancel: function (d) { this.app.ui.bend = null; this.app.presence.release(d.edgeId); }, // nothing was written yet
+  holds: function (d, id) { return d.edgeId === id; } // lost the line to someone else
+});
+
+// reconnect: an end handle of a selected line dragged onto another box (finishReconnect on release). Esc puts it back.
+VT.Interaction.defineMode('reconnect', {
+  hit: 'edge-end',
+  escCancels: true,
+  start: function (e, h) {
+    var app = this.app, ed = app.model.edge(h.edgeId);
+    if (!ed || app.deniedByLock(h.edgeId)) { try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ } return; }
+    app.sel.only('edge', h.edgeId);
+    app.presence.acquire([h.edgeId], 'reconnect'); // others see the line as held (soft lock) until I let go
+    this.mode = 'reconnect';
+    this.drag = { edgeId: h.edgeId, end: h.end, startScreen: this.screenPt(e), moved: false };
+    app.ui.reconnect = { edgeId: h.edgeId, end: h.end };
+    app.requestRender();
+  },
+  move: function (e, sp, wp, d) {
+    var app = this.app, re = app.model.edge(d.edgeId);
+    if (!re) { this.cancel(); return; } // the line was deleted by someone else meanwhile
+    if (Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) >= this.LINK_MIN_PX) d.moved = true;
+    if (!d.moved) return;
+    var fixedEnd = d.end === 'from' ? re.to : re.from; // the end that stays
+    var fnode = app.model.node(fixedEnd.nodeId);
+    if (!fnode) return;
+    var rt = this.reconnectTarget(e, wp, fixedEnd.nodeId, re), rtarget = rt.id; // never the fixed end's own box (no loops)
+    app.ui.dropTargetId = rtarget;
+    app.ui.dropInnerId = rt.innerId || null; // the range of that node's text under the pointer (inner nodes)
+    app.ui.dropAnchor = rt.t != null ? null : rt.anchor; // a position along an edge (t) is not one of the 4 midpoint handles
+    var rtn = rtarget && app.model.node(rtarget);
+    var fixedPt = VT.Geo.endPoint(fnode, fixedEnd.anchor, rtn ? VT.Geo.refPoint(rtn, rt.anchor, rt.t) : wp, fixedEnd.t);
+    var freePt = rtn ? VT.Geo.endPoint(rtn, rt.anchor, VT.Geo.refPoint(fnode, fixedEnd.anchor, fixedEnd.t), rt.t) : wp;
+    if (rtn && rt.innerId) freePt = VT.Inner.borderPoint(app.model, rtn, rt.innerId, fnode) || freePt;
+    if (fixedEnd.anchorId) fixedPt = VT.Inner.borderPoint(app.model, fnode, fixedEnd.anchorId, rtn || wp) || fixedPt;
+    app.ui.tempLine = { x1: fixedPt.x, y1: fixedPt.y, x2: freePt.x, y2: freePt.y };
+    app.requestRender();
+  },
+  end: function (e, d) { this.finishReconnect(e, d); },
+  cancel: function (d) { this.app.ui.reconnect = null; this.app.presence.release(d.edgeId); },
   holds: function (d, id) { return d.edgeId === id; } // lost the line to someone else
 });
