@@ -124,7 +124,7 @@ def run():
             check(pa.evaluate("g => VT.app.model.textOf(g)", g) == "no name", "group title is 'no name'")
             wait_js(pb, "() => Object.keys(VT.app.model.doc.nodes).length >= 10")
 
-            errs = [e for e in errors if "WebSocket" not in e]
+            errs = list(errors)  # the server is never stopped here: a WebSocket error is a real one
             check(not errs, f"no page errors: {errs}")
             print("\nALL STEPS PASSED")
             return 0

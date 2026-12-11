@@ -31,7 +31,8 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-from host import Host, join, reload
+from host import Host, console_text, join, reload
+from lib import quiet
 from stage1_smoke import OUT, check, step
 from stage3_attachments import drop_files, paste, png
 from stage3_groups import box, click_empty, wait_js
@@ -50,7 +51,7 @@ def shot(page, name):
 
 def watch_errors(page, who):
     page.on("pageerror", lambda e: errors.append(f"{who} pageerror: {e}"))
-    page.on("console", lambda m: errors.append(f"{who} console.{m.type}: {m.text}") if m.type == "error" else None)
+    page.on("console", lambda m: errors.append(f"{who} console.{m.type}: {console_text(m)}") if m.type == "error" else None)
 
 
 # ---- a probe server: any request that reaches it means an external reference was followed ----
@@ -367,7 +368,7 @@ def run():
             check(hn["h"] == 52, f"> 20 MB: the one-line file row ({hn['w']}x{hn['h']})")
             fh = face(pa, hn["id"])
             check(fh["thumb"] is None and not fh["img"], f"> 20 MB: no thumbnail {fh}")
-            time.sleep(1.0)
+            quiet(pa, 1000)  # a time.sleep would deliver no request event to the listener
             check(not [r for r in requests if hn["hash"] in r and "/blob/" in r], "the > 20 MB file was never fetched back for a picture")
             shot(pa, "05_fallback_rows")
 
@@ -423,7 +424,8 @@ def run():
             shot(pa, "07_after_reload")
 
             step("no browser errors, nothing ever reached the probe")
-            real = [e for e in errors if "Failed to load resource" not in e]
+            probe_selftest = f"[http://127.0.0.1:{pport}/selftest]"  # the positive control asks the probe on purpose: 404
+            real = [e for e in errors if not e.endswith(probe_selftest)]
             check(not real, f"no console errors / page errors: {real[:5]}")
             check(not Probe.hits, "probe server: 0 requests")
             print("\nALL OK", flush=True)

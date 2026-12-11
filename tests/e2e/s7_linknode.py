@@ -25,6 +25,7 @@ Run: .venv\\Scripts\\python tests/e2e/s7_linknode.py        Screenshots: tests/e
 import glob
 import http.server
 import json
+import re
 import os
 import shutil
 import socket
@@ -39,7 +40,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
 
-from host import Host, join, ROOT, NODE
+from host import Host, join, ROOT, NODE, restart_noise
 from stage1_smoke import OUT, check, step
 from stage3_groups import watch_errors, errors
 from ux_menu_groups import choose, rclick
@@ -686,7 +687,10 @@ def run():
     dirs = [d for d in profile_dirs() if d not in before_dirs]
     check(not left, f"no browser process of ours is left running ({left})")
     check(not dirs, f"no profile folder of ours is left in %TEMP% ({dirs})")
-    errs = [e for e in errors if "Failed to load resource" not in e]
+    # allowed: the hosts here are stopped with pages still open (the lost connection), and the guest Gina is refused on
+    # purpose (404: the picture of a private page, the settings API on the invitation listener); nothing else
+    gina_refused = re.compile(r"^Gina console\.error: .*status of 404 .*\[[^\]]*/(linkthumb/[0-9a-f]+\.png\?sheet=links|api/linkthumbs)\]$")
+    errs = [e for e in errors if not restart_noise(e) and not gina_refused.match(e)]
     check(not errs, f"no page errors: {errs}")
     srv.shutdown()
     shutil.rmtree(tmp, ignore_errors=True)

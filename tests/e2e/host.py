@@ -115,3 +115,17 @@ def restart_noise(msg):
     line for a fetch that was in flight / started just as the process was killed. That line is written by the
     browser itself (not catchable from page JS), so restart tests ignore exactly these and nothing else."""
     return "WebSocket" in msg or re.search(r"net::ERR_CONNECTION_(REFUSED|RESET|CLOSED)", msg) is not None
+
+
+def console_text(m):
+    """The text of a console message. The browser's own "Failed to load resource" line does not say which URL;
+    add it, so an error list can name the one URL a step may fail on (and a report shows what failed)."""
+    t = m.text
+    if "Failed to load resource" in t:
+        try:
+            url = (m.location or {}).get("url")
+        except Exception:
+            url = None
+        if url:
+            t += f" [{url}]"
+    return t
