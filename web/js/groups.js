@@ -21,19 +21,19 @@ VT.Groups = {
   // Effective parent of every node ('root' when the parent is missing, not a group, or
   // would make a cycle — concurrent reparenting can produce one).
   parents: function (nodes) {
-    var eff = {};
-    for (var id in nodes) {
-      var p = nodes[id].parentId;
+    var eff = {}, ids = Object.keys(nodes);
+    for (var i = 0; i < ids.length; i++) {
+      var id = ids[i], p = nodes[id].parentId;
       eff[id] = (p && p !== id && nodes[p] && nodes[p].type === 'group') ? p : 'root';
     }
-    // break cycles: walk up; a node that reaches itself is moved to root
-    for (var s in nodes) {
-      var seen = {}, cur = s;
-      while (cur !== 'root') {
-        if (seen[cur]) { eff[cur] = 'root'; break; }
-        seen[cur] = true;
-        cur = eff[cur];
-      }
+    // break cycles: in each cycle the group with the smallest id goes to the sheet, so every client cuts it the
+    // same way whatever order its nodes come in (review C-8). state: 1 = on the path being walked, 2 = done
+    var state = {};
+    for (var a = 0; a < ids.length; a++) {
+      var path = [], cur = ids[a];
+      while (cur !== 'root' && !state[cur]) { state[cur] = 1; path.push(cur); cur = eff[cur]; }
+      if (cur !== 'root' && state[cur] === 1) eff[path.slice(path.indexOf(cur)).sort()[0]] = 'root';
+      for (var b = 0; b < path.length; b++) state[path[b]] = 2;
     }
     return eff;
   },

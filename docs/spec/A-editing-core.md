@@ -22,7 +22,7 @@
 | 書き込みの口 | すべて `Model.apply(op)` の 1 か所（web/js/model.js:172）。1 回 = Yjs の 1 トランザクション（origin `VT.LOCAL`）。 |
 | op の一覧 | `batch` / `addContent` / `addNode` / `updateNode` / `setText` / `updateContent` / `removeNode` / `addEdge` / `updateEdge` / `reconnectEdge` / `removeEdge` / `clear` / `load`。表の op（`addTable` / `insertRow` / `insertCol` / `removeRow` / `removeCol` / `setColW` / `setRowH` / `setCell`）は `Table.applyOp` に回る（web/js/table.js:228）。 |
 | 属性の消し方 | patch の値が `null` ならその鍵を消す。「鍵が無い = 元の見た目」。古いシートはそのまま読める。 |
-| 読む側 | `model.doc` は Y.Doc の素の JSON の写し。トランザクションのたびに作り直す（`Table.deriveAll` → `Groups.layout` → アニメ → `Table.parts`）。 |
+| 読む側 | `model.doc` は Y.Doc の素の JSON の写し。トランザクションのたびに作り直す（`normalize` → `Table.deriveAll` → `dropLooseEdges` → `Groups.layout` → アニメ → `Table.parts`）。写しは同時編集で崩れた形を全員同じに整える（文書は書き換えない。保存・コピーは文書を読む）: 文字（content）が消えた箱には空の文字を当てる（`setText` / `updateContent` はそのとき文字を作り直して書く）、相手の無い線は写しから外す、行（列）が 0 の表は代わりの 1 行（1 列。id `r_fill` / `k_fill`）で描き、最初の書き込みでそれを本物にする、グループの親子の輪は id のいちばん小さいグループをシートへ出して切る。 |
 | 削除 | `removeNode` は、そのノードの線と、誰も使わなくなった content も消す。グループの中身は消さない。中身ごと消すのは `deleteSelection`（groups.js）。 |
 | 共同編集の守り | ソフトロック（awareness）。1 人が持つロックは 1 組（`move` / `edit` / `resize` / `rotate` / `reconnect` / `bend`。`rotate` はアイコンの回転〈§1.18〉、名札は「回転中」）。同時に取ったら clientID の小さい方が勝つ。負けた側はその操作を落とす（`app.onLockLost`、main.js:129）。`edit` は同じ content の化身すべてに広がる。 |
 
@@ -364,6 +364,7 @@
 - 確認済みなのは「ドラッグ中の keydown 1 回ごとに段が割れる」こと。押したままの修飾キーが OS のキーリピートで keydown を出し続け、ドラッグ中に何度も割れるのは**推定**（実機のキーリピートは試していない）。
 - 影響: 「1 ドラッグ = Ctrl+Z 1 回」が崩れる。ドラッグの途中で Shift を押す画像のリサイズ（縦横比を外す）・表のリサイズ（縦横比を保つ）がそのまま当たる。Shift や Alt（化身の引き出し、interaction.js:201）を押したままのドラッグもキーリピートで当たりうる。試験は Shift を 1 回だけ押すので見えない（tests/e2e/s6_image_resize.py:56）。
 - 推奨: `this.mode`（ドラッグ中）か `e.repeat` のときは mark しない。修飾キーだけの押下でも mark しない。
+- 状態: **一部直した**（2026-12-12、レビュー L6・A-11）。`interaction.js` の keydown は、ドラッグなどの操作の途中（`this.mode`）は Esc 以外を見ずに戻る（mark もしない・Enter / F2 で編集に入らない・Delete しない）。ほかの聞き手（styleops.js など）の mark はそのまま。試験 s8_key_gates。
 
 ### R3. 画像グループのリサイズ中に、他の人が中の印を動かせる（書き込みがぶつかる）
 
@@ -485,6 +486,7 @@
 - 根拠: interaction.js:671 はドラッグ中かどうかを見ない。
 - 影響: ドラッグの途中まで戻り、次の動きでまた書く。ロックは残る。
 - 推奨: `this.mode` のときは Undo を無視する。
+- 状態: **直した**（2026-12-12、レビュー L6）。ドラッグなどの途中は Esc 以外のキーを無視する（Ctrl+Z も）。
 
 ### R18. 箱やグループを動かしても、手で曲げた線の中継点は動かない
 
@@ -516,6 +518,7 @@
 - 根拠: `removeNode` は、そのとき誰も使っていない content を消す（model.js:162, 213〜）。同時に他の人が同じ content の化身を作ると、化身の content が無くなる。`setText` は content が無いと何もしない（model.js:207〜）。
 - 影響: まれ。化身が空の箱として残り、文字を打っても入らない。
 - 推奨: content を消すのをやめる（使われない content は保存のときに掃除する）、または content が無いノードの編集で content を作り直す。
+- 状態: **直した**（2026-12-12、レビュー L5・C-14）。写しは content の無い箱に空の文字を当て、`setText` / `updateContent` は content が無ければ作り直してから書く。消えた箱への線は写しから外す（§1.0「読む側」）。試験 tests/unit/model_normalize.test.js。
 
 ### R22. マインドマップで、木に入らない線は交差しうる
 

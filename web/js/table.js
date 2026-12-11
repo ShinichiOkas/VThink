@@ -33,6 +33,9 @@ VT.Table = {
   MAX_ROWS: 200, MAX_COLS: 60,
   COLORS: [['', 'なし'], ['#fff3b0', '黄'], ['#c9f0d8', '緑'], ['#cfe3ff', '青'], ['#ffd3d3', '赤'], ['#e6d5f7', '紫'], ['#e4e4e0', '灰']],
 
+  // the stand-in row / column a table with none is drawn with (model.js normalize; the same on every client)
+  FILL_ROW: 'r_fill', FILL_COL: 'k_fill',
+
   cellKey: function (rowId, colId) { return rowId + '|' + colId; },
   rowPid: function (tid, rowId) { return tid + '#r:' + rowId; },
   colPid: function (tid, colId) { return tid + '#c:' + colId; },
@@ -237,12 +240,27 @@ VT.Table = {
   applyOp: function (m, op) {
     var T = VT.Table, N = m.ynodes, C = m.ycontents, E = m.yedges, yn;
     function table() { return N.get(op.tableId); }
+    // the table's Y array / map `name`. Missing -> a new one. Not the Yjs type (a file or someone else's edit put a plain value
+    // there) -> the Yjs type again, holding what the plain list / object held (anything else is dropped).
     function sub(name, kind) {
-      var y = yn.get(name);
-      if (!y) { y = kind === 'array' ? new Y.Array() : new Y.Map(); yn.set(name, y); }
-      return y;
+      var y = yn.get(name), arr = kind === 'array';
+      if (arr ? y instanceof Y.Array : y instanceof Y.Map) return y;
+      var fresh = arr ? new Y.Array() : new Y.Map();
+      if (arr && Array.isArray(y)) fresh.push(y.filter(function (v) { return typeof v === 'string'; }));
+      else if (!arr && y && typeof y === 'object' && !Array.isArray(y)) {
+        Object.keys(y).forEach(function (k) { var v = y[k]; if (v === null || typeof v !== 'object') fresh.set(k, v); });
+      }
+      yn.set(name, fresh);
+      return fresh;
     }
     function indexOf(yarr, id) { return yarr.toArray().indexOf(id); }
+    // a table with no row / column is drawn with a stand-in (model.js normalize): the first write into the table makes it a
+    // real row / column first, so what is written lands where it is drawn (two doing it at once: the same id, uniq drops one)
+    function fillIn() {
+      var rows = sub('rows', 'array'), cols = sub('cols', 'array');
+      if (rows.length === 0) rows.push([T.FILL_ROW]);
+      if (cols.length === 0) cols.push([T.FILL_COL]);
+    }
     function dropEdges(test) {
       E.forEach(function (ye, eid) {
         var f = ye.get('from'), t = ye.get('to');
@@ -270,6 +288,7 @@ VT.Table = {
       case 'insertRow': case 'insertCol': {
         yn = table();
         if (!yn) return true;
+        fillIn();
         var isRow = op.type === 'insertRow', arr = sub(isRow ? 'rows' : 'cols', 'array'), id = isRow ? op.rowId : op.colId;
         if (indexOf(arr, id) >= 0) return true;
         arr.insert(Math.max(0, Math.min(op.index, arr.length)), [id]);
@@ -292,6 +311,7 @@ VT.Table = {
       case 'setColW': case 'setRowH': {
         yn = table();
         if (!yn) return true;
+        fillIn();
         var isH = op.type === 'setRowH', ym = sub(isH ? 'rowH' : 'colW'), rid = isH ? op.rowId : op.colId, val = Math.round(isH ? op.h : op.w);
         if (ym.get(rid) !== val) ym.set(rid, val);
         return true;
@@ -299,6 +319,7 @@ VT.Table = {
       case 'setCell': {
         yn = table();
         if (!yn) return true;
+        fillIn();
         var cells = sub('cells'), k = T.cellKey(op.rowId, op.colId), have = cells.get(k), yc2 = have && C.get(have);
         if (yc2) { if (yc2.get('text') !== op.text) yc2.set('text', op.text); }
         else if (op.text !== '') {
@@ -311,6 +332,7 @@ VT.Table = {
       case 'setCellColor': {
         yn = table();
         if (!yn) return true;
+        fillIn();
         var cc = sub('cellColor'), k2 = T.cellKey(op.rowId, op.colId);
         if (op.color) { if (cc.get(k2) !== op.color) cc.set(k2, op.color); } else if (cc.has(k2)) cc.delete(k2);
         return true;

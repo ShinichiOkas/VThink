@@ -116,9 +116,11 @@ VT.Presence.prototype.acquire = function (nodeIds, kind) {
   return got;
 };
 
-// Release everything I hold. With nodeId: only if that box is among what I hold.
-VT.Presence.prototype.release = function (nodeId) {
+// Release everything I hold. With nodeId: only if that box is among what I hold. With kind: only a lock of that
+// kind (the end of a drag lets go of its 'move' lock, never of an 'edit' lock taken meanwhile).
+VT.Presence.prototype.release = function (nodeId, kind) {
   if (!this.myLock || (nodeId && this.myLock.nodeIds.indexOf(nodeId) < 0)) return;
+  if (kind && this.myLock.kind !== kind) return;
   this.myLock = null;
   this.aw.setLocalStateField('lock', null);
 };

@@ -445,7 +445,7 @@ VT.Interaction.prototype.onUp = function (e) {
     if (d.right && !d.moved && app.menus) app.menus.openFor(e, d.hit); // right click without movement
   } else if (mode === 'move') {
     app.ui.guides = [];
-    app.presence.release();
+    app.presence.release(null, 'move');
     if (!d.moved) {
       app.abortMove();
       if (d.altAvatar) { // Alt+click without a drag: no avatar after all
@@ -460,12 +460,12 @@ VT.Interaction.prototype.onUp = function (e) {
       app.endMove(d.mv);
     }
   } else if (mode === 'resize') {
-    app.presence.release();
+    app.presence.release(null, 'resize');
     app.ui.resizeTip = null;
     if (d && d.autoFix && d.moved) app.toast('枠を手動サイズにしました（「枠を自動サイズに戻す」で戻せます）');
     if (d && d.fixFlag && d.moved) app.toast('メモを手動サイズにしました（右クリック「自動サイズに戻す」で戻せます）');
   } else if (mode === 'rotate') {
-    app.presence.release();
+    app.presence.release(null, 'rotate');
     app.ui.resizeTip = null;
   } else if (mode === 'tresize') {
     this.endTableResize();
@@ -538,7 +538,7 @@ VT.Interaction.prototype.finishLink = function (e, d, sticky) {
   app.ui.dropTargetId = null;
   app.ui.dropAnchor = null;
   app.ui.dropInnerId = null;
-  if (target) {
+  if (target && (sticky || d.moved)) { // a plain click on a handle (no movement) draws nothing (review A-3)
     app.connect(d.sourceId, target, lt.anchor, undefined, d.sourceInner, lt.innerId); // dropped on a handle -> fixed anchor, else 'auto'; on a range of its text -> that range
   } else if (d.moved) {
     // a box pulled out of a box of a radial/tree/grid group joins that group (the layout places it)
@@ -578,16 +578,16 @@ VT.Interaction.prototype.cancel = function () {
   this.app.ui.dropInnerId = null;
   if (mode === 'reconnect' && d) { this.app.ui.reconnect = null; this.app.presence.release(d.edgeId); }
   if (mode === 'bend' && d) { this.app.ui.bend = null; this.app.presence.release(d.edgeId); } // nothing was written yet
-  if (mode === 'move' && d) { this.app.presence.release(); this.app.abortMove(); }
+  if (mode === 'move' && d) { this.app.presence.release(null, 'move'); this.app.abortMove(); }
   if (mode === 'tresize' && d) this.cancelTableResize(d);
   if (mode === 'rotate' && d) { // lost the lock to someone else: put the angle back
-    this.app.presence.release();
+    this.app.presence.release(null, 'rotate');
     this.app.ui.resizeTip = null;
     var rn0 = this.app.model.node(d.nodeId);
     if (d.moved && rn0) this.app.model.apply({ type: 'updateNode', id: d.nodeId, patch: VT.Rotate.patch(rn0, d.rect, d.start, d.start) });
   }
   if (mode === 'resize' && d) { // lost the lock to someone else (or the picture is gone): put the size back
-    this.app.presence.release();
+    this.app.presence.release(null, 'resize');
     this.app.ui.resizeTip = null;
     if (d.moved && this.app.model.node(d.nodeId)) {
       var back = { x: d.start.x - d.sdelta.x, y: d.start.y - d.sdelta.y, w: d.start.w, h: d.start.h };
@@ -705,6 +705,9 @@ VT.Interaction.prototype.onKeyDown = function (e) {
   var app = this.app;
   if (app.editor.isEditing()) return;
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  // during a gesture (dragging, resizing, drawing a line ...) only Esc counts: Enter / F2 would open an editor whose lock
+  // the release then drops, Delete would remove what is being dragged, an undo would run under it (review A-11)
+  if (this.mode && e.key !== 'Escape') { if (e.code === 'Space') e.preventDefault(); return; }
   var mod = e.ctrlKey || e.metaKey;
   var z = e.code === 'KeyZ' || e.key === 'z' || e.key === 'Z';
   var y = e.code === 'KeyY' || e.key === 'y' || e.key === 'Y';

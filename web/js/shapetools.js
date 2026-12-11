@@ -154,6 +154,8 @@ var VT = window.VT || (window.VT = {});
   }, true);
   window.addEventListener('keydown', function (e) {
     if (!tool || tool.kind === 'line' || app.editor.isEditing()) return;
+    var t = e.target; // typing in a field (the name dialog, a colour box ...): its own Enter / Backspace (review A-8)
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
     if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); finish(e); }
     else if (e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); tool.pts.pop(); draw(); }
   }, true);

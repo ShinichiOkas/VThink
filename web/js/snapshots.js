@@ -14,6 +14,7 @@ VT.snapshots = (function () {
   if (!app || !SH || !SH.ui) return null;
   var ui = SH.ui, el = ui.el;
   var N = {};
+  var SAVE_POLL_MS = 3000; // the host page asks whether this sheet's saves are failing
   var REASON = { auto: '自動', open: '開いたとき', clear: 'クリア・大量削除の直前', restore: '控えから戻す直前' };
 
   function pad(n) { return (n < 10 ? '0' : '') + n; }
@@ -150,9 +151,34 @@ VT.snapshots = (function () {
   whenSynced(function () {
     fetch('/api/share/state', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
       if (!j || j.role !== 'host') return null;
+      setInterval(checkSave, SAVE_POLL_MS);
       return N.list();
     }).then(function (j) { if (j && j.notice) showNotice(j.notice); }, function () { /* no notice */ });
   });
+
+  // ---------------------------------------------------------------- the notice: this sheet cannot be saved right now (S-04)
+  // The host's server tries a failed save again by itself; while it keeps failing, the host page's /api/ping lists the sheet
+  // (server/sheetstore.js saveState). This notice stays while it is listed and goes away by itself once a save works.
+  function checkSave() {
+    fetch('/api/ping', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (p) {
+      var list = p && p.save && p.save.failing || [], f = null;
+      for (var i = 0; i < list.length; i++) if (list[i].sheet === app.sheet) f = list[i];
+      showSaveTrouble(f);
+    }, function () { /* the server is away: the connection status says so */ });
+  }
+  function showSaveTrouble(f) {
+    var box = document.getElementById('save-notice');
+    if (!f) { if (box && box.parentNode) box.parentNode.removeChild(box); return; }
+    if (!box) {
+      box = el('div', { id: 'save-notice', role: 'alert', style: 'position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:45;max-width:720px;background:#fdecea;border:1px solid #e0a39c;color:#7a1f16;border-radius:6px;padding:8px 12px;font-size:13px;line-height:1.5;box-shadow:0 2px 8px rgba(0,0,0,.12)' });
+      document.body.appendChild(box);
+    }
+    box.textContent = '';
+    box.appendChild(el('b', null, 'このシートを保存できていません。'));
+    box.appendChild(document.createTextNode('自動でやり直しています。保存できると、この知らせは消えます。'));
+    box.appendChild(el('br'));
+    box.appendChild(el('small', null, '失敗 ' + f.failures + ' 回（理由: ' + f.error + '）'));
+  }
 
   return N;
 })();
