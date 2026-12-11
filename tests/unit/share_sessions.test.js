@@ -237,7 +237,10 @@ async function main() {
       if (s5.open) {
         seen++;
         const r = await reach(s5.urls.reach);
-        if (r !== 200) bad++;
+        if (r !== 200) { // the switch may have happened between reading the state and asking: only a listener STILL named counts
+          const again = JSON.parse((await req(HOST_PORT, 'GET', '/api/share/state')).body);
+          if (again.open && again.urls && again.urls.reach === s5.urls.reach && (await reach(s5.urls.reach)) !== 200) bad++;
+        }
         if (s5.address === '127.0.0.2' && r === 200 && !s5.moveFails) { moved = s5; break; }
       }
       await sleep(100);
