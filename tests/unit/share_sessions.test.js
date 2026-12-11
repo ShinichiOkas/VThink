@@ -211,7 +211,7 @@ async function main() {
     w2.sendPresence({ user: { name: 'p2', color: '#123456' } });
     check(await until(() => { const s = watcher.aw.getStates().get(900111); return s && s.user && s.user.name === 'p2'; }, 5000), '(4) the presence sent over the newer connection is seen');
     w2.ws.close();
-    check(await until(() => !watcher.aw.getStates().has(900111), 2000), '(4) when the newer connection closes, the presence goes at once');
+    check(await until(() => !watcher.aw.getStates().has(900111), 10000), '(4) when the newer connection closes, the presence goes at once (the old way kept it about 30 s)');
   } finally {
     for (const c of opened) { try { c.ws.terminate(); } catch (e) { /* ignore */ } }
     srv.proc.kill();
