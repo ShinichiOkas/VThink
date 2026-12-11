@@ -30,6 +30,8 @@ VT.SaveLoad = (function () {
   var HASH_RE = /^[0-9a-f]{64}$/;
   var BAD_KEYS = { '__proto__': 1, 'constructor': 1, 'prototype': 1 };
   var Ent = VT.Entity, TEXT_KEYS = Ent.TEXT_KEYS, remapDeep = Ent.remapDeep, b64 = Ent.b64, unb64 = Ent.unb64; // entity.js
+  // One Y.Map entry <-> a plain object (+ "$y" naming nested Yjs types; a table's parts are always Yjs types): entity.js
+  var entityOf = Ent.entityOf, toYEntity = Ent.toYEntity;
 
   // ---------------------------------------------------------------- writing
   function plain(v) { return v === undefined ? null : JSON.parse(JSON.stringify(v)); }
@@ -38,20 +40,6 @@ VT.SaveLoad = (function () {
     var out = {};
     Object.keys(o).sort().forEach(function (k) { out[k] = o[k]; });
     return out;
-  }
-
-  // One Y.Map entry -> a plain object (+ "$y" when it holds nested Yjs types)
-  function entityOf(ym) {
-    var o = {}, y = null;
-    ym.forEach(function (v, k) {
-      if (v instanceof Y.Array) { o[k] = v.toJSON(); (y = y || {})[k] = 'array'; }
-      else if (v instanceof Y.Map) { o[k] = v.toJSON(); (y = y || {})[k] = 'map'; }
-      else if (Y.Text && v instanceof Y.Text) { o[k] = v.toString(); (y = y || {})[k] = 'text'; }
-      else if (v !== undefined) o[k] = plain(v);
-    });
-    o = sortedObj(o);
-    if (y) o.$y = sortedObj(y);
-    return o;
   }
 
   function entitiesOf(ymap) {
@@ -354,21 +342,7 @@ VT.SaveLoad = (function () {
     return { file: { sheetName: sheetName, savedAt: typeof d.savedAt === 'string' ? d.savedAt : '', settings: obj, styles: sty, maps: maps, nodes: nodes, contents: contents, edges: edges, attachments: attachments }, repaired: repaired, dropped: dropped };
   }
 
-  // ---------------------------------------------------------------- writing into the sheet
-  // plain entity -> Y.Map (nested Yjs types from "$y")
-  function toYEntity(e) {
-    var y = e.$y || {}, m = new Y.Map();
-    Object.keys(e).forEach(function (k) {
-      if (k === '$y' || e[k] === undefined) return;
-      var v = e[k], t = y[k];
-      if (t === 'array' && Array.isArray(v)) { var ya = new Y.Array(); ya.push(v); m.set(k, ya); }
-      else if (t === 'map' && v && typeof v === 'object' && !Array.isArray(v)) { var ym = new Y.Map(); Object.keys(v).forEach(function (kk) { if (!BAD_KEYS[kk]) ym.set(kk, v[kk]); }); m.set(k, ym); }
-      else if (t === 'text' && typeof v === 'string') { var yt = new Y.Text(); yt.insert(0, v); m.set(k, yt); }
-      else m.set(k, v);
-    });
-    return m;
-  }
-
+  // ---------------------------------------------------------------- writing into the sheet (toYEntity: entity.js)
   // Add-mode id remap: remapDeep (entity.js) replaces strings equal to an old node / content / edge id (or a table part id "<node>#...");
   // free text is left alone.
 

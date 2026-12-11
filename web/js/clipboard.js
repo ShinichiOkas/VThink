@@ -26,31 +26,8 @@ VT.Clipboard = (function () {
   var EMBED_ONE = 4 * 1024 * 1024, EMBED_ALL = 12 * 1024 * 1024; // attachments embedded in the clipboard text
   var HASH_RE = /^[0-9a-f]{64}$/;
   var Ent = VT.Entity, remapDeep = Ent.remapDeep, b64 = Ent.b64, unb64 = Ent.unb64; // entity.js
-
-  // ---------------------------------------------------------------- plain <-> Yjs entities (same shape as saveload.js)
-  function entityOf(ym) {
-    var o = {}, y = null;
-    ym.forEach(function (v, k) {
-      if (v instanceof Y.Array) { o[k] = v.toJSON(); (y = y || {})[k] = 'array'; }
-      else if (v instanceof Y.Map) { o[k] = v.toJSON(); (y = y || {})[k] = 'map'; }
-      else if (Y.Text && v instanceof Y.Text) { o[k] = v.toString(); (y = y || {})[k] = 'text'; }
-      else if (v !== undefined) o[k] = v === null ? null : JSON.parse(JSON.stringify(v));
-    });
-    if (y) o.$y = y;
-    return o;
-  }
-  function toYEntity(e) {
-    var y = e.$y || {}, m = new Y.Map();
-    Object.keys(e).forEach(function (k) {
-      if (k === '$y' || e[k] === undefined) return;
-      var v = e[k], t = y[k];
-      if (t === 'array' && Array.isArray(v)) { var ya = new Y.Array(); ya.push(v); m.set(k, ya); }
-      else if (t === 'map' && v && typeof v === 'object' && !Array.isArray(v)) { var ym = new Y.Map(); Object.keys(v).forEach(function (kk) { ym.set(kk, v[kk]); }); m.set(k, ym); }
-      else if (t === 'text' && typeof v === 'string') { var yt = new Y.Text(); yt.insert(0, v); m.set(k, yt); }
-      else m.set(k, v);
-    });
-    return m;
-  }
+  // plain <-> Yjs entities: the same as saving / loading (entity.js; keys sorted, a table's parts always Yjs types)
+  var entityOf = Ent.entityOf, toYEntity = Ent.toYEntity;
   function clone(v) { return v === undefined ? v : JSON.parse(JSON.stringify(v)); }
   function strHash(s) { var h = 5381, i; for (i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return s.length + ':' + h; }
 
