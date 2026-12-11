@@ -18,6 +18,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const Y = require('yjs');
+const sheetData = require('./sheetdata'); // a sheet's saved form
 
 const HASH_RE = /^[0-9a-f]{64}$/;
 const MAX_STATE_BYTES = 256 * 1024 * 1024;
@@ -123,10 +124,8 @@ function create(env) {
     const id = SHEET_RE.test(title) && !RESERVED.test(title) && !taken.has(title.toLowerCase()) ? title : idFor(title, taken);
     let state;
     if (body.length) {
-      const doc = new Y.Doc();
-      try { Y.applyUpdate(doc, new Uint8Array(body)); } catch (e) { throw httpErr(400, 'bad sheet data'); }
-      state = Y.encodeStateAsUpdate(doc); // normalised: what the server itself would have written
-      doc.destroy();
+      try { state = sheetData.normalise(new Uint8Array(body)); } // normalised: what the server itself would have written
+      catch (e) { throw httpErr(400, 'bad sheet data'); }
     } else {
       const doc = new Y.Doc(); state = Y.encodeStateAsUpdate(doc); doc.destroy();
     }

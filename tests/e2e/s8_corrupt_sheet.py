@@ -6,7 +6,10 @@
      - she draws a box: the sheet is saved to a NEW broken.yjs, the kept original is still byte-for-byte the cut file
   3. the notice's 「控えから戻す…」 opens the snapshot list; 「戻す」 brings the 3 boxes back; 「閉じる」 hides the notice and it does not
      come back on reload
-  4. a file of plain garbage (not Yjs at all) is treated the same way
+  4. an update whose earlier part never reached the server, then a real edit (saved): after a restart the sheet opens with
+     everything and no notice. A file an older version wrote with such a part opens with what can be read, a notice says so,
+     the original is kept as <id>.corrupt-<time>.yjs, and after the next restart nothing more is set aside (S6 of the review)
+  4b. a file of plain garbage (not Yjs at all) is treated the same way as the cut file
   5. a broken file that cannot even be moved aside (another program holds it open): the notice says the changes will NOT be saved,
      and after an edit the file is still untouched
 
@@ -30,6 +33,39 @@ from stage1_smoke import OUT, check, step
 from stage3_groups import errors, make_box, watch_errors
 
 WORDS = ["one", "two", "three"]
+
+# a page makes two changes in a copy of the sheet and sends only the second (its earlier part never reaches the server)
+SEND_SECOND_ONLY = """async () => {
+  const d = new Y.Doc();
+  Y.applyUpdate(d, Y.encodeStateAsUpdate(VT.app.ydoc));
+  const ups = [];
+  d.on('update', (u) => ups.push(u));
+  d.getMap('s8').set('a', 1);
+  d.getMap('s8').set('b', 2);
+  const u = ups[1], head = [0, 2]; // sync message, update
+  let n = u.length;
+  while (n > 127) { head.push((n & 127) | 128); n = Math.floor(n / 128); }
+  head.push(n);
+  const msg = new Uint8Array(head.length + u.length); msg.set(head); msg.set(u, head.length);
+  const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/' + VT.app.sheet);
+  ws.binaryType = 'arraybuffer';
+  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+  ws.send(msg);
+  await new Promise((r) => setTimeout(r, 300));
+  ws.close();
+  return true;
+}"""
+
+# the sheet as an older version could have saved it: everything + such a second change whose earlier part is missing
+OLDER_FILE = """() => {
+  const d = new Y.Doc();
+  Y.applyUpdate(d, Y.encodeStateAsUpdate(VT.app.ydoc));
+  const ups = [];
+  d.on('update', (u) => ups.push(u));
+  d.getMap('s8').set('a', 1);
+  d.getMap('s8').set('b', 2);
+  return Array.from(Y.mergeUpdates([Y.encodeStateAsUpdate(VT.app.ydoc), ups[1]]));
+}"""
 
 
 def shot(page, name):
@@ -114,6 +150,51 @@ def run():
             check(pa.locator("#sheet-notice").count() == 0, "no notice after closing it and reloading")
             check(texts(pa) == sorted(WORDS + ["four"]), "the restored drawing stays")
             pa.close()
+
+            step("an update that depends on an earlier one never sent, then a real edit: after a restart the sheet opens with everything")
+            pw = ctx.new_page(); watch_errors(pw, "waits")
+            join(pw, host.sheet_url("waits"), "Alice")
+            for i, w in enumerate(["alpha", "beta"]):
+                make_box(pw, 300 + i * 220, 300, w)
+                time.sleep(0.6)
+            pw.evaluate(SEND_SECOND_ONLY)
+            time.sleep(0.5)
+            make_box(pw, 300, 550, "gamma")  # a real edit: the sheet is saved
+            time.sleep(1.0)
+            pw.close()
+            host.stop(); host.start()
+            pw = ctx.new_page(); watch_errors(pw, "waits")
+            join(pw, host.sheet_url("waits"), "Alice")
+            pw.wait_for_function("() => Object.keys(VT.app.model.doc.nodes).length >= 3", timeout=30000)
+            time.sleep(1.5)
+            check(texts(pw) == ["alpha", "beta", "gamma"], f"reopened with everything: {texts(pw)}")
+            check(pw.locator("#sheet-notice").count() == 0, "no notice: the file was complete")
+            check(not list(sd.glob("waits.corrupt-*")), "nothing was set aside")
+            shot(pw, "waits")
+
+            step("a file an older version wrote with such parts in it opens with what can be read, and the original is kept")
+            older = bytes(pw.evaluate(OLDER_FILE))
+            pw.close()
+            host.stop()
+            (sd / "older.yjs").write_bytes(older)
+            host.start()
+            po = ctx.new_page(); watch_errors(po, "older")
+            join(po, host.sheet_url("older"), "Alice")
+            t = notice(po)
+            ko = sorted(sd.glob("older.corrupt-*.yjs"))
+            check(len(ko) == 1 and ko[0].name in t and "一部を読めませんでした" in t and "読めた中身で開いています" in t, f"notice: {t!r} kept: {[p.name for p in ko]}")
+            check(ko[0].read_bytes() == older, "the kept copy is the original, byte for byte")
+            check(texts(po) == ["alpha", "beta", "gamma"], f"opened with what can be read: {texts(po)}")
+            shot(po, "older")
+            po.close()
+            host.stop(); host.start()
+            po = ctx.new_page(); watch_errors(po, "older")
+            join(po, host.sheet_url("older"), "Alice")
+            time.sleep(2.0)
+            check(po.locator("#sheet-notice").count() == 0, "after a restart: no notice (the file was written readable)")
+            check(len(list(sd.glob("older.corrupt-*.yjs"))) == 1, "after a restart: nothing more set aside")
+            check(texts(po) == ["alpha", "beta", "gamma"], f"after a restart: {texts(po)}")
+            po.close()
 
             step("a garbage file is kept aside the same way")
             (sd / "junk.yjs").write_bytes(b"this is not a VThink sheet at all \x00\x01\x02" * 10)
