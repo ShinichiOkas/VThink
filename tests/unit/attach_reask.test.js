@@ -81,6 +81,12 @@ async function main() {
     p.later(60 * 60 * 1000);
     const e2 = D.get(c2); await settle();
     check(e2.state === 'none' && p.asked.length === 3, '(2) a file that is not a document is not asked again (asked ' + p.asked.length + ')');
+    const c3 = { hash: HASH(6), name: 'c.md', mime: '' };
+    p.answer = () => ({ status: 403 });
+    D.get(c3); await settle();
+    p.later(60 * 60 * 1000);
+    const e3 = D.get(c3); await settle();
+    check(e3.state === 'none' && p.asked.length === 4, '(2) a refused fetch (403) is not asked again (asked ' + p.asked.length + ')');
   }
   // (3) thumbnails
   {

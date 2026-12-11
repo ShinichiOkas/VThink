@@ -91,7 +91,7 @@ VT.DocView = (function () {
         patch.srcdoc = s;
       } else patch.text = text;
       finish(entry, patch);
-    }, function () { failedFetch(entry); }).catch(function () { fail(entry); }); // (a failure after the fetch: not a document)
+    }, function (e) { failedFetch(entry, e); }).catch(function () { fail(entry); }); // (a failure after the fetch: not a document)
   }
   function finish(entry, patch) {
     Object.keys(patch).forEach(function (k) { entry[k] = patch[k]; });
@@ -100,7 +100,8 @@ VT.DocView = (function () {
   }
   function fail(entry) { finish(entry, { state: 'none' }); } // not a document (for good)
   // the fetch failed (the host was out of reach, a hiccup): no document for now, asked again after a while (B-13)
-  function failedFetch(entry) {
+  function failedFetch(entry, e) {
+    if (/^HTTP (400|403)$/.test(e && e.message)) return fail(entry); // refused (not this sheet's, a bad name): asking again changes nothing
     var wait = Math.min(D.RETRY_MAX_MS, D.RETRY_MS * Math.pow(2, entry.tries || 0));
     finish(entry, { state: 'none', again: Date.now() + wait, tries: (entry.tries || 0) + 1 });
     setTimeout(function () { if (VT.app) VT.app.requestRender(); }, wait + 50);

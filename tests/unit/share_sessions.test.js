@@ -182,7 +182,8 @@ async function main() {
     check(await until(() => ca.open, 5000), '(2) A is connected');
     ca.ws.close();
     await until(() => ca.closed, 5000);
-    await sleep(700); // A no longer counts (--share-live-ms 300)
+    const endA = Date.now() + 10000; // A no longer counts (--share-live-ms 300): wait until the host says nobody is here
+    while (Date.now() < endA && JSON.parse((await req(HOST_PORT, 'GET', '/api/share/state')).body).count !== 0) await sleep(100);
     const b = await enter(st);
     check(b.status === 302, '(2) B gets in while A is away (' + b.status + ')');
     const cb = client(sharePort(st), b.cookie); opened.push(cb);

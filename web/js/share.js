@@ -234,10 +234,11 @@ var VT = window.VT || (window.VT = {});
     if (!st.people.length) { ul.appendChild(el('li', { class: 'share-none' }, 'まだ誰も入っていません')); return; }
     st.people.forEach(function (p) {
       var li = el('li', { 'data-sid': p.sid });
+      var u = VT.Presence ? VT.Presence.cleanUser(p) : { name: String(p.name).slice(0, 24), color: '#888' }; // checked like every presence (C-10)
       var dot = el('span', { class: 'share-dot' });
-      dot.style.background = p.color;
+      dot.style.background = u.color;
       li.appendChild(dot);
-      li.appendChild(el('span', { class: 'share-pname' }, p.name));
+      li.appendChild(el('span', { class: 'share-pname' }, p.name === '（入室中）' ? p.name : u.name));
       li.appendChild(el('span', { class: 'share-pstate' }, p.connected ? '接続中' : '切断'));
       var k = el('button', { type: 'button', class: 'kick' }, '退出させる');
       k.addEventListener('click', function () { S.kick(p.sid).catch(function (e) { showError(e.message); }); });
@@ -357,6 +358,7 @@ var VT = window.VT || (window.VT = {});
       var st0 = S.state;
       if (st0 && st0.expiresAt && Date.now() + S.skew >= st0.expiresAt) { guestEnd(CODE_TEXT[4402]); return; } // the end is known without asking
       getState().then(function (st) {
+        if (guestUi.ended) return; // an answer that comes after the end changes nothing
         S.state = st;
         if (st.now) S.skew = st.now - Date.now();
         guestUi.tag.textContent = TAG_IN; guestUi.tag.classList.remove('warn'); guestUi.tag.removeAttribute('title');
