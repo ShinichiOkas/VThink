@@ -28,6 +28,7 @@ for _s in (sys.stdout, sys.stderr):
         pass
 
 from host import Host, join, restart_noise
+from lib import wait_page_saved
 from s6_invite import http_get, raw_get, start_via_ui, url_port
 from stage1_smoke import OUT, check, step
 from stage2_sync import wait_text
@@ -182,7 +183,7 @@ def run():
             pa.keyboard.press("Control+y")
             pb.wait_for_function("() => Object.keys(VT.app.model.doc.nodes).length === 7", timeout=30000)
             check(texts(pb) == texts(pa) and raw(pa) == before, "redone on both")
-            time.sleep(0.6)
+            wait_page_saved(host, page=pa)  # the host has written it (the file is read below, then the host is killed)
             pa.close(); pb.close(); ca.close(); cb.close()
 
             step("retention: old routine snapshots are pruned to 20 + one per day for 7 days; the clear one stays")

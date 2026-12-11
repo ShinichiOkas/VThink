@@ -129,3 +129,52 @@ test('C-9: a table left with no column keeps one in the mirror too', () => {
   assert.strictEqual(plain(A.model.doc.nodes.T._g.cols).length, 1);
   assert.deepStrictEqual(plain(B.model.doc.nodes.T._g.cols), plain(A.model.doc.nodes.T._g.cols));
 });
+
+// a table both people emptied (the same as above), ready for the next steps
+function emptied() {
+  const [A, B] = pair();
+  A.model.apply({ type: 'addTable', node: { id: 'T', parentId: 'root', contentId: 'cT', x: 0, y: 0 }, content: { id: 'cT', text: '' },
+    rows: ['r1', 'r2'], cols: ['k1', 'k2'], cells: {} });
+  syncNow(A, B);
+  A.model.apply({ type: 'removeRow', tableId: 'T', rowId: 'r1' });
+  B.model.apply({ type: 'removeRow', tableId: 'T', rowId: 'r2' });
+  syncNow(A, B);
+  return [A, B];
+}
+
+test('C-9: both write into the stand-in row at once: one row everywhere, and a removed row does not come back', () => {
+  const [A, B] = emptied();
+  const fill = A.VT.Table.FILL_ROW;
+  A.model.apply({ type: 'setCell', tableId: 'T', rowId: fill, colId: 'k1', text: 'from A' });
+  B.model.apply({ type: 'setCell', tableId: 'T', rowId: fill, colId: 'k2', text: 'from B' });
+  syncNow(A, B);
+  const rowsOf = (p) => plain(p.model.doc.nodes.T._g.rows);
+  assert.deepStrictEqual(rowsOf(A), [fill]);
+  assert.deepStrictEqual(rowsOf(B), [fill]);
+  assert.strictEqual(A.model.textOf(A.VT.Table.cellPid('T', fill, 'k1')), 'from A');
+  assert.strictEqual(A.model.textOf(A.VT.Table.cellPid('T', fill, 'k2')), 'from B');
+  // a second row, then the stand-in row is removed: it is gone everywhere (no copy of it is left over)
+  A.model.apply({ type: 'insertRow', tableId: 'T', index: 1, rowId: 'r3' });
+  A.model.apply({ type: 'removeRow', tableId: 'T', rowId: fill });
+  syncNow(A, B);
+  assert.deepStrictEqual(rowsOf(A), ['r3']);
+  assert.deepStrictEqual(rowsOf(B), ['r3']);
+});
+
+test('C-9: removing the stand-in row of a table with no row changes nothing', () => {
+  const [A] = emptied();
+  A.model.apply({ type: 'removeRow', tableId: 'T', rowId: A.VT.Table.FILL_ROW });
+  assert.strictEqual(A.model.ynodes.get('T').get('rows').length, 0);
+  assert.deepStrictEqual(plain(A.model.doc.nodes.T._g.rows), [A.VT.Table.FILL_ROW]);
+  assert.deepStrictEqual(plain(A.model.doc.nodes.T._g.cols), ['k1', 'k2']);
+});
+
+test('a box of a kind this version does not know, whose text is gone, is still read', () => {
+  const [A] = pair();
+  A.model.ynodes.set('z', A.VT.toYMap({ id: 'z', type: 'from-a-newer-version', parentId: 'root', contentId: 'cz', x: 0, y: 0, w: 80, h: 40 }));
+  A.model.ynodes.set('g', A.VT.toYMap({ id: 'g', type: 'group', parentId: 'root', contentId: 'cg', x: 0, y: 0, w: 80, h: 40 }));
+  assert.ok(A.model.doc.nodes.z && A.model.doc.contents.cz, 'the box and an empty text are in the mirror');
+  assert.ok(A.model.doc.nodes.g && A.model.doc.contents.cg);
+  A.model.apply({ type: 'setText', contentId: 'cz', text: 'hi' });
+  assert.strictEqual(A.model.textOf('z'), 'hi');
+});

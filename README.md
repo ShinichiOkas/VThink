@@ -308,13 +308,16 @@ data/
 
 `tests/e2e/*.py` は本物のブラウザ（Playwright の Chromium）で、本物のマウス・キー操作で通す。各試験は空きポートと一時フォルダで自分のサーバを立て（`--no-open`）、終わったら止める。利用者の `data/` やブラウザには触らない。画面の写真は `tests/e2e/out/`。
 
-1 本ずつ流す（全部を一度に流す仕組みは無い）。
+全部を流すのは `run_all.py`（単体を先に、e2e を 1 本ずつ別プロセス・期限つきで直列に。結果の表と落ちた本の出力の尻を出し、落ちた本があれば終了コード 1。本物の Office を起こす `s7_thumbs` は流さない。`--no-browser` で本物の Edge を起こす `s7_linknode` も外す。語を渡すと名前にその語を含む本だけ。各本の出力は `tests/e2e/out/run_all/`）。1 本だけなら、その本を直接流す。
 
 ```bat
 rem cmd
 set PYTHONUTF8=1
+.venv\Scripts\python tests\e2e\run_all.py
 .venv\Scripts\python tests\e2e\stage1_smoke.py
 ```
+
+新しい本は `tests/e2e/lib/` の `session()`（起動・全ページのエラー集め・後片付け）・`quiet()`（イベントを回す待ち）・`wait_page_saved()`（ホストのファイルがページの中身になるまで待つ。サーバーに問うのは `host.wait_saved()`）を使う（見本は `stage1_smoke.py`・`selftest_lib.py`）。
 
 ```powershell
 # PowerShell

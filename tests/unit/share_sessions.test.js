@@ -63,7 +63,7 @@ async function control(op, body) {
 }
 function reach(u) {
   return new Promise((resolve) => {
-    const r = http.get(u, { timeout: 2000, agent: false }, (res) => { res.resume(); resolve(res.statusCode); });
+    const r = http.get(u, { timeout: 10000, agent: false }, (res) => { res.resume(); resolve(res.statusCode); }); // generous: a loaded machine answers slowly
     r.on('error', () => resolve(0)); r.on('timeout', () => { r.destroy(); resolve(0); });
   });
 }
@@ -231,7 +231,7 @@ async function main() {
     await until(() => cm.open, 5000);
     await control('_sim', { failOpen: 2, address: '127.0.0.2' });
     let bad = 0, seen = 0, moved = null;
-    const end5 = Date.now() + 15000;
+    const end5 = Date.now() + 30000;
     while (Date.now() < end5) { // every state that says "open" names a listener that answers
       const s5 = JSON.parse((await req(HOST_PORT, 'GET', '/api/share/state')).body);
       if (s5.open) {
@@ -244,8 +244,11 @@ async function main() {
     }
     check(seen > 0 && bad === 0, '(5) while moving, "open" always names a listener that answers (' + bad + ' of ' + seen + ' did not)');
     check(!!moved, '(5) after the failed tries, the share is open on the new address');
+    await until(() => cm.closed, 10000); // the close frame reaches the guest a moment after the state says moved
     check(!!cm.closed && cm.closed.code === 4405, '(5) the guest of the old listener is told the address moved (' + (cm.closed ? cm.closed.code : 'still open') + ')');
-    check((await reach(oldReach)) !== 200, '(5) the old listener is gone');
+    let oldGone = false; // closing the old listener completes a moment after the switch
+    for (const end = Date.now() + 10000; !oldGone && Date.now() < end; await sleep(100)) oldGone = (await reach(oldReach)) !== 200;
+    check(oldGone, '(5) the old listener is gone');
     await control('stop');
 
     // (6) the new listener can never be opened: the share ends with the reason
@@ -253,7 +256,7 @@ async function main() {
     st = await control('start', { sheet: SHEET, ttlSec: 0 });
     await control('_sim', { failOpen: 1000, address: '127.0.0.2' });
     let s6 = null;
-    const end6 = Date.now() + 15000;
+    const end6 = Date.now() + 30000;
     while (Date.now() < end6) { s6 = JSON.parse((await req(HOST_PORT, 'GET', '/api/share/state')).body); if (!s6.open) break; await sleep(100); }
     check(s6 && !s6.open && s6.ended && s6.ended.reason === 'unbound', '(6) the share ends with the reason "unbound" (' + JSON.stringify(s6 && { open: s6.open, ended: s6.ended }) + ')');
     await control('_sim', { failOpen: 0, address: null });

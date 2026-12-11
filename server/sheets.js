@@ -164,7 +164,8 @@ function create(env) {
   // ---------------------------------------------------------------- snapshots ("控え", C-02) and the notice about a sheet (C-04)
   //   GET  /api/sheets/snapshots?id=<id>                  -> {id, snapshots: [{name, at, reason, nodes, size}], notice}
   //   GET  /api/sheets/snapshot?id=<id>&name=<name>       -> the snapshot's bytes (a whole Yjs state)
-  //   POST /api/sheets/snapshots/take?id=<id>             -> {name}   (reason 'restore': right before the host restores one)
+  //   POST /api/sheets/snapshots/take?id=<id>[&reason=replace] -> {name}   (reason 'restore': right before the host restores one;
+  //                                                        'replace': right before the host opens a file in place of the drawing)
   //   POST /api/sheets/notice/dismiss?id=<id>             -> {ok}
   // All need the control token (the host page only; the invitation listener has no route to /api/sheets*).
   function sheetId(url) {
@@ -186,7 +187,8 @@ function create(env) {
     'POST /api/sheets/snapshots/take': (req, res, url) => {
       const id = sheetId(url);
       if (!id || !env.sheetNotes) { json(res, 400, { error: 'bad sheet' }); return; }
-      json(res, 200, { name: env.sheetNotes.takeNow(id, 'restore') });
+      const reason = url.searchParams.get('reason') === 'replace' ? 'replace' : 'restore';
+      json(res, 200, { name: env.sheetNotes.takeNow(id, reason) });
     },
     'POST /api/sheets/notice/dismiss': (req, res, url) => {
       const id = sheetId(url);

@@ -299,9 +299,10 @@ VT.Table = {
         yn = table();
         if (!yn) return true;
         var isR = op.type === 'removeRow', arr2 = sub(isR ? 'rows' : 'cols', 'array'), id2 = isR ? op.rowId : op.colId;
-        var at = indexOf(arr2, id2);
-        if (at < 0 || arr2.length <= 1) return true; // never the last row / column
-        arr2.delete(at, 1);
+        // every copy of the id goes (two people made the same stand-in row real at once: see fillIn), never the last row / column
+        var all = arr2.toArray(), left = all.filter(function (x) { return x !== id2; });
+        if (left.length === all.length || !T.uniq(left).length) return true;
+        for (var at = all.length - 1; at >= 0; at--) if (all[at] === id2) arr2.delete(at, 1);
         dropEdges(function (nid) {
           var p = T.parse(nid);
           return !!p && p.tableId === op.tableId && (isR ? p.rowId === id2 : p.colId === id2);
