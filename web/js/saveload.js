@@ -286,14 +286,14 @@ VT.SaveLoad = (function () {
     var nIn = d.nodes || [], cIn = d.contents || [], eIn = d.edges || [];
     if (nIn.length + cIn.length + eIn.length > MAX_ENTITIES) throw ja('ファイルの中身が多すぎます（上限 ' + MAX_ENTITIES + ' 件）。');
     var repaired = 0, dropped = 0, i;
-    var contents = [], cById = {};
+    var contents = [], cById = Object.create(null); // id tables: own names only (the ids come from the file)
     for (i = 0; i < cIn.length; i++) {
       var c = cleanEntity(cIn[i], 'contents', i);
       if (cById[c.id]) { dropped++; continue; }
       if (typeof c.text !== 'string') { c.text = c.text == null ? '' : String(c.text); repaired++; }
       cById[c.id] = c; contents.push(c);
     }
-    var nodes = [], nById = {};
+    var nodes = [], nById = Object.create(null);
     for (i = 0; i < nIn.length; i++) {
       var n = cleanEntity(nIn[i], 'nodes', i);
       if (nById[n.id]) { dropped++; continue; }
@@ -326,7 +326,7 @@ VT.SaveLoad = (function () {
         n.$y = ok;
       }
     });
-    var edges = [], eById = {};
+    var edges = [], eById = Object.create(null);
     for (i = 0; i < eIn.length; i++) {
       var e = cleanEntity(eIn[i], 'edges', i);
       var f = e.from, t = e.to;
@@ -464,7 +464,7 @@ VT.SaveLoad = (function () {
   function applyImport(app, parsed, at) {
     var f = parsed.file, ydoc = app.ydoc, N = ydoc.getMap('nodes'), C = ydoc.getMap('contents'), E = ydoc.getMap('edges');
     var ystyles = ydoc.getMap('styles');
-    var map = {};
+    var map = Object.create(null); // old id -> new id (own names only: the ids come from the file)
     f.nodes.forEach(function (n) { map[n.id] = VT.newId('n'); });
     f.contents.forEach(function (c) { map[c.id] = VT.newId('c'); });
     f.edges.forEach(function (e) { map[e.id] = VT.newId('e'); });
