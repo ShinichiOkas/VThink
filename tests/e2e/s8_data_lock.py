@@ -26,7 +26,7 @@ for _s in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-from host import NODE, ROOT, Host, free_port, join, restart_noise
+from host import NODE, ROOT, Host, free_port, join, restart_noise, wait_saved
 from stage1_smoke import check, step
 from stage3_groups import errors, make_box, watch_errors
 
@@ -58,6 +58,7 @@ def run():
             step("host A runs; the lock names it")
             pa = ctx.new_page(); watch_errors(pa, "Alice")
             join(pa, host.sheet_url(SHEET), "Alice")
+            since = host.changes()
             make_box(pa, 300, 300, "on A")
             held = json.load(open(lock, encoding="utf-8"))
             check(held["pid"] == host.proc.pid and held["port"] == host.port and held.get("boot"), f"lock: {held}")
@@ -71,7 +72,7 @@ def run():
             check(not listening(port2), "nothing listens on the second port")
             check(listening(host.port), "A still answers")
             check(json.load(open(lock, encoding="utf-8"))["pid"] == host.proc.pid, "the lock still names A")
-            time.sleep(0.6)  # the box's save
+            wait_saved(host, since)  # the box is on disk before A is stopped hard
             pa.close()
 
             step("A is stopped hard: its lock stays; a new server takes it over and has the sheet")
