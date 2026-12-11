@@ -21,6 +21,7 @@ VT.Thumbs = (function () {
     BIG: { w: 220, h: 170 }, // size of a new file node that is expected to get a thumbnail
     caps: { office: {}, enabled: false, detected: false },
     cache: {},            // hash -> entry
+    RETRY_MS: 5000, RETRY_MAX_MS: 5 * 60 * 1000, // a 'none' that may change is asked again after 5 s, 10 s, 20 s ... at most every 5 minutes
     uid: 0
   };
   var OFFICE_KIND = {
@@ -80,7 +81,15 @@ VT.Thumbs = (function () {
     entry.id = ++T.uid;
     if (VT.app) VT.app.requestRender();
   }
-  function fail(entry) { done(entry, { state: 'none' }); }
+  function fail(entry) { done(entry, { state: 'none' }); } // this file gives no thumbnail (for good)
+  // no thumbnail FOR NOW: the fetch failed, or the host said no Office thumbnail (its settings / what it allows may change, F-11).
+  // Asked again after a while (B-13); `ticks`: also redraw then, so the card updates by itself.
+  function later(entry, ticks) {
+    var wait = Math.min(T.RETRY_MAX_MS, T.RETRY_MS * Math.pow(2, entry.tries || 0));
+    done(entry, { state: 'none', again: Date.now() + wait, tries: (entry.tries || 0) + 1 });
+    if (ticks) setTimeout(function () { if (VT.app) VT.app.requestRender(); }, wait + 50);
+  }
+  function failedFetch(entry) { later(entry, true); }
 
   // ---------- svg ----------
   // The ORIGINAL SVG, untouched, shown as a picture: the bytes become a Blob typed image/svg+xml and go to an <image> (the
@@ -115,7 +124,7 @@ VT.Thumbs = (function () {
       im.onload = function () { end(true); };
       im.onerror = function () { end(false); };
       im.src = url;
-    }).catch(function () { fail(entry); });
+    }, function () { failedFetch(entry); }).catch(function () { fail(entry); }); // (a failure after the fetch: no thumbnail)
   }
 
   // ---------- raster the host does not serve inline ----------
@@ -126,7 +135,7 @@ VT.Thumbs = (function () {
       im.onload = function () { done(entry, { state: 'ok', href: url, w: im.naturalWidth, h: im.naturalHeight }); };
       im.onerror = function () { URL.revokeObjectURL(url); fail(entry); };
       im.src = url;
-    }).catch(function () { fail(entry); });
+    }, function () { failedFetch(entry); }).catch(function () { fail(entry); }); // (a failure after the fetch: no thumbnail)
   }
 
   // ---------- text: the first lines ----------
@@ -156,7 +165,7 @@ VT.Thumbs = (function () {
       if (s.indexOf('\u0000') >= 0 || !s.trim()) return fail(entry);
       var lines = s.replace(/\r\n?/g, '\n').split('\n').slice(0, 16).map(function (l) { l = l.replace(/\t/g, '  '); return l.length > 56 ? l.slice(0, 55) + '…' : l; });
       done(entry, { state: 'ok', lines: lines });
-    }).catch(function () { fail(entry); });
+    }, function () { failedFetch(entry); }).catch(function () { fail(entry); }); // (a failure after the fetch: no thumbnail)
   }
 
   // ---------- video: the first frame ----------
@@ -186,7 +195,7 @@ VT.Thumbs = (function () {
         } catch (e) { end(null); }
       };
       v.src = url;
-    }).catch(function () { fail(entry); });
+    }, function () { failedFetch(entry); }).catch(function () { fail(entry); }); // (a failure after the fetch: no thumbnail)
   }
 
   // ---------- office: ask the host (it makes the PNG with its Office; 202 = coming, poll) ----------
@@ -197,8 +206,8 @@ VT.Thumbs = (function () {
       fetch(url).then(function (r) {
         if (r.status === 200) { done(entry, { state: 'ok', href: url }); return; }
         if (r.status === 202 && ++tries < 100) { setTimeout(ask, 1500); return; }
-        fail(entry);
-      }).catch(function () { if (++tries < 4) setTimeout(ask, 2000); else fail(entry); });
+        later(entry, false); // the host's "none" (not allowed / switched off / failed): asked again at a later draw
+      }).catch(function () { if (++tries < 4) setTimeout(ask, 2000); else failedFetch(entry); });
     }
     ask();
   }
@@ -206,14 +215,16 @@ VT.Thumbs = (function () {
   T.get = function (c) {
     if (!c || !c.hash) return null;
     var e = T.cache[c.hash], kind = T.kindOf(c);
-    if (e) return e;
+    if (e && !(e.again && Date.now() >= e.again)) return e;
+    var tries = e ? e.tries : 0;
     if (!kind) return (T.cache[c.hash] = { state: 'none', kind: null, id: ++T.uid });
     if (kind === 'office') {
       var ok = T.caps.detected && T.caps.enabled && T.caps.office[T.officeKind(c)];
       if (!T.caps.detected) return { state: 'pending', kind: kind, id: 0 }; // capabilities not known yet: not cached, asked again at the next draw
       if (!ok) return (T.cache[c.hash] = { state: 'none', kind: kind, id: ++T.uid });
     }
-    e = T.cache[c.hash] = { state: 'pending', kind: kind, id: ++T.uid };
+    // (asked again: it stays 'none' on the screen until the answer is in, no spinner each time)
+    e = T.cache[c.hash] = { state: e ? 'none' : 'pending', kind: kind, id: ++T.uid, tries: tries };
     ({ svg: loadSvg, raster: loadRaster, text: loadText, video: loadVideo, office: loadOffice })[kind](e, c);
     return e;
   };
