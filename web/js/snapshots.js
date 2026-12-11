@@ -121,10 +121,17 @@ VT.snapshots = (function () {
     if (document.getElementById('sheet-notice')) return;
     var box = el('div', { id: 'sheet-notice', role: 'alert', style: 'position:fixed;top:58px;left:50%;transform:translateX(-50%);z-index:45;max-width:820px;background:#fdecea;border:1px solid #e0a39c;color:#7a1f16;border-radius:6px;padding:8px 12px;font-size:13px;line-height:1.5;display:flex;gap:10px;align-items:flex-start;box-shadow:0 2px 8px rgba(0,0,0,.12)' });
     var text = el('div', { class: 'sheet-notice-text' });
-    text.appendChild(el('b', null, 'このシートのファイルを読めませんでした。'));
-    text.appendChild(document.createTextNode(nt.noSave
-      ? '空のシートとして開いています。元のファイルを移せなかったため、このシートの変更は保存しません（元のファイル ' + nt.file + ' はそのままです）。'
-      : '空のシートとして開いています。元のファイルは上書きせず、' + nt.file + ' として残しました。'));
+    if (nt.kind === 'incomplete') { // the file was read except for some parts (server/main.js): the sheet is open with what was read
+      text.appendChild(el('b', null, 'このシートのファイルの一部を読めませんでした。'));
+      text.appendChild(document.createTextNode(nt.noSave
+        ? '読めた中身で開いています。元のファイルの写しを残せなかったため、このシートの変更は保存しません（元のファイル ' + nt.file + ' はそのままです）。'
+        : '読めた中身で開いています。元のファイルは ' + nt.file + ' として残しました。'));
+    } else {
+      text.appendChild(el('b', null, 'このシートのファイルを読めませんでした。'));
+      text.appendChild(document.createTextNode(nt.noSave
+        ? '空のシートとして開いています。元のファイルを移せなかったため、このシートの変更は保存しません（元のファイル ' + nt.file + ' はそのままです）。'
+        : '空のシートとして開いています。元のファイルは上書きせず、' + nt.file + ' として残しました。'));
+    }
     text.appendChild(el('br'));
     text.appendChild(el('small', null, '控えがあれば ファイル ▾ > 控えから戻す… で戻せます。（読めなかった理由: ' + nt.error + '）'));
     box.appendChild(text);

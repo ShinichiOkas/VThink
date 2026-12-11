@@ -19,6 +19,7 @@
 | 共有（招待） | `server/share.js` | 共有中だけ、選んだ 1 つの NIC に 2 つ目の待ち受け（OS が選ぶポート）を開く。ゲスト用の入口、制御 API |
 | 添付の置き場 | `server/blobs.js` | 中身の SHA-256 を名前にしたファイル。1 つ 50 MB まで |
 | シートの一覧・作成 | `server/sheets.js` | 一覧・新規・複製・添付のコピー・控えの口（ホストの画面だけ） |
+| シートのファイルの形 | `server/sheetdata.js` | Y.Doc を書く（待ちの部品を除く）・読む（一部だけ読めるかを返す）。`main.js` と `sheets.js` が使う（2026-12-12） |
 | 控え（スナップショット） | `server/snapshots.js` | シートごとの控えを `<id>.history/` に書き、数を決めて古い物を消す（1.4） |
 | ゲストのファイル | `server/guestfiles.js` | 添付を上げたのがホストかゲストかの記録、ゲストのファイルのダウンロードへの写し（MOTW）、Office に渡してよいか（1.4・B §1.13） |
 | Office のサムネイル | `server/thumbs.js`・`tools/office-thumb.ps1` | ホスト PC の Office で PNG を作る |
@@ -101,7 +102,7 @@ data/
     <id>.meta.json                 {title}。題が id と違うときだけ
     <id>.blobs/<sha256>            添付。.up-* は受け取り中の一時ファイル
     <id>.history/<yyyymmdd-hhmmss-mmm>_<理由>_n<箱の数>.yjs   控え（その時点の全状態。下）
-    <id>.corrupt-<yyyymmdd-hhmmss>[-<n>].yjs                  読めなかった保存ファイルを移した物（下。シートの一覧には出ない）
+    <id>.corrupt-<yyyymmdd-hhmmss>[-<n>].yjs                  読めなかった保存ファイルを移した物・一部だけ読めたファイルの写し（下。シートの一覧には出ない）
   thumbs/
     <sha256>.png / <sha256>.fail   Office のサムネイル / 失敗の印（以後は試さない）
     link-<sha256(URL)>.png / .json リンクの絵とタイトル
@@ -111,9 +112,11 @@ data/
 ```
 
 - 保存: 変更から 200 ms 後に、全状態を `<id>.yjs.tmp` に書いて `<id>.yjs` へ名前を変える（`server/main.js:131-148`）。
+- **書くのは文書に入った物だけ**（2026-12-12、レビュー S6）: 前の部品がまだ届いていない update は Yjs が「待ち」（`pendingStructs` / `pendingDs`）としてメモリに持つ。保存・控え・新しいシート（複製など）のファイルには、待ちの部品を書かない（`server/sheetdata.js` `encode`・`normalise`）。待ちの部品は捨てずにメモリに残し、前の部品が届いて文書に入ったら、次の保存で書く（つなぎ直した直後の画面が、まだ送っていない変更より先に新しい変更を送る場合など）。受け口では断らない。
 - 終了: Ctrl+C・SIGTERM・`exit` で全シートを保存する（`server/main.js:337-350`）。
 - 読み込み: 最初に誰かがそのシートを開いたとき、ファイルから読む（`server/main.js:92-104`）。メモリからは下ろさない。
-- **読めないファイル**（2026-12-10、C-04）: 読み込みで例外が出るか、Yjs の欠けた部品が残る（`pendingStructs` / `pendingDs`）ときは、空のシートとして開くが、元のファイルを `<id>.corrupt-<時刻>.yjs` に移してから進む（同じ名前があれば `-2` から番号を付け、前に移した物を置き換えない）。移せなかったときは、そのシートをこの起動の間は保存しない（元のファイルに触らない）。ホストの画面には赤い知らせ（「このシートのファイルを読めませんでした。」・移した先・読めなかった理由・［控えから戻す…］［閉じる］）が出る。「閉じる」で知らせはこの起動の間出なくなる。ゲストの画面には出ない（`server/main.js` `keepCorruptAside`、`web/js/snapshots.js`、試験 `s8_corrupt_sheet`）。
+- **一部だけ読めるファイル**（2026-12-12、レビュー S6）: 読み込みで例外は出ないが、前の部品がファイルに無い部品が残る（前の版が書いた物）ときは、読めた中身で開く。その前に元のファイルを `<id>.corrupt-<時刻>.yjs` に**写し**（移さない）、読めた中身を `<id>.yjs` に書き直す（次の起動からは知らせが出ない）。写せなかったときは、この起動の間は保存しない。ホストの画面には赤い知らせ（「このシートのファイルの一部を読めませんでした。」「読めた中身で開いています。」・写した先）が出る（`server/main.js` `getSheet`・`keepCorruptAside` の `copy`、`web/js/snapshots.js`、試験 `s8_corrupt_sheet`・`tests/unit/sheet_save.test.js`）。
+- **読めないファイル**（2026-12-10、C-04）: 読み込みで例外が出るときは、空のシートとして開くが、元のファイルを `<id>.corrupt-<時刻>.yjs` に移してから進む（同じ名前があれば `-2` から番号を付け、前に移した物を置き換えない）。移せなかったときは、そのシートをこの起動の間は保存しない（元のファイルに触らない）。ホストの画面には赤い知らせ（「このシートのファイルを読めませんでした。」・移した先・読めなかった理由・［控えから戻す…］［閉じる］）が出る。「閉じる」で知らせはこの起動の間出なくなる。ゲストの画面には出ない（`server/main.js` `keepCorruptAside`、`web/js/snapshots.js`、試験 `s8_corrupt_sheet`）。
 - **控え**（2026-12-10、C-02。`server/snapshots.js`）: ホストのサーバが、シートの全状態を `<id>.history/` に書く。理由は 4 つ:
 
   | 理由 | いつ | 画面の表示 |
@@ -185,6 +188,7 @@ data/
 | シート id | 大文字・小文字を区別しない。既にある綴りが正、`/s/<別の綴り>` は 302 で正の綴りへ、`/ws/`・`?sheet=`・共有の開始も正の綴りに読み替える（2026-12-10、C-05） | `server/main.js` `canonSheet`、`server/share.js`、`server/sheets.js` |
 | 控えの間隔・残す数 | 編集中は 5 分ごと（`--snapshot-ms`）。「クリア」とみなすのは箱が全部、または 5 つ以上かつ半分以上消える変更。組ごとに新しい 20 件＋直近 7 日の各日の 1 件 | `server/main.js`（`MASS_DELETE_MIN`）、`server/snapshots.js` |
 | 読めない保存ファイル | 空で開き、元を `<id>.corrupt-<時刻>.yjs` に移す。移せなければ保存しない | `server/main.js` `keepCorruptAside` |
+| 一部だけ読める保存ファイル（待ちの部品が残る） | 読めた中身で開き、元を `<id>.corrupt-<時刻>.yjs` に写して、読めた中身で書き直す。写せなければ保存しない | `server/main.js` `getSheet`、`server/sheetdata.js` `read` |
 | ゲストのファイルの保存先 | `<ダウンロード>\VThink\<シート>\`（`VTHINK_GUEST_DOWNLOADS_DIR` か `guestDownloadsDir` で変える） | `server/guestfiles.js` |
 | 保存の置き場 | 作業ツリーの `data/` | `server/main.js:30` |
 | 招待中にホストが別シートへ | 共有は元のシートのまま | `docs/saveload-format.md:22` |

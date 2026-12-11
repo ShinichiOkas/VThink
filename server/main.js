@@ -93,6 +93,7 @@ const MAX_PENDING = 100000;  // updates kept since the last save (for the snapsh
 const snapshots = require('./snapshots').create({ SHEETS_DIR, SHEET_RE, intervalMs: opts.snapshotMs });
 snapshots.stamp = require('./snapshots').stamp;
 
+const sheetData = require('./sheetdata'); // a sheet's saved form: write / read
 const sheets = new Map(); // name -> Sheet
 
 function sheetFile(name) { return path.join(SHEETS_DIR, name + '.yjs'); }
@@ -117,17 +118,21 @@ function canonSheet(name) {
 // a file that cannot be read is NEVER opened as an empty sheet that the first edit would save over (C-04): it is moved aside to
 // <id>.corrupt-<time>.yjs (not a sheet name, so not listed) and the host page is told where it is. If it cannot even be moved,
 // the sheet is not saved at all this session (noSave) - the original stays untouched either way.
-function keepCorruptAside(name, file, err) {
+// copy: the file could be read except for parts that cannot be placed (kind 'incomplete'): the sheet opens with what was read, and
+// the original is copied (not moved) to the same kind of name first, so those bytes are kept before anything is written over them.
+function keepCorruptAside(name, file, err, copy) {
   const base = name + '.corrupt-' + snapshots.stamp(new Date()).replace(/-\d{3}$/, '');
   let keptAs = base + '.yjs';
   for (let i = 2; fs.existsSync(path.join(SHEETS_DIR, keptAs)); i++) keptAs = base + '-' + i + '.yjs'; // never replace an earlier kept file
-  const notice = { kind: 'corrupt', at: Date.now(), error: String(err && err.message || err), keptAs, file: path.join(SHEETS_DIR, keptAs), noSave: false };
-  try { fs.renameSync(file, notice.file); }
-  catch (e) {
-    console.error('could not move ' + file + ' aside: ' + e.message + ' (this sheet will not be saved this session)');
+  const notice = { kind: copy ? 'incomplete' : 'corrupt', at: Date.now(), error: String(err && err.message || err), keptAs, file: path.join(SHEETS_DIR, keptAs), noSave: false };
+  try {
+    if (copy) fs.copyFileSync(file, notice.file, fs.constants.COPYFILE_EXCL);
+    else fs.renameSync(file, notice.file);
+  } catch (e) {
+    console.error('could not ' + (copy ? 'copy ' : 'move ') + file + ' aside: ' + e.message + ' (this sheet will not be saved this session)');
     notice.keptAs = name + '.yjs'; notice.file = file; notice.noSave = true;
   }
-  console.error('failed to load ' + file + ': ' + notice.error + ' -> kept as ' + notice.file);
+  console.error((copy ? 'loaded only part of ' : 'failed to load ') + file + ': ' + notice.error + ' -> kept as ' + notice.file);
   return notice;
 }
 
@@ -135,19 +140,28 @@ function getSheet(name) {
   name = canonSheet(name);
   let s = sheets.get(name);
   if (s) return s;
-  let doc = new Y.Doc();
+  let doc = null;
   const file = sheetFile(name);
   let notice = null, loaded = null;
   if (fs.existsSync(file)) {
     try {
       loaded = fs.readFileSync(file);
-      Y.applyUpdate(doc, loaded);
-      if (doc.store.pendingStructs || doc.store.pendingDs) throw new Error('the data is incomplete (missing parts)');
+      const r = sheetData.read(loaded);
+      doc = r.doc;
+      if (r.incomplete) { // written by an older version: open what was read, keep the original, and write the readable form now
+        notice = keepCorruptAside(name, file, new Error('some parts could not be placed (their earlier parts are not in the file)'), true);
+        loaded = sheetData.encode(doc);
+        if (!notice.noSave) {
+          try { fs.writeFileSync(file + '.tmp', loaded); fs.renameSync(file + '.tmp', file); }
+          catch (e) { console.error('failed to save ' + file + ': ' + e.message); }
+        }
+      }
     } catch (e) {
-      doc.destroy(); doc = new Y.Doc(); loaded = null; // nothing half-read survives
+      doc = null; loaded = null; // nothing half-read survives
       notice = keepCorruptAside(name, file, e);
     }
   }
+  if (!doc) doc = new Y.Doc();
   const awareness = new awarenessProtocol.Awareness(doc);
   awareness.setLocalState(null); // the server is not a user
   const ynodes = doc.getMap('nodes');
@@ -212,7 +226,7 @@ function saveSheet(s) {
   const file = sheetFile(s.name), tmp = file + '.tmp';
   let state;
   try {
-    state = Y.encodeStateAsUpdate(s.doc);
+    state = sheetData.encode(s.doc);
     fs.writeFileSync(tmp, state);
     fs.renameSync(tmp, file);
   } catch (e) {
@@ -245,7 +259,7 @@ function snapshotBefore(s, nodesBefore) {
 // host page API (server/sheets.js): snapshots of a sheet + the notice about it
 function sheetState(id) {
   const s = sheets.get(id);
-  if (s) return { state: Y.encodeStateAsUpdate(s.doc), nodes: s.doc.getMap('nodes').size };
+  if (s) return { state: sheetData.encode(s.doc), nodes: s.doc.getMap('nodes').size };
   try {
     const buf = fs.readFileSync(sheetFile(id));
     const d = new Y.Doc(); Y.applyUpdate(d, buf); const n = d.getMap('nodes').size; d.destroy();
