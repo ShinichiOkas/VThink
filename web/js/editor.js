@@ -61,6 +61,8 @@ VT.Editor.prototype.warnOffline = function () {
 
 // field: which content key to edit (a class node has 'text' = name, 'props', 'ops'); default the main text
 VT.Editor.prototype.begin = function (nodeId, isNew, field) {
+  var n0 = this.app.model.node(nodeId), k0 = n0 && VT.Kinds.get(n0);
+  if (k0 && k0.beforeEdit && k0.beforeEdit(this.app, n0)) return; // the kind opens it its own way (imagegroup.js)
   if (this.isEditing()) this.commit();
   var n = this.app.model.node(nodeId); // a table's cell is a node too (derived part, table.js)
   if (!n) return;

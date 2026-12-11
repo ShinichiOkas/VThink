@@ -258,7 +258,7 @@ VT.SaveLoad = (function () {
     return o;
   }
 
-  var TABLE_ARRAYS = { rows: 1, cols: 1 }, TABLE_MAPS = { colW: 1, rowH: 1, cells: 1, cellColor: 1 };
+  var TABLE_SHAPE = Ent.TABLE_SHAPE; // a table's rows / cols are arrays, the rest maps (entity.js)
 
   // text -> {file: validated plain object, repaired: n, dropped: n}  or throws Error with .userMessage (Japanese)
   function parse(text) {
@@ -301,8 +301,8 @@ VT.SaveLoad = (function () {
       if (!n.$y && n.type === 'table') { // a hand-made table file without "$y": rows / cols are arrays, the rest maps
         var y = {};
         Object.keys(n).forEach(function (k) {
-          if (TABLE_ARRAYS[k] && Array.isArray(n[k])) y[k] = 'array';
-          else if (TABLE_MAPS[k] && n[k] && typeof n[k] === 'object' && !Array.isArray(n[k])) y[k] = 'map';
+          if (TABLE_SHAPE[k] === 'array' && Array.isArray(n[k])) y[k] = 'array';
+          else if (TABLE_SHAPE[k] === 'map' && n[k] && typeof n[k] === 'object' && !Array.isArray(n[k])) y[k] = 'map';
         });
         n.$y = y;
       }
@@ -620,10 +620,15 @@ VT.SaveLoad = (function () {
           return uploadAttachments(app, r.parsed.file.attachments, r.parsed.file.sheetName).then(function (n) {
             failed = n;
             // the sheet as it is now goes to the 控え first (the server cannot tell a replace by the same ids from edits).
-            // If that fails, nothing is replaced.
+            // If the host does not answer, nothing is replaced (the toast says so; the file itself was read).
             var now = counts();
-            return (now.nodes || now.edges) && VT.snapshots && VT.snapshots.take ? VT.snapshots.take('replace') : null;
-          }).then(function () {
+            if (!(now.nodes || now.edges) || !VT.snapshots || !VT.snapshots.take) return true;
+            return VT.snapshots.take('replace').then(function () { return true; }, function (e) {
+              app.toast('今の内容を控えにできなかったため、「' + r.name + '」で置き換えていません（' + (e && e.message || e) + '）');
+              return false;
+            });
+          }).then(function (ok) {
+            if (!ok) return false;
             applyReplace(app, r.parsed);
             fit();
             app.requestRender();

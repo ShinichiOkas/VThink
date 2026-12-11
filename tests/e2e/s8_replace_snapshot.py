@@ -3,6 +3,7 @@
 One host on a sheet:
   1. Three boxes; the sheet is saved as JSON (the file keeps the boxes' ids).
   2. Two more boxes are drawn and one of the three is renamed (the edits after saving).
+  2b. While the host does not answer the snapshot request, opening the file replaces nothing and the toast says so.
   3. The saved file is opened (replace, the confirm accepted): the drawing is the file's three boxes again.
   4. A 'replace' snapshot of the sheet before opening (5 boxes) is in the sheet's history and in the list of 控え; restoring it
      brings the edits back.
@@ -57,6 +58,17 @@ def run():
         }""")
         check(texts(page) == ["mon-b", "mon-c", "week-a", "week-d", "week-e"], "five boxes, one renamed")
         before = set(history(s.host))
+
+        step("2b. when the host does not take the snapshot, nothing is replaced and the toast says why")
+        s.errors.allow("ERR_FAILED|Failed to fetch|Failed to load resource", "step 2b stops the snapshot request on purpose")
+        page.route("**/api/sheets/snapshots/take*", lambda route: route.abort())
+        ok = page.evaluate("() => VT.saveload.openFile(new File([window.__rsFile], 'monday.vthink.json'))")
+        check(ok is False, f"not opened: {ok}")
+        check(texts(page) == ["mon-b", "mon-c", "week-a", "week-d", "week-e"], f"the drawing is as it was: {texts(page)}")
+        msg = page.evaluate("() => document.getElementById('toast').textContent")
+        check("控えにできなかった" in msg and "読み込めません" not in msg, f"the toast says the snapshot failed: {msg!r}")
+        shot(page, "s8rs_00_refused")
+        page.unroute("**/api/sheets/snapshots/take*")
 
         step("3. open the saved file (replace)")
         ok = page.evaluate("() => VT.saveload.openFile(new File([window.__rsFile], 'monday.vthink.json'))")
