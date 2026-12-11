@@ -232,6 +232,10 @@
 - 決まり: 1 回のドラッグ、1 回の編集、1 回のメニュー操作 = Undo 1 回。箱を作って文字を打つまでが 1 回。
 - 対象外: `settings`（新しい線の形）、`styles`（名前付きスタイル）、カメラ、選択。
 - Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z。Undo すると選択を外す。
+- 他の人の物を守る（2026-12-12、レビュー A-1＝C-2・プラン L4）: Undo／Redo の 1 歩を走らせる前に、その 1 歩が消す・変える物を調べる（history.js `vet`）。次のときはその 1 歩を走らせず、トーストで知らせる。
+  - 他の人がロック中（編集・移動・サイズ変更など）の箱・線・表の行・列・セルに触れる → 「〜さんが編集中のため元に戻せません」。この 1 歩は積み荷に残す（相手が手を離せば、もう一度 Ctrl+Z で戻せる。Delete と同じ）。
+  - 他の人が書いた物ごと消す（自分が作った箱に他の人が書いた文・動かした位置、他の人が付けた線・入れた箱・作った化身、自分が足した行・列に他の人が書いたセル）→ 「ほかの人が手を加えたため元に戻せません」。この 1 歩は積み荷から外す（他の人の書き込みは残り続けるので、残すと Ctrl+Z が先へ進めなくなる）。次の Ctrl+Z はその前の 1 歩を戻す。
+  - 誰も触っていない自分の物は、今までどおり戻る。試験: tests/unit/undo_guard.test.js（2 つの Y.Doc）、tests/e2e/s8_undo_guard.py（2 人の画面）。
 
 ### 1.17 キーボード
 
@@ -302,7 +306,7 @@
 | 機能 | 主なファイル | e2e 試験 |
 |---|---|---|
 | モデルの op・削除・付け替え | web/js/model.js:172-290 | stage1_smoke, stage2_sync, s6_edge_reconnect |
-| Undo | web/js/history.js、interaction.js:675、main.js（`app.undo`） | stage2_sync, ux_create, s6_style, s7_image_group, s7_shapes ほか多数 |
+| Undo | web/js/history.js、interaction.js:675、main.js（`app.undo`） | stage2_sync, ux_create, s6_style, s7_image_group, s7_shapes ほか多数。他の人の物を守る: s8_undo_guard、tests/unit/undo_guard.test.js |
 | パン・ズーム | interaction.js:129（パン）、:649（ホイール） | stage1_smoke, stage3_edges, s7_docview（ホイール）。**倍率の上限・下限の試験なし** |
 | 選択・範囲選択・スナップ | interaction.js:581, :598 | selection, ux_menu_groups |
 | ノードの種類の登録 | kinds.js, nodekinds.js, parts.js | s6_node_kinds, s7_memo_resize, s7_toolpalette, milestone_aidd |

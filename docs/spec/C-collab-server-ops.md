@@ -54,7 +54,8 @@
 
 - 形の詳細は `web/js/model.js:7-28` と `A-editing-core.md`。
 - 変更は `Model.apply(op)` だけを通る。自分の変更は origin `VT.LOCAL` の 1 トランザクション（`web/js/model.js:34`）。
-- Undo は `Y.UndoManager` で **自分の変更だけ**を戻す（`web/js/history.js:13-14`）。他の人の変更は戻せない。
+- Undo は `Y.UndoManager` で **自分の変更だけ**を戻す（`web/js/history.js`）。他の人の変更は戻せない。
+- 自分の 1 歩でも、他の人がロック中の物に触れるとき・他の人が書いた物ごと消すときは走らせず、トーストで知らせる（A §1.16「他の人の物を守る」）。ロックで断った 1 歩は残し、書き込みで断った 1 歩は積み荷から外す。
 - 同じ属性を同時に変えたら最後の書き込みが勝つ。別の属性は混ざる（spec 6）。
 
 プレゼンス（Yjs の awareness。保存しない）:
@@ -143,7 +144,7 @@ data/
 | できること | ホスト | ゲスト | 招待を知らない LAN の人 | 同じ PC の別サイト（ブラウザ） | 守り |
 |---|---|---|---|---|---|
 | 図を見る・描く・消す・クリア | ○ | ○ | × | × | 図の中は全員同じ権利。ゲストの「クリア」も効く |
-| 自分の変更を Ctrl+Z | ○ | ○ | — | — | 他人の変更は戻せない |
+| 自分の変更を Ctrl+Z | ○ | ○ | — | — | 他人の変更は戻せない。他人がロック中の物・他人が書いた物を消す 1 歩は**画面**が断る |
 | 他人のロックを無視して書く | × | × | — | — | **画面**（悪意ある画面なら書ける） |
 | シートの設定（新しい線の形）・名前付きスタイル | ○ | ○ | × | × | 図と同じ（Y.Doc） |
 | ファイルから開く（置き換え） | ○ | × | — | — | **画面**（`saveload.js:605-606`）。Y.Doc への書き込みなのでサーバは区別しない |
@@ -337,7 +338,7 @@ data/
 | 1 URL = 1 シート、id の規則 | `server/main.js:26,269-274`、`web/js/main.js:6-7` | `stage1_smoke` ほか全部 |
 | id の大文字小文字（正の綴り・302・一覧で 1 つ） | `server/main.js` `canonSheet`、`server/share.js`、`server/sheets.js`（`list`） | `s8_sheet_case`（ゲストを含む） |
 | Y.Doc の形・`apply` | `web/js/model.js:7-60,181-270` | `stage2_sync` ほか |
-| 自分の変更だけ Undo | `web/js/history.js:13-14` | `stage2_sync`（Bob の Ctrl+Z） |
+| 自分の変更だけ Undo | `web/js/history.js` | `stage2_sync`（Bob の Ctrl+Z）。他の人の物を守る: `s8_undo_guard`、`tests/unit/undo_guard.test.js` |
 | 同期（y-websocket 手順） | `server/main.js:84-209`、`web/js/main.js:38-39,161-164` | `stage2_sync` |
 | プレゼンス・ロック・取り合い | `web/js/presence.js:57-139`、`server/main.js:115-127,163-170` | `stage2_sync`（カーソル・ロック・切断で解除） |
 | 保存（200 ms・一時ファイル＋改名）・終了時の保存 | `server/main.js:131-155,337-350` | 各試験の「再起動で残る」 |

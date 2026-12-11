@@ -40,8 +40,22 @@ var VT = window.VT || (window.VT = {});
   app.presence = new VT.Presence(app, app.provider.awareness);
 
   // undo/redo: drop the edit box and any selection that may no longer exist
-  app.undo = function () { app.editor.commit(); app.sel.clear(); app.history.mark(); return app.history.undo(); };
-  app.redo = function () { app.editor.commit(); app.sel.clear(); app.history.mark(); return app.history.redo(); };
+  // A step that would remove / change what someone else holds or wrote does not run (history.js `vet`): say why.
+  app.history.heldBy = function (test) {
+    var locks = app.ui.locks || {}, me = app.presence.me();
+    for (var k in locks) if (locks[k].clientID !== me && test(k)) return locks[k];
+    return null;
+  };
+  function stepOrSay(which) {
+    app.editor.commit(); app.sel.clear(); app.history.mark();
+    var done = which === 'undo' ? app.history.undo() : app.history.redo();
+    var r = app.history.refused, word = which === 'undo' ? '元に戻せません' : 'やり直せません';
+    if (r && r.reason === 'lock') app.toast(r.who.name + ' さんが' + VT.lockWord(r.who.kind) + 'のため' + word);
+    else if (r) app.toast('ほかの人が手を加えたため' + word + '（この 1 歩は飛ばします）');
+    return done;
+  }
+  app.undo = function () { return stepOrSay('undo'); };
+  app.redo = function () { return stepOrSay('redo'); };
 
   var view = new VT.View(svg);
   app.view = view; // clipimage.js draws the selection once more (zoom 1, nothing selected) to make its picture
