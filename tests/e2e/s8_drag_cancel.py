@@ -162,7 +162,7 @@ def run():
 
         step("1f. a box of a grid group, Esc: drawn and stored positions and the group are as before")
         click_empty(page)
-        ks = [make_box(page, 950, 120, "k1"), make_box(page, 1100, 120, "k2"), make_box(page, 950, 230, "k3")]
+        ks = [make_box(page, 950, 120, "k1"), make_box(page, 1180, 330, "k2"), make_box(page, 1000, 420, "k3")]
         page.evaluate("ids => { VT.app.sel.clear(); ids.forEach(i => VT.app.sel.add('node', i)); VT.app.requestRender(); }", ks)
         page.keyboard.press("Control+g")
         gk = page.evaluate("id => VT.app.model.doc.nodes[id].parent", ks[0])
@@ -176,7 +176,8 @@ def run():
         quiet(page, 400)
         KS = "ids => ids.map(i => { const n = VT.app.model.doc.nodes[i]; return [n.x, n.y, n.sx, n.sy, n.parent]; })"
         k0 = page.evaluate(KS, ks)
-        rk = box(page, ks[0])
+        check(k0[1][0] != k0[1][2] or k0[1][1] != k0[1][3], f"the grid draws k2 away from its stored position: {k0[1]}")
+        rk = box(page, ks[1])
         page.mouse.move(rk["cx"], rk["cy"])
         page.mouse.down()
         page.mouse.move(rk["cx"] + 160, rk["cy"] + 140, steps=8)
