@@ -11,7 +11,7 @@ VT.installTables = function (app) {
   var T = VT.Table;
   function nodes() { return app.model.doc.nodes; }
   function table(tid) { var n = nodes()[tid]; return n && n.type === 'table' ? n : null; }
-  function gate(reason, item) { if (reason) { item.disabled = true; item.reason = reason; } return item; }
+  var gate = VT.gate; // web/js/commands.js
 
   // ---------- selection of parts ----------
   // Parts (row / column / cell) are selected like nodes: their ids live in ui.selection.nodes.

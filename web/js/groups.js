@@ -205,6 +205,7 @@ VT.installGroups = function (app) {
     app.sel.clear();
     ids.forEach(function (i) { if (nodes()[i]) app.sel.add('node', i); });
   }
+  app.selectNodes = sel;
 
   app.selectedNodeIds = function () {
     return app.sel.nodeIds().filter(function (i) { return nodes()[i]; });

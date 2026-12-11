@@ -172,7 +172,7 @@ VT.ImageGroup = (function () {
 
   // ---------- menus ----------
   function lockWhy(id) { var l = app.presence.lockedByOther(id); return l ? l.name + ' さんが操作中です' : null; }
-  function gate(why, item) { if (why) { item.disabled = true; item.reason = why; } return item; }
+  var gate = VT.gate; // web/js/commands.js
   function toolItems(why) {
     return [['draw-line', '直線を描く'], ['draw-polygon', '多角形を描く'], ['draw-polyline', '折れ線を描く']].map(function (t) {
       return gate(why, { key: 'imgg-' + t[0], label: t[1], action: function () {
