@@ -12,7 +12,8 @@ var VT = window.VT || (window.VT = {});
     4402: '共有の期限が切れました。ホストに新しいリンクを頼んでください。',
     4403: 'ホストが共有を終了しました。',
     4404: 'このリンクは無効になりました。ホストに新しいリンクを頼んでください。',
-    4405: 'ホストの接続先が変わりました。新しいリンクを受け取ってください。'
+    4405: 'ホストの接続先が変わりました。新しいリンクを受け取ってください。',
+    4406: '参加人数の上限に達しています。空きができたら、ページを読み込み直してください。'
   };
   var REASON_TEXT = { kicked: CODE_TEXT[4401], expired: CODE_TEXT[4402], ended: CODE_TEXT[4403], revoked: CODE_TEXT[4404], moved: CODE_TEXT[4405] };
   var S = VT.share = { state: null, role: null, skew: 0, ipNotice: null };
