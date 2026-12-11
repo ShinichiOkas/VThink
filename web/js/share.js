@@ -358,6 +358,7 @@ var VT = window.VT || (window.VT = {});
       var st0 = S.state;
       if (st0 && st0.expiresAt && Date.now() + S.skew >= st0.expiresAt) { guestEnd(CODE_TEXT[4402]); return; } // the end is known without asking
       getState().then(function (st) {
+        if (guestUi.ended) return; // an answer that comes after the end changes nothing
         S.state = st;
         if (st.now) S.skew = st.now - Date.now();
         guestUi.tag.textContent = TAG_IN; guestUi.tag.classList.remove('warn'); guestUi.tag.removeAttribute('title');

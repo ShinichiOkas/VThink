@@ -38,12 +38,14 @@ VT.Inner = (function () {
     OPEN.lastIndex = 0;
     while ((m = OPEN.exec(s))) {
       var id = m[1];
-      if (seen[id]) continue;
       var close = '{/@' + id + '}', list = closes[id], from = m.index + m[0].length, k = used[id] || 0, ci = -1;
-      if (list) { while (k < list.length && list[k] < from) k++; used[id] = k; if (k < list.length) ci = list[k]; }
+      if (list) { while (k < list.length && list[k] < from) k++; if (k < list.length) ci = list[k]; used[id] = ci < 0 ? k : k + 1; }
       if (ci < 0) continue;
-      seen[id] = true;
       tokens.push({ at: m.index, len: m[0].length }, { at: ci, len: close.length });
+      // the first pair of an id is the range; a later pair of the same id (pasted inside the same text) is drawn as plain
+      // text: its markers are taken out too, it is not a second range (review C-15)
+      if (seen[id]) continue;
+      seen[id] = true;
       pairs.push({ id: id, o: m.index + m[0].length, c: ci });
     }
     var out;
