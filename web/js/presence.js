@@ -59,6 +59,31 @@ VT.Presence.prototype.lockedByOther = function (nodeId) {
   return l && l.clientID !== this.me() ? l : null;
 };
 
+// The lock of someone else on any id that passes test(id), or null (the effective locks: avatars and synced
+// cells are already spread in by expand). Undo's guard (history.js `heldBy`) asks this.
+VT.Presence.prototype.heldWhere = function (test) {
+  var locks = this.app.ui.locks || {}, me = this.me();
+  for (var k in locks) if (locks[k].clientID !== me && test(k)) return locks[k];
+  return null;
+};
+
+// "May I change / remove `id`?" in one place: the lock of someone else on it or on what goes with it, or null.
+//   - the id itself (a box, a line, a part of a table; edit locks cover avatars and synced cells, see expand)
+//   - a table: any of its rows / columns / cells (someone typing in a cell)
+//   - opts.inside: for a group, everything inside it, tables inside it included (deleting / cutting a group)
+//   - opts.parts === false: the parts of tables do not count (moving / aligning: a cell being typed in does not stop it)
+VT.Presence.prototype.holderOf = function (id, opts) {
+  var N = this.app.model ? this.app.model.doc.nodes : {}, T = VT.Table, G = VT.Groups, ids = {};
+  var parts = !opts || opts.parts !== false;
+  ids[id] = true;
+  if (opts && opts.inside && N[id] && N[id].type === 'group' && G) G.descendants(N, id).forEach(function (d) { ids[d] = true; });
+  return this.heldWhere(function (k) {
+    if (ids[k]) return true;
+    var p = parts && T && T.parse(k);
+    return !!p && !!ids[p.tableId];
+  });
+};
+
 // Try to take the lock on nodeId (or an array of ids, e.g. a selected group being dragged).
 // Boxes someone else holds are skipped. Returns the ids actually taken ([] = nothing).
 VT.Presence.prototype.acquire = function (nodeIds, kind) {
@@ -80,25 +105,63 @@ VT.Presence.prototype.release = function (nodeId) {
 
 // Editing content locks every avatar of it (spec 3.3): an 'edit' lock on one node also
 // claims all nodes with the same contentId. Moving locks only that node.
+// Editing a table cell or a box that a line keeps in sync with cells (cellsync.js) also claims the whole synced
+// group: every cell and every box (with their avatars) whose text follows it (review C-7).
 VT.Presence.prototype.recompute = function () {
   if (this.app.model) this.app.ui.locks = this.expand(this.rawClaims || []);
 };
 
 VT.Presence.prototype.expand = function (raw) {
-  var claims = {}, nodes = this.app.model ? this.app.model.doc.nodes : {};
+  var claims = {}, model = this.app.model, nodes = model ? model.doc.nodes : {};
   function claim(nodeId, c) {
     var o = claims[nodeId];
     if (!o || c.clientID < o.clientID) claims[nodeId] = c;
   }
+  function avatarsOf(n, c, except) {
+    for (var k in nodes) if (k !== except && nodes[k].contentId === n.contentId && nodes[k].type !== 'group') claim(k, c);
+  }
+  var synced = null; // built on the first edit claim: key ('x:' cell id | 'n:' content id) -> the keys synced with it
+  function syncedWith(key) {
+    if (!synced) synced = VT.Presence.syncGroups(model);
+    return synced[key] || null;
+  }
   for (var i = 0; i < raw.length; i++) {
     var c = raw[i];
     claim(c.nodeId, c);
+    if (c.kind !== 'edit') continue;
     var n = nodes[c.nodeId];
-    if (c.kind === 'edit' && n && n.type !== 'group') {
-      for (var k in nodes) if (k !== c.nodeId && nodes[k].contentId === n.contentId && nodes[k].type !== 'group') claim(k, c);
+    if (n && n.type !== 'group') avatarsOf(n, c, c.nodeId);
+    var key = n ? (n.contentId ? 'n:' + n.contentId : null) : (VT.Table && VT.Table.parse(c.nodeId) ? 'x:' + c.nodeId : null);
+    var group = key && syncedWith(key);
+    if (!group) continue;
+    for (var g = 0; g < group.length; g++) {
+      var gk = group[g];
+      if (gk.charAt(0) === 'x') claim(gk.slice(2), c);
+      else for (var nk in nodes) if (nodes[nk].contentId === gk.slice(2) && nodes[nk].type !== 'group') claim(nk, c);
     }
   }
   return claims;
+};
+
+// The groups of cells / boxes a line keeps in sync (cellsync.js): {key: [keys of the same group]}, key 'x:<cell id>'
+// or 'n:<content id>'. Only keys that are synced with something are in it.
+VT.Presence.syncGroups = function (model) {
+  var out = {};
+  if (!model || !VT.CellSync || !VT.CellSync.links) return out;
+  var ls = VT.CellSync.links(model);
+  if (!ls.length) return out;
+  var parent = {};
+  function find(k) { while (parent[k] !== k) { parent[k] = parent[parent[k]]; k = parent[k]; } return k; }
+  function add(k) { if (!(k in parent)) parent[k] = k; }
+  ls.forEach(function (l) {
+    var a = 'x:' + l.cell.pid, b = 'n:' + l.node.cid;
+    add(a); add(b);
+    parent[find(a)] = find(b);
+  });
+  var members = {};
+  Object.keys(parent).forEach(function (k) { var r = find(k); (members[r] || (members[r] = [])).push(k); });
+  Object.keys(parent).forEach(function (k) { out[k] = members[find(k)]; });
+  return out;
 };
 
 VT.Presence.prototype.refresh = function () {

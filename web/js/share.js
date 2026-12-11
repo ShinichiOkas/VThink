@@ -292,20 +292,27 @@ var VT = window.VT || (window.VT = {});
 
   // ---------- guest UI ----------
   var guestUi = null;
+  var TAG_IN = 'ゲスト · ホストの図に参加中';
+  var TAG_AWAY = 'ゲスト · ホストに届きません';
+  var TAG_AWAY_TIP = 'つながり次第続けます。共有が終わっていれば、ホストに新しいリンクを頼んでください。';
   function buildGuestUi() {
-    var tag = el('span', { id: 'guest-badge', class: 'share-badge guest' }, 'ゲスト · ホストの図に参加中');
+    var tag = el('span', { id: 'guest-badge', class: 'share-badge guest' }, TAG_IN);
     toolbar.insertBefore(tag, document.getElementById('btn-clear'));
     var ov = el('div', { id: 'guest-overlay', class: 'modal', style: 'display:none' });
     var box = el('div', { class: 'modal-box' });
-    box.appendChild(el('div', { class: 'modal-title' }, '共有は終わりました'));
+    box.appendChild(el('div', { id: 'guest-overlay-title', class: 'modal-title' }, '共有は終わりました'));
     box.appendChild(el('div', { id: 'guest-overlay-text' }));
     ov.appendChild(box);
     document.body.appendChild(ov);
-    return { tag: tag, ov: ov, text: box.querySelector('#guest-overlay-text'), ended: false };
+    return { tag: tag, ov: ov, title: box.querySelector('#guest-overlay-title'), text: box.querySelector('#guest-overlay-text'), ended: false, timer: null };
   }
-  function guestEnd(text) {
+  // Only a CERTAIN end comes here: a close code from the host, the host's answer that this session is over, or the expiry time
+  // having passed. Not reaching the host is not an end (C-5): the toolbar says it is reconnecting, and the page keeps trying.
+  function guestEnd(text, full) {
     if (guestUi.ended) return;
     guestUi.ended = true;
+    clearInterval(guestUi.timer); guestUi.timer = null; // nothing more to ask (C-12)
+    if (full) guestUi.title.textContent = '参加できませんでした';
     guestUi.text.textContent = text;
     guestUi.ov.style.display = 'flex';
     try { app.provider.disconnect(); } catch (e) { /* ignore */ }
@@ -344,16 +351,19 @@ var VT = window.VT || (window.VT = {});
   function startGuest() {
     guestUi = buildGuestUi();
     app.provider.on('closed', function (ev) {
-      if (CODE_TEXT[ev.code]) guestEnd(CODE_TEXT[ev.code]);
+      if (CODE_TEXT[ev.code]) guestEnd(CODE_TEXT[ev.code], ev.code === 4406);
     });
-    var fails = 0;
-    setInterval(function () {
+    guestUi.timer = setInterval(function () {
+      var st0 = S.state;
+      if (st0 && st0.expiresAt && Date.now() + S.skew >= st0.expiresAt) { guestEnd(CODE_TEXT[4402]); return; } // the end is known without asking
       getState().then(function (st) {
-        fails = 0;
+        S.state = st;
+        if (st.now) S.skew = st.now - Date.now();
+        guestUi.tag.textContent = TAG_IN; guestUi.tag.classList.remove('warn'); guestUi.tag.removeAttribute('title');
         if (st.ended && st.ended.reason) guestEnd(REASON_TEXT[st.ended.reason] || CODE_TEXT[4403]);
-      }).catch(function () {
-        // the share listener is gone (expired / ended / network): a few misses in a row = over
-        if (++fails >= 3 && app.status !== 'connected') guestEnd('ホストに接続できません。共有が終了したか、ホストの接続先が変わった可能性があります。');
+      }).catch(function () { // out of reach (sleep, Wi-Fi, the host's network): not an end; the sync keeps reconnecting
+        if (guestUi.ended) return;
+        guestUi.tag.textContent = TAG_AWAY; guestUi.tag.classList.add('warn'); guestUi.tag.title = TAG_AWAY_TIP;
       });
     }, 3000);
   }
