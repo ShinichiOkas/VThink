@@ -486,7 +486,7 @@ def run():
             wait_js(pb, "([o, g]) => VT.app.model.doc.nodes[o].layout && VT.app.model.doc.nodes[o].layout.radial.centerNodeId === g", [outer, g])
             shot(pa, "group_center")
 
-            errs = [e for e in errors if "WebSocket" not in e]
+            errs = list(errors)  # the server is never stopped here: a WebSocket error is a real one
             check(not errs, f"no page errors: {errs}")
             print("\nALL STEPS PASSED")
             return 0

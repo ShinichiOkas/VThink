@@ -44,8 +44,8 @@ var VT = window.VT || (window.VT = {});
 
 VT.Kinds = {
   BASE: 'text',
-  aliases: { box: 'text' },
-  specs: {},     // as defined
+  aliases: Object.assign(Object.create(null), { box: 'text' }), // the tables are looked up with a type from the sheet: own names only
+  specs: Object.create(null), // as defined
   resolved: {},  // spec with the prototype chain to its parent
 
   // spec.parent defaults to the base kind (the base itself has none)
@@ -201,13 +201,15 @@ VT.Kinds = {
     return this._scratch;
   },
 
-  // Cached face of a node's <g>: rebuild only when `key` changes. build(f) fills the new face <g>.
+  // Cached face of a node's <g>: rebuild only when `key` changes. build(f) fills the new face <g>. The key is kept only once
+  // build has finished: a build that throws is tried again on the next draw.
   face: function (view, g, key, build) {
     if (g._faceKey === key && g._face && g._face.parentNode === g) return g._face;
-    g._faceKey = key;
+    g._faceKey = null;
     if (g._face && g._face.parentNode === g) g.removeChild(g._face);
     var f = g._face = view.el('g', { 'class': 'kind-face' }, g);
     build(f);
+    g._faceKey = key;
     return f;
   }
 };
@@ -453,7 +455,7 @@ VT.Kinds.define('table', { label: '表', creatable: false, composite: true, avat
 // ---------- edge kinds ----------
 VT.EdgeKinds = {
   BASE: 'line',
-  specs: {},
+  specs: Object.create(null), // looked up with a type from the sheet: own names only
   resolved: {},
   define: function (name, spec) {
     spec = spec || {};

@@ -8,7 +8,7 @@ from contextlib import contextmanager
 
 from playwright.sync_api import sync_playwright
 
-from host import Host, restart_noise
+from host import Host, console_text, restart_noise
 
 from .core import check
 
@@ -31,7 +31,7 @@ class PageErrors(list):
 
     def watch(self, page):
         page.on("pageerror", lambda e: self.add(f"pageerror: {e}"))
-        page.on("console", lambda m: self.add(f"console.{m.type}: {m.text}") if m.type == "error" else None)
+        page.on("console", lambda m: self.add(f"console.{m.type}: {console_text(m)}") if m.type == "error" else None)
 
     def add(self, line):
         if self._restart and restart_noise(line):

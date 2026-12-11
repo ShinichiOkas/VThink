@@ -20,25 +20,27 @@ VT.SvgSanitize = (function () {
   var MAX_BYTES = 256 * 1024, MAX_NODES = 4000, MAX_DEPTH = 24;
   var MAX_DRAWN = 20000; // elements drawn once every <use> / clip-path / mask is counted as a copy of what it points at (drawnCount)
 
+  // The allow-lists are looked up with names from the SVG text: they answer only for the names put into them (no inherited keys).
   // lower-case input name -> the name used to create the element
-  var ELEMENTS = {};
+  var ELEMENTS = Object.create(null);
   ['g', 'path', 'circle', 'ellipse', 'rect', 'line', 'polyline', 'polygon', 'defs', 'lineargradient', 'radialgradient', 'stop',
     'clippath', 'mask', 'symbol', 'use', 'text', 'tspan'].forEach(function (n) { ELEMENTS[n] = n; });
   ELEMENTS.lineargradient = 'linearGradient'; ELEMENTS.radialgradient = 'radialGradient'; ELEMENTS.clippath = 'clipPath';
 
-  var ATTRS = {};
+  var ATTRS = Object.create(null);
   ['id', 'd', 'points', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'fx', 'fy', 'width', 'height', 'dx', 'dy', 'offset',
     'transform', 'fill', 'fill-opacity', 'fill-rule', 'clip-rule', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin',
     'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-opacity', 'opacity', 'stop-color', 'stop-opacity',
     'display', 'clip-path', 'mask', 'gradientUnits', 'gradientTransform', 'spreadMethod', 'clipPathUnits', 'maskUnits',
     'maskContentUnits', 'font-size', 'font-weight', 'text-anchor'].forEach(function (n) { ATTRS[n] = 1; });
-  var CAMEL = {}; // lower-case -> the case the attribute needs
+  var CAMEL = Object.create(null); // lower-case -> the case the attribute needs
   Object.keys(ATTRS).forEach(function (n) { CAMEL[n.toLowerCase()] = n; });
 
   var VALUE_OK = /^[-\w\s.,#%()+]*$/;      // no : / ; \ " ' & < >
   var ID_OK = /^[A-Za-z_][\w.-]{0,63}$/;
   var REF_OK = /^#[A-Za-z_][\w.-]{0,63}$/;
-  var DISPLAY_OK = { none: 1, inline: 1, block: 1 };
+  var DISPLAY_OK = Object.create(null);
+  DISPLAY_OK.none = DISPLAY_OK.inline = DISPLAY_OK.block = 1;
   var WS = /\s/;
 
   // s[i..] is `word` (lower-case ASCII); letters compared without case, as an /i pattern does
@@ -236,7 +238,8 @@ VT.SvgSanitize = (function () {
   }
 
   // <a> and <switch> only wrap other shapes: the wrapper goes (its href / handlers with it), its children are checked on their own
-  var UNWRAP = { a: 1, 'switch': 1 };
+  var UNWRAP = Object.create(null);
+  UNWRAP.a = UNWRAP['switch'] = 1;
 
   // the sanitized copies of el's element children (an unwrapped wrapper contributes its children)
   function copyKids(el, ctx, depth) {

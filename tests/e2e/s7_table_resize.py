@@ -17,6 +17,7 @@ import time
 from playwright.sync_api import sync_playwright
 
 from host import Host, join, reload
+from lib import quiet
 from stage1_smoke import OUT, check, step
 from stage3_groups import errors, watch_errors, wait_js
 from stage5_table import cell_id, create_table, drag, edit_cell, grid, part_rect, sel_rect, tables, tnode
@@ -252,8 +253,8 @@ def run():
             wait_js(pa, "t => !!VT.app.model.node(t) && !!VT.app.model.node(t)._g", tid)
             check(geom(pa, tid)["cw"] == final["cw"] and geom(pa, tid)["rh"] == final["rh"], f"after reload {geom(pa, tid)['cw']} {geom(pa, tid)['rh']}")
 
-            time.sleep(0.4)
-            errs = [x for x in errors if "WebSocket" not in x]
+            quiet(pa, 400)  # a time.sleep would deliver no page event to the listeners
+            errs = list(errors)
             check(not errs, f"no page errors: {errs}")
             print("\nALL STEPS PASSED")
             return 0

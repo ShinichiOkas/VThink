@@ -18,6 +18,7 @@ import time
 from playwright.sync_api import sync_playwright
 
 from host import Host, join
+from lib import quiet
 from stage1_smoke import OUT, check, step, wait_editor
 from stage3_attachments import PNG1, TXT, att_nodes, drop_files, wait_att
 
@@ -217,8 +218,8 @@ def run():
             check(corner(pa, nid, "se") is None, "handles hidden while 2 boxes are selected")
             shot(pa, "06_final")
 
-            time.sleep(0.4)
-            errs = [e for e in errors if "WebSocket" not in e]
+            quiet(pa, 400)  # a time.sleep would deliver no page event to the listeners
+            errs = list(errors)
             check(not errs, f"no page errors: {errs}")
             print("\nALL STEPS PASSED")
             return 0

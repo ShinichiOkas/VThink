@@ -28,7 +28,7 @@ for _s in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-from host import Host, join, reload
+from host import Host, join, reload, restart_noise
 from stage1_smoke import OUT, check, step
 from stage3_groups import errors, make_box, watch_errors
 
@@ -221,7 +221,7 @@ def run():
             shot(pl, "nosave")
             pl.close()
 
-            errs = [e for e in errors if "WebSocket" not in e and "Failed to load resource" not in e]
+            errs = [e for e in errors if not restart_noise(e)]
             check(not errs, f"no page errors: {errs}")
             print("\nALL STEPS PASSED")
             return 0
