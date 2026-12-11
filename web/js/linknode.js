@@ -26,8 +26,8 @@ VT.LinkNode = (function () {
     SIZE: { w: 240, h: 190 },
     CAP_H: 50,
     caps: { enabled: false, private: false, detected: false, browser: false, hostPage: false },
-    ownUrls: {},        // urls this page's person pasted / asked a refresh for
-    cache: {},          // url -> entry {state:'pending'|'ok'|'none', id, title, hash, thumb, v, why}
+    ownUrls: Object.create(null), // (own names only: the urls come from the sheet) urls this page's person pasted / asked a refresh for
+    cache: Object.create(null),   // url -> entry {state:'pending'|'ok'|'none', id, title, hash, thumb, v, why}
     uid: 0
   };
 

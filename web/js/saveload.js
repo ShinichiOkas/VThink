@@ -164,18 +164,10 @@ VT.SaveLoad = (function () {
         var declared = typeof info.size === 'number' ? info.size : 0;
         var entry = { name: info.name || null, mime: info.mime || null, size: declared || null, embedded: false };
         att[h] = entry;
-        return fetch('/blob/' + h + '?sheet=' + encodeURIComponent(app.sheet)).then(function (r) {
-          if (!r.ok) { missing++; return null; }
-          var len = Number(r.headers && r.headers.get ? r.headers.get('Content-Length') : NaN);
-          if (isFinite(len) && len >= 0 && total + len > EMBED_ALL) { // too big to put in: do not read it
-            tooBig++; entry.size = len;
-            try { if (r.body && r.body.cancel) r.body.cancel(); } catch (e) { /* nothing to stop */ }
-            return null;
-          }
-          return r.arrayBuffer();
-        }).then(function (buf) {
-          if (!buf) return;
-          if (total + buf.byteLength > EMBED_ALL) { tooBig++; entry.size = buf.byteLength; return; }
+        return VT.Entity.readBlob('/blob/' + h + '?sheet=' + encodeURIComponent(app.sheet), EMBED_ALL - total).then(function (x) {
+          if (!x) { missing++; return; }
+          if (!x.buf) { tooBig++; entry.size = x.over; return; } // too big to put in (not read when the host said its length first)
+          var buf = x.buf;
           total += buf.byteLength;
           entry.size = buf.byteLength; entry.encoding = 'base64'; entry.data = b64(buf); entry.embedded = true; embedded++;
         }, function () { missing++; });

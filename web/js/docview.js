@@ -29,7 +29,7 @@ VT.DocView = (function () {
     MAX_BYTES: 2 * 1024 * 1024,
     RETRY_MS: 5000, RETRY_MAX_MS: 5 * 60 * 1000, // a failed fetch is asked again after 5 s, 10 s, 20 s ... at most every 5 minutes
     CAP_H: 36, PAD: 9,               // the ring of PAD px around the page is the node's own: grab it to move (the outer 4 px start a line, as on any box)
-    cache: {},
+    cache: Object.create(null),  // (own names only: the hashes come from the sheet)
     uid: 0,
     CSP: "default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'"
   };
