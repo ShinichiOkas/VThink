@@ -6,7 +6,7 @@
 // the VT namespace the files filled in.
 //
 // Parts that load and work here (no DOM needed when they are called) are listed in PURE_FILES:
-//   model.js kinds.js inner.js markdown.js nodekinds.js history.js geometry.js route.js layout.js
+//   model.js entity.js kinds.js inner.js markdown.js nodekinds.js history.js geometry.js route.js layout.js
 //   groups.js table.js cellsync.js
 // Pure data helpers inside them can be called directly (VT.Table.parseTSV, VT.Markdown..., VT.Model ops).
 // Parts that draw or listen (view.js, editor.js, interaction.js, docview.js, tableview.js, menus.js, main.js, ...)
@@ -24,7 +24,7 @@ const REPO = path.resolve(__dirname, '..', '..');
 const WEB_JS = path.join(REPO, 'web', 'js');
 const Y = require(path.join(REPO, 'node_modules', 'yjs'));
 
-const PURE_FILES = ['model.js', 'kinds.js', 'inner.js', 'markdown.js', 'nodekinds.js', 'history.js', 'geometry.js',
+const PURE_FILES = ['model.js', 'entity.js', 'kinds.js', 'inner.js', 'markdown.js', 'nodekinds.js', 'history.js', 'geometry.js',
   'route.js', 'layout.js', 'groups.js', 'table.js', 'cellsync.js'];
 
 function fakeElement() {
@@ -39,7 +39,7 @@ function makeContext() {
   const win = { addEventListener() {}, removeEventListener() {} };
   let now = 0;
   const ctx = {
-    window: win, Y, console,
+    window: win, Y, console, btoa, atob,
     performance: { now: () => (now += 1000) },
     requestAnimationFrame: () => 0, cancelAnimationFrame() {}, setTimeout, clearTimeout, setInterval, clearInterval,
     document: {
