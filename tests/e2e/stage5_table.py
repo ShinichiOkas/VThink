@@ -19,6 +19,7 @@ import time
 from playwright.sync_api import sync_playwright
 
 from host import Host, join, reload
+from lib import page_state, wait_page_saved
 from stage1_smoke import OUT, check, step, wait_editor
 from stage3_groups import box, click_empty, errors, groups, make_box, parent, wait_js, watch_errors
 from stage4_layouts import connect, marquee, overlaps, settle, world
@@ -559,9 +560,10 @@ def run():
             snap_edges = sorted(edge_list(pa), key=lambda e: e["id"])
             snap_color = pa.evaluate("id => VT.app.model.node(id).color", c11)
             layout = pa.evaluate("g => VT.app.model.doc.nodes[g].layout", g)
+            want = page_state(pa)
             ca.close()
             cb.close()
-            time.sleep(0.8)
+            wait_page_saved(host, want)  # the host has written it (a kill does not save)
             host.stop()
             host.start()
             cc = browser.new_context(viewport=VIEW)

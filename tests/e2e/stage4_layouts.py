@@ -20,6 +20,7 @@ import time
 from playwright.sync_api import sync_playwright
 
 from host import Host, join, restart_noise
+from lib import page_state, wait_page_saved
 from stage1_smoke import OUT, check, step, wait_editor
 from stage3_groups import box, click_empty, drag, errors, groups, make_box, node_id, parent, title_center, wait_js, watch_errors
 
@@ -396,9 +397,10 @@ def run():
             final_dom = dom_rects(pa, kids2)
             final_layout = pa.evaluate("""() => { const r = {}; for (const id in VT.app.model.doc.nodes) { const n = VT.app.model.doc.nodes[id]; if (n.type === 'group') r[id] = n.layout; } return r; }""")
             shot(pa, "11_before_restart")
+            want = page_state(pa)
             ca.close()
             cb.close()
-            time.sleep(0.8)  # > save debounce
+            wait_page_saved(host, want)  # the host has written it (a kill does not save)
             host.stop()
             host.start()
             cc = browser.new_context(viewport=VIEW)
