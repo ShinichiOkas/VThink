@@ -358,6 +358,7 @@ body.has-banner .toolbar { top: 44px; }
 .toolbar .share-badge { background: #fff1d6; color: #8a4b00; border: 1px solid #f0b34a; border-radius: 10px; padding: 1px 8px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
 .toolbar .share-badge.warn { background: #fde8e8; color: #b42318; border-color: #e8a5a0; }
 .toolbar .share-badge.guest { background: #e8f0fe; color: #1a4fa0; border-color: #a9c1ee; cursor: default; }
+.toolbar .share-badge.guest.warn { background: #fde8e8; color: #b42318; border-color: #e8a5a0; }
 .toolbar .share-badge button { padding: 0 6px; font-size: 11px; }
 .share-box { width: 460px; max-height: 88vh; overflow-y: auto; }
 .share-pane { display: flex; flex-direction: column; gap: 8px; }
