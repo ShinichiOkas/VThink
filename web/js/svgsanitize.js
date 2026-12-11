@@ -18,6 +18,7 @@ var VT = window.VT || (window.VT = {});
 VT.SvgSanitize = (function () {
   var NS = 'http://www.w3.org/2000/svg';
   var MAX_BYTES = 256 * 1024, MAX_NODES = 4000, MAX_DEPTH = 24;
+  var MAX_DRAWN = 20000; // elements drawn once every <use> / clip-path / mask is counted as a copy of what it points at (drawnCount)
 
   // lower-case input name -> the name used to create the element
   var ELEMENTS = {};
@@ -36,16 +37,42 @@ VT.SvgSanitize = (function () {
 
   var VALUE_OK = /^[-\w\s.,#%()+]*$/;      // no : / ; \ " ' & < >
   var ID_OK = /^[A-Za-z_][\w.-]{0,63}$/;
-  var URL_ANY = /url\s*\(([^)]*)\)/gi;
   var REF_OK = /^#[A-Za-z_][\w.-]{0,63}$/;
   var DISPLAY_OK = { none: 1, inline: 1, block: 1 };
+  var WS = /\s/;
+
+  // s[i..] is `word` (lower-case ASCII); letters compared without case, as an /i pattern does
+  function wordAt(s, i, word) {
+    if (i + word.length > s.length) return false;
+    for (var k = 0; k < word.length; k++) {
+      var c = s.charCodeAt(i + k);
+      if (c >= 65 && c <= 90) c += 32;
+      if (c !== word.charCodeAt(k)) return false;
+    }
+    return true;
+  }
+
+  // every url( ... ) in v is url(#id). Read once from left to right: the same answer as checking each match of
+  // /url\s*\(([^)]*)\)/gi in turn.
+  function urlsOk(v) {
+    var i = 0, n = v.length;
+    while (i < n) {
+      if (!wordAt(v, i, 'url')) { i++; continue; }
+      var j = i + 3;
+      while (j < n && WS.test(v.charAt(j))) j++;
+      if (v.charAt(j) !== '(') { i++; continue; }
+      var close = v.indexOf(')', j + 1);
+      if (close < 0) return true; // no ) after this url( : neither it nor any later url( is a url(...)
+      if (!REF_OK.test(v.slice(j + 1, close).trim())) return false;
+      i = close + 1;
+    }
+    return true;
+  }
 
   function valueOk(name, v) {
     if (v.length > (name === 'd' || name === 'points' ? 200000 : 400)) return false;
     if (!VALUE_OK.test(v)) return false;
-    var m;
-    URL_ANY.lastIndex = 0;
-    while ((m = URL_ANY.exec(v))) if (!REF_OK.test(m[1].trim())) return false; // only url(#id)
+    if (!urlsOk(v)) return false; // only url(#id)
     if (/url/i.test(v) && !/url\s*\(/i.test(v)) return false;
     if (name === 'id' && !ID_OK.test(v)) return false;
     if (name === 'display' && !DISPLAY_OK[v]) return false;
@@ -62,27 +89,95 @@ VT.SvgSanitize = (function () {
 
   // The <style> sheets of a document (never put into the page): only rules whose selector is  tag | .class | #id | tag.class  (lists with
   // commas allowed), declarations through the same allow-list as attributes. @rules, combinators, pseudo-classes: ignored.
+  // Each sheet is read once from left to right (time in proportion to its length); each step gives the same result as the
+  // pattern named in its comment.
   var curRules = [];
-  function readSheet(doc) {
-    var rules = [], sheets = doc.getElementsByTagNameNS(NS, 'style'), i;
-    for (i = 0; i < sheets.length && i < 4; i++) {
-      var css = (sheets[i].textContent || '').slice(0, 60000).replace(/\/\*[\s\S]*?\*\//g, '').replace(/@[^{;]*;/g, '').replace(/@[^{]*\{[^{}]*\}/g, '');
-      var re = /([^{}]+)\{([^{}]*)\}/g, m;
-      while ((m = re.exec(css)) && rules.length < 400) {
-        var decls = {};
-        m[2].split(';').forEach(function (d) {
-          var k = d.indexOf(':');
-          if (k < 0) return;
-          var pn = CAMEL[d.slice(0, k).trim().toLowerCase()], pv = d.slice(k + 1).replace(/!important/i, '').trim();
-          if (pn && pn !== 'id' && pn !== 'd' && valueOk(pn, pv)) decls[pn] = pv;
-        });
-        m[1].split(',').forEach(function (sel) {
-          var s = /^\s*([A-Za-z][\w-]*)?(?:\.([\w-]+))?(?:#([\w-]+))?\s*$/.exec(sel);
-          if (s && (s[1] || s[2] || s[3])) rules.push({ tag: s[1] ? s[1].toLowerCase() : '', cls: s[2] || '', id: s[3] || '', decls: decls });
-        });
+  var SHEETS = 4, SHEET_CHARS = 60000, RULES = 400;
+
+  //  .replace(/\/\*[\s\S]*?\*\//g, '')
+  function dropComments(s) {
+    var out = '', from = 0, i = 0;
+    for (;;) {
+      var a = s.indexOf('/*', i);
+      if (a < 0) break;
+      var e = s.indexOf('*/', a + 2);
+      if (e < 0) break; // no end: neither this nor any later /* is a comment
+      out += s.slice(from, a);
+      from = i = e + 2;
+    }
+    return out + s.slice(from);
+  }
+  //  .replace(/@[^{;]*;/g, '')
+  function dropAtStatements(s) {
+    var out = '', from = 0, i = 0, n = s.length;
+    for (;;) {
+      var a = s.indexOf('@', i);
+      if (a < 0) break;
+      var j = a + 1, c = '';
+      while (j < n && (c = s.charAt(j)) !== '{' && c !== ';') j++;
+      if (j >= n) break;
+      if (c === ';') { out += s.slice(from, a); from = j + 1; }
+      i = j + 1; // a { came first: no @ before it ends in ;
+    }
+    return out + s.slice(from);
+  }
+  //  .replace(/@[^{]*\{[^{}]*\}/g, '')
+  function dropAtBlocks(s) {
+    var out = '', from = 0, i = 0, n = s.length;
+    for (;;) {
+      var a = s.indexOf('@', i);
+      if (a < 0) break;
+      var p = s.indexOf('{', a + 1);
+      if (p < 0) break;
+      var q = p + 1, c = '';
+      while (q < n && (c = s.charAt(q)) !== '{' && c !== '}') q++;
+      if (q >= n) break;
+      if (c === '}') { out += s.slice(from, a); from = i = q + 1; } else i = p + 1;
+    }
+    return out + s.slice(from);
+  }
+  // the rules of the sheets' texts: at most SHEETS sheets, SHEET_CHARS characters of each, RULES rules in all
+  function readCss(texts) {
+    var rules = [];
+    for (var t = 0; t < texts.length && t < SHEETS; t++) {
+      var css = dropAtBlocks(dropAtStatements(dropComments(String(texts[t] || '').slice(0, SHEET_CHARS))));
+      // one rule per match of /([^{}]+)\{([^{}]*)\}/g
+      var i = 0, n = css.length, c = '';
+      while (i < n) {
+        while (i < n && ((c = css.charAt(i)) === '{' || c === '}')) i++;
+        var p = i;
+        while (p < n && (c = css.charAt(p)) !== '{' && c !== '}') p++;
+        if (p >= n) break;
+        if (c === '}') { i = p + 1; continue; }
+        var q = p + 1;
+        while (q < n && (c = css.charAt(q)) !== '{' && c !== '}') q++;
+        if (q >= n) break;
+        if (c === '{') { i = p + 1; continue; }
+        if (rules.length >= RULES) return rules;
+        readRule(css.slice(i, p), css.slice(p + 1, q), rules);
+        i = q + 1;
       }
     }
     return rules;
+  }
+  function readRule(selectors, body, rules) {
+    var decls = {};
+    body.split(';').forEach(function (d) {
+      var k = d.indexOf(':');
+      if (k < 0) return;
+      var pn = CAMEL[d.slice(0, k).trim().toLowerCase()], pv = d.slice(k + 1).replace(/!important/i, '').trim();
+      if (pn && pn !== 'id' && pn !== 'd' && valueOk(pn, pv)) decls[pn] = pv;
+    });
+    selectors.split(',').forEach(function (sel) {
+      // trim() takes away the same white space as \s* at both ends
+      var s = /^([A-Za-z][\w-]*)?(?:\.([\w-]+))?(?:#([\w-]+))?$/.exec(sel.trim());
+      if (s && (s[1] || s[2] || s[3])) rules.push({ tag: s[1] ? s[1].toLowerCase() : '', cls: s[2] || '', id: s[3] || '', decls: decls });
+    });
+  }
+  function readSheet(doc) {
+    var sheets = doc.getElementsByTagNameNS(NS, 'style'), texts = [];
+    for (var i = 0; i < sheets.length && i < SHEETS; i++) texts.push(sheets[i].textContent || '');
+    return readCss(texts);
   }
 
   // read the attributes of one source element into {name: value}, allow-listed
@@ -159,6 +254,52 @@ VT.SvgSanitize = (function () {
     return out;
   }
 
+  // How many elements are drawn from a sanitized tree: a <use href="#x">, clip-path="url(#x)" or mask="url(#x)" draws one more
+  // copy of x (and of everything x points at in turn). A reference that leads back into itself is not drawn by the browser and
+  // counts nothing. The count stops growing past MAX_DRAWN.
+  function drawnCount(kids) {
+    var byId = Object.create(null), memo = new Map(), busy = new Set(), REF = /url\s*\(\s*#([^)\s]+)\s*\)/gi;
+    (function index(list) {
+      for (var i = 0; i < list.length; i++) {
+        var nd = list[i];
+        if (nd.text != null) continue;
+        if (nd.a.id && !(nd.a.id in byId)) byId[nd.a.id] = nd; // the first element with an id is the one a reference finds
+        index(nd.k);
+      }
+    })(kids);
+    function refsOf(nd) {
+      var out = [], i, m;
+      if (nd.t === 'use' && nd.a.href) out.push(nd.a.href.slice(1));
+      var vals = [nd.a['clip-path'], nd.a.mask];
+      for (i = 0; i < vals.length; i++) {
+        if (!vals[i]) continue;
+        REF.lastIndex = 0;
+        while ((m = REF.exec(vals[i]))) out.push(m[1]);
+      }
+      return out;
+    }
+    function size(nd) {
+      if (nd.text != null) return 0;
+      if (memo.has(nd)) return memo.get(nd);
+      if (busy.has(nd)) return 0;
+      busy.add(nd);
+      var n = 1, i, refs = refsOf(nd);
+      for (i = 0; i < nd.k.length && n <= MAX_DRAWN; i++) n += size(nd.k[i]);
+      for (i = 0; i < refs.length && n <= MAX_DRAWN; i++) if (byId[refs[i]]) n += size(byId[refs[i]]);
+      busy.delete(nd);
+      n = Math.min(n, MAX_DRAWN + 1);
+      memo.set(nd, n);
+      return n;
+    }
+    try {
+      var total = 0;
+      for (var i = 0; i < kids.length && total <= MAX_DRAWN; i++) total += size(kids[i]);
+      return total;
+    } catch (e) {
+      return MAX_DRAWN + 1; // references nested too deep to follow
+    }
+  }
+
   function parse(text) {
     if (typeof text !== 'string' || !text.trim()) return { ok: false, error: '空のファイルです' };
     if (text.length > MAX_BYTES) return { ok: false, error: 'SVG が大きすぎます（上限 ' + (MAX_BYTES / 1024) + ' KB）' };
@@ -173,7 +314,7 @@ VT.SvgSanitize = (function () {
     curRules = readSheet(doc);
     var ctx = { count: 0, over: false }, kids;
     try { kids = copyKids(root, ctx, 1); } finally { curRules = []; }
-    if (ctx.over) return { ok: false, error: 'SVG が複雑すぎます' };
+    if (ctx.over || drawnCount(kids) > MAX_DRAWN) return { ok: false, error: 'SVG が複雑すぎます' };
     if (!kids.length) return { ok: false, error: '描ける図形がありません' };
     // the root's own paint attributes (fill="#000" on <svg>) are kept as an implicit group
     var ra = readAttrs(root, 'g'), rootAttrs = {};
@@ -224,5 +365,9 @@ VT.SvgSanitize = (function () {
     return new XMLSerializer().serializeToString(svg);
   }
 
-  return { NS: NS, parse: parse, build: build, serialize: serialize, MAX_BYTES: MAX_BYTES };
+  return {
+    NS: NS, parse: parse, build: build, serialize: serialize, MAX_BYTES: MAX_BYTES, MAX_DRAWN: MAX_DRAWN,
+    // for tests/unit/svgsanitize.test.js (no DOM needed)
+    _readCss: readCss, _valueOk: valueOk, _drawnCount: drawnCount
+  };
 })();
