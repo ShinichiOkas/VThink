@@ -383,15 +383,6 @@ VT.Interaction.prototype.onMove = function (e) {
     d.dist = Math.round(d.horiz ? wp.y - d.startWorld.y : wp.x - d.startWorld.x); // the segment only moves sideways
     app.ui.bend = { edgeId: d.edgeId, waypoints: VT.Route.dragSegment(d.chain, d.seg, d.dist) };
     app.requestRender();
-  } else if (this.mode === 'marquee') {
-    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
-    d.moved = true;
-    app.ui.marquee = {
-      x: Math.min(sp.x, d.startScreen.x), y: Math.min(sp.y, d.startScreen.y),
-      w: Math.abs(sp.x - d.startScreen.x), h: Math.abs(sp.y - d.startScreen.y)
-    };
-    this.selectInRect(d.base, d.startWorld, wp);
-    app.requestRender();
   } else if (this.mode === 'reconnect') {
     var re = app.model.edge(d.edgeId);
     if (!re) { this.cancel(); return; } // the line was deleted by someone else meanwhile
@@ -464,8 +455,6 @@ VT.Interaction.prototype.onUp = function (e) {
   } else if (mode === 'rotate') {
     app.presence.release(null, 'rotate');
     app.ui.resizeTip = null;
-  } else if (mode === 'marquee') {
-    app.ui.marquee = null;
   } else if (mode === 'link') {
     this.finishLink(e, d, false);
   } else if (mode === 'reconnect') {
@@ -836,4 +825,19 @@ VT.Interaction.defineMode('tres', {
     else this.app.model.apply({ type: 'setRowH', tableId: d.tableId, rowId: d.rid, h: Math.max(T.MIN_H, d.start + v) });
   },
   end: function () {}
+});
+
+// marquee: a left drag on empty space selects what is inside the rectangle (onDown starts it; Shift keeps the selection)
+VT.Interaction.defineMode('marquee', {
+  move: function (e, sp, wp, d) {
+    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
+    d.moved = true;
+    this.app.ui.marquee = {
+      x: Math.min(sp.x, d.startScreen.x), y: Math.min(sp.y, d.startScreen.y),
+      w: Math.abs(sp.x - d.startScreen.x), h: Math.abs(sp.y - d.startScreen.y)
+    };
+    this.selectInRect(d.base, d.startWorld, wp);
+    this.app.requestRender();
+  },
+  end: function () { this.app.ui.marquee = null; }
 });
