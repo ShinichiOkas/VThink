@@ -70,6 +70,8 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 | --- | --- |
 | 対象 | `.md .markdown .mdown .mkd`（text/markdown）、`.html .htm .xhtml`（text/html）。高さ 90 以上のファイルノード。新しく置くと 380×440。 |
 | MD | 文書ノードと同じ描画（`VT.Markdown.render`、生の HTML なし）。 |
+| 文字コード | まず UTF-8（BOM 可）。UTF-8 で読めない MD は Shift_JIS で読む（MD には文字コードの印が無いため。2026-12-12 の決め）。HTML は中の `charset` に従い、無ければ UTF-8。 |
+| 読めなかったとき | 取得の失敗（ホストに届かない・まだ上がっていない等）は、しばらく後に聞き直す（5 秒から倍々・最長 5 分ごと。`docview.js` `failedFetch`）。中身が文書でない（NUL を含む等）は聞き直さない。ファイルのサムネイル（`thumbs.js`）も同じ。Office のサムネイルの「無し」はホストの許可・設定で変わり得るので、次に描くときに同じ間隔で聞き直す。 |
 | HTML | `<iframe sandbox="" srcdoc>`。中の文書の先頭に CSP（`default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'`）。その前に許可リストのサニタイザ（script・iframe・object・embed・base・meta・link・メディアを捨てる、`on*` を捨てる、リンクは `#` だけ、画像と CSS の url は `data:` だけ）。アプリのページ自身の CSP は `frame-src about: data: blob:`（`index.html:5`）。表示に「HTML・表示のみ」。 |
 | 大きさ | 先頭 2 MB だけ表示（「先頭 2 MB のみ」）。ファイル自体は丸ごと残る。四隅で大きさを変えられる（最小 160×120。ほかのファイルノードも 2026-12-10 から変えられる・§1.1）。 |
 | ホイール | はみ出す MD の上ではページが動く（キャンバスは拡大しない）。HTML の上ではキャンバスは拡大しない。Ctrl+ホイールは常にキャンバスの拡大。 |
