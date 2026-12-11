@@ -25,16 +25,11 @@ const path = require('path');
 const { execFile, spawn } = require('child_process');
 const Y = require('yjs');
 
-const HASH_RE = /^[0-9a-f]{64}$/;
+const { json, HASH_RE } = require('./lib/http'); // JSON answers, a blob's name
 const iconHash = (v) => (typeof v === 'string' && /^b:[0-9a-f]{64}$/.test(v) ? v.slice(2) : null); // an imported SVG icon (icons.js)
 const DOWNLOADS_GUID = '{374DE290-123F-4565-9164-39C4925E467B}';
 const MOTW = '[ZoneTransfer]\r\nZoneId=3\r\n';
 const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9]|conin\$|conout\$)$/i;
-
-function json(res, code, obj) {
-  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(JSON.stringify(obj));
-}
 
 // a guest-written name made safe as ONE file name (no path, no stream, no device, no control characters)
 function safeName(name, hash) {

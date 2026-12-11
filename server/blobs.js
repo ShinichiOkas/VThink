@@ -12,7 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const HASH_RE = /^[0-9a-f]{64}$/;
+const { json, HASH_RE } = require('./lib/http'); // JSON answers, a blob's name
 const MAX_BYTES = parseInt(process.env.VTHINK_MAX_BLOB_BYTES || '', 10) || 50 * 1024 * 1024;
 
 // Only types the browser renders as a picture are served inline; the rest is a download.
@@ -22,11 +22,6 @@ function sniffImage(buf) {
   if (buf.length >= 6 && buf.toString('ascii', 0, 3) === 'GIF') return 'image/gif';
   if (buf.length >= 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
   return null;
-}
-
-function json(res, code, obj) {
-  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(JSON.stringify(obj));
 }
 
 function create(sheetsDir, sheetRe) {
