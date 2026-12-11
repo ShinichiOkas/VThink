@@ -160,6 +160,7 @@ VT.snapshots = (function () {
   // The host's server tries a failed save again by itself; while it keeps failing, the host page's /api/ping lists the sheet
   // (server/sheetstore.js saveState). This notice stays while it is listed and goes away by itself once a save works.
   function checkSave() {
+    if (app.status !== 'connected') return; // the server is away: ask again once it is back (the notice stays as it is)
     fetch('/api/ping', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (p) {
       var list = p && p.save && p.save.failing || [], f = null;
       for (var i = 0; i < list.length; i++) if (list[i].sheet === app.sheet) f = list[i];
