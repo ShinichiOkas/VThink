@@ -40,6 +40,22 @@ VT.Interaction = function (app) {
 
 function shiftOf(e) { return !!e.shiftKey; }
 
+// Drag modes (review plan K4): one entry per mode in VT.Interaction.modes, all called with `this` = the Interaction.
+//   hit                 the kind of hit (this.hit) whose left press starts it
+//   start(e, h, wp)     sets this.mode / this.drag (or refuses and releases the pointer)
+//   move(e, sp, wp, d)  the pointer moved during the drag
+//   end(e, d)           released (pointerup / pointercancel); this.mode / this.drag are already cleared
+//   cancel(d)           stopped without finishing (Esc where the mode allows it, a lock lost): put things back
+//   holds(d, id)        whether this drag works on `id` (a lock lost on `id` stops it)
+// Modes not in the table yet are the branches of onDown / onMove / onUp / cancel below.
+VT.Interaction.modes = {};
+VT.Interaction.defineMode = function (name, spec) { VT.Interaction.modes[name] = spec; return spec; };
+VT.Interaction.modeForHit = function (kind) {
+  var M = VT.Interaction.modes;
+  for (var k in M) if (M[k].hit === kind) return M[k];
+  return null;
+};
+
 VT.Interaction.prototype.screenPt = function (e) {
   var r = this.svg.getBoundingClientRect();
   return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -180,7 +196,8 @@ VT.Interaction.prototype.onDown = function (e) {
     this.drag = { axis: h.axis, tableId: h.tableId, rid: h.rid, startWorld: wp, start: h.axis === 'col' ? gg2.cw[ix] : gg2.rh[ix], moved: false };
     return;
   }
-  if (h.kind === 'trz') { this.startTableResize(e, h, wp); return; } // drag a size handle of a selected table: the whole table scales (tableresize.js)
+  var hm = VT.Interaction.modeForHit(h.kind); // a mode of the table (e.g. 'trz': a size handle of a selected table, tableresize.js)
+  if (hm) { hm.start.call(this, e, h, wp); return; }
   if (h.kind === 'tpart') { // a cell, row header or column header: a click selects it (Shift: add / remove)
     if (shiftOf(e)) app.sel.toggle('node', h.nodeId); else app.sel.only('node', h.nodeId);
     app.requestRender();
@@ -306,6 +323,8 @@ VT.Interaction.prototype.onMove = function (e) {
   var app = this.app, sp = this.screenPt(e), wp = this.toWorld(sp), d = this.drag;
   app.presence.setCursor(wp); // others see my cursor (world coords, so their own pan/zoom applies)
   if (!this.mode) { this.updateHover(e); return; }
+  var M = VT.Interaction.modes[this.mode];
+  if (M) { M.move.call(this, e, sp, wp, d); return; }
   if (this.mode === 'pan') {
     if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) >= this.MOVE_MIN_PX) d.moved = true;
     app.camera.x = d.cx + (sp.x - d.startScreen.x);
@@ -377,8 +396,6 @@ VT.Interaction.prototype.onMove = function (e) {
     d.dist = Math.round(d.horiz ? wp.y - d.startWorld.y : wp.x - d.startWorld.x); // the segment only moves sideways
     app.ui.bend = { edgeId: d.edgeId, waypoints: VT.Route.dragSegment(d.chain, d.seg, d.dist) };
     app.requestRender();
-  } else if (this.mode === 'tresize') {
-    this.moveTableResize(e, sp, wp);
   } else if (this.mode === 'tres') {
     var T = VT.Table, v = d.axis === 'col' ? wp.x - d.startWorld.x : wp.y - d.startWorld.y;
     if (!d.moved && Math.abs(v) < 1) return;
@@ -440,7 +457,9 @@ VT.Interaction.prototype.onUp = function (e) {
   this.svg.classList.remove('panning');
   try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
 
-  if (mode === 'pan') {
+  var M = VT.Interaction.modes[mode];
+  if (M) M.end.call(this, e, d);
+  else if (mode === 'pan') {
     app.saveCamera();
     if (d.right && !d.moved && app.menus) app.menus.openFor(e, d.hit); // right click without movement
   } else if (mode === 'move') {
@@ -467,8 +486,6 @@ VT.Interaction.prototype.onUp = function (e) {
   } else if (mode === 'rotate') {
     app.presence.release(null, 'rotate');
     app.ui.resizeTip = null;
-  } else if (mode === 'tresize') {
-    this.endTableResize();
   } else if (mode === 'marquee') {
     app.ui.marquee = null;
   } else if (mode === 'link') {
@@ -579,7 +596,8 @@ VT.Interaction.prototype.cancel = function () {
   if (mode === 'reconnect' && d) { this.app.ui.reconnect = null; this.app.presence.release(d.edgeId); }
   if (mode === 'bend' && d) { this.app.ui.bend = null; this.app.presence.release(d.edgeId); } // nothing was written yet
   if (mode === 'move' && d) { this.app.presence.release(null, 'move'); this.app.abortMove(); }
-  if (mode === 'tresize' && d) this.cancelTableResize(d);
+  var M = VT.Interaction.modes[mode];
+  if (M && M.cancel && d) M.cancel.call(this, d);
   if (mode === 'rotate' && d) { // lost the lock to someone else: put the angle back
     this.app.presence.release(null, 'rotate');
     this.app.ui.resizeTip = null;
@@ -605,7 +623,8 @@ VT.Interaction.prototype.cancel = function () {
 VT.Interaction.prototype.dropFromGroup = function (nodeId) {
   var d = this.drag;
   if ((this.mode === 'reconnect' || this.mode === 'bend') && d && d.edgeId === nodeId) { this.cancel(); return true; } // lost the line to someone else
-  if (this.mode === 'tresize' && d && d.tableId === nodeId) { this.cancel(); return true; } // a table being resized was grabbed by someone else first
+  var M = VT.Interaction.modes[this.mode];
+  if (M && M.holds && d && M.holds.call(this, d, nodeId)) { this.cancel(); return true; } // e.g. a table being resized was grabbed by someone else first
   if ((this.mode === 'resize' || this.mode === 'rotate') && d && d.nodeId === nodeId) { this.cancel(); return true; } // a picture being resized was grabbed by someone else first
   if (this.mode !== 'move' || !d || !d.group) return false;
   var before = d.group.length;
