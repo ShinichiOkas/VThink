@@ -22,8 +22,8 @@ VT.Icons = (function () {
     DEFAULT_SIZE: 64,
     IMPORT_SIDE: 96,
     catalog: null,        // {categories, icons} once loaded
-    cache: {},            // icon id -> {state: 'ok', spec, vb} | {state: 'error'}   (absent = not asked yet)
-    pending: {},
+    cache: Object.create(null),   // (own names only: the ids come from the sheet) icon id -> {state: 'ok', spec, vb} | {state: 'error'}   (absent = not asked yet)
+    pending: Object.create(null),
     uid: 0
   };
 
@@ -76,7 +76,7 @@ VT.Icons = (function () {
     if (I.catalogPromise) return I.catalogPromise;
     I.catalogPromise = fetch('/icons/catalog.json').then(function (r) { return r.json(); }).then(function (c) {
       I.catalog = c;
-      I.byId = {};
+      I.byId = Object.create(null);
       c.icons.forEach(function (ic) { I.byId[ic.id] = ic; });
       return c;
     }).catch(function () { I.catalogPromise = null; return { categories: [], icons: [] }; });

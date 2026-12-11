@@ -628,8 +628,11 @@ VT.Clipboard = (function () {
     function apply(f, meta, at) {
       var ydoc = app.ydoc, YN = ydoc.getMap('nodes'), YC = ydoc.getMap('contents'), YE = ydoc.getMap('edges');
       var dx = Math.round(at.x - meta.box.x), dy = Math.round(at.y - meta.box.y);
-      var map = {}, cById = {}, inSet = {}, nodeMarks = {}, newContents = [], newNodes = [], newEdges = [], newRoots = [];
-      var nById = {};
+      // the tables of the copied ids: own names only (the ids come from the clipboard text)
+      var map = Object.create(null), cById = Object.create(null), inSet = Object.create(null), nodeMarks = Object.create(null);
+      var newContents = [], newNodes = [], newEdges = [], newRoots = [];
+      var nById = Object.create(null);
+      function ownOf(o, k) { return o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined; }
       f.contents.forEach(function (c) { cById[c.id] = c; });
       f.nodes.forEach(function (nn) { nById[nn.id] = nn; });
       // is a live layout (mind map / tree / grid) of the copied set above this box? then its stored x / y are the layout's input and move with the group
@@ -641,7 +644,7 @@ VT.Clipboard = (function () {
       }
       f.nodes.forEach(function (nn) { inSet[nn.id] = true; map[nn.id] = VT.newId(nn.type === 'group' ? 'g' : 'n'); });
       f.nodes.forEach(function (nn) {
-        var o = remapDeep(nn, map, ''), marks = nodeMarks[nn.id] = {};
+        var o = remapDeep(nn, map, ''), marks = nodeMarks[nn.id] = Object.create(null);
         o.id = map[nn.id];
         // each box gets its OWN content (a copy of an avatar is an independent box, not another view of the same text)
         var base = cById[nn.contentId] || { id: nn.contentId, text: '' };
@@ -653,13 +656,13 @@ VT.Clipboard = (function () {
             var cn = copyContent(cc, {}); cn.id = VT.newId('c'); o.cells[ck] = cn.id; newContents.push(cn);
           });
         }
-        var rootInfo = meta.roots[nn.id];
+        var rootInfo = ownOf(meta.roots, nn.id);
         if (rootInfo) { // a top-level box: placed from where it is DRAWN
           o.x = Math.round(rootInfo.x + dx); o.y = Math.round(rootInfo.y + dy);
           o.parentId = parentFor({ x: o.x, y: o.y, w: rootInfo.w, h: rootInfo.h, type: rootInfo.type, fixed: rootInfo.fixed });
           newRoots.push(o.id);
         } else {
-          var dr = meta.draw && meta.draw[nn.id]; // else: a box inside a live layout OUTSIDE the copy is drawn away from its stored x / y -> use where it is drawn
+          var dr = ownOf(meta.draw, nn.id); // else: a box inside a live layout OUTSIDE the copy is drawn away from its stored x / y -> use where it is drawn
           if (dr && typeof dr.x === 'number' && isFinite(dr.x) && typeof dr.y === 'number' && isFinite(dr.y) && !liveAbove(nn)) { o.x = Math.round(dr.x + dx); o.y = Math.round(dr.y + dy); }
           else { o.x = nn.x + dx; o.y = nn.y + dy; }
           o.parentId = inSet[nn.parentId] ? map[nn.parentId] : 'root';

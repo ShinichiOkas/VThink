@@ -98,14 +98,16 @@ VT.ArrowShapes = (function () {
   })();
   function circular(W, H) { return [CIRC.map(function (p) { return [p[0] * W / 96, p[1] * H / 96]; })]; }
 
-  var SHAPES = {
+  // the names come from the sheet (content.icon): the tables answer only for the names put into them (no inherited keys)
+  function ownTable(o) { var t = Object.create(null); Object.keys(o).forEach(function (k) { t[k] = o[k]; }); return t; }
+  var SHAPES = ownTable({
     'right': axial(right, 'right'), 'left': axial(right, 'left'), 'up': axial(right, 'up'), 'down': axial(right, 'down'),
     'left-right': axial(leftRight, 'right'), 'up-down': axial(leftRight, 'up'),
     'quad': quad, 'u-turn': uTurn, 'bent': bent, 'circular': circular,
     'striped-right': axial(striped, 'right'), 'notched-right': axial(notched, 'right'),
     'pentagon': axial(pentagon, 'right'), 'chevron': axial(chevron, 'right')
-  };
-  var STRETCHED = { 'circular': true };
+  });
+  var STRETCHED = ownTable({ 'circular': true });
 
   function nameOf(id) { var m = /^arrow_([a-z-]+)$/.exec(id || ''); return m && SHAPES[m[1]] ? m[1] : null; }
   function f2(v) { return (Math.round(v * 100) / 100).toFixed(2); }
