@@ -1,6 +1,6 @@
 // Request bodies on the host's API: every route that reads a body answers the same way for a normal, an empty, an
 // unreadable and a too-long body, and a request that stops half way does not stop the server.
-//   routes: /api/share/*, /api/sheets/create, /api/sheets/copy-blobs, /api/blob-origin/*, /api/link, /api/thumbs
+//   routes: /api/share/*, /api/sheets/create, /api/sheets/copy-blobs, /api/blob-origin/*, /api/link, /api/linkthumbs, /api/thumbs
 // It starts the real server (server/main.js) on a free loopback port with a temporary data folder, without Office.
 // Runs alone: .tools/node/node.exe tests/unit/server_bodies.test.js   (exit 0 = pass, 1 = fail)
 'use strict';
@@ -86,7 +86,7 @@ async function main() {
     r = await req('POST', '/api/share/stop', CTL, '{"a":');
     check(r.status === 400 && r.json && r.json.error === 'bad json', 'share: an unreadable body -> 400 bad json (' + r.status + ' ' + r.body + ')');
     r = await req('POST', '/api/share/stop', CTL, longJson(30000, 8000));
-    check(r.status === 413 || r.status === 0, 'share: a body over the limit is refused (' + (r.status || r.error) + ')');
+    check(r.status === 413 && r.json && r.json.error === 'too large', 'share: a body over the limit -> 413 too large (' + (r.status || r.error) + ')');
     check(await alive(), 'share: the server answers after a body over the limit');
     r = await req('POST', '/api/share/stop', { 'X-VT-Control': 'wrong' }, '{}');
     check(r.status === 403, 'share: without the control token -> 403 (' + r.status + ')');
@@ -130,6 +130,17 @@ async function main() {
     r = await req('POST', '/api/link', VT, longJson(60000, 15000, { url: 'not a url', sheet: 'bodies-a' }));
     check(r.status === 400 && r.json && r.json.error === 'bad json', 'link: a body over the limit -> 400 bad json (' + r.status + ' ' + r.body + ')');
 
+    // ---------------------------------------------------------------- /api/linkthumbs (settings)
+    const LT_BAD = 'enabled / private: true|false';
+    r = await req('POST', '/api/linkthumbs', VT, JSON.stringify({ private: false }));
+    check(r.status === 200 && r.json && r.json.private === false, 'linkthumbs: a normal body -> 200 with the settings (' + r.status + ' ' + r.body + ')');
+    r = await req('POST', '/api/linkthumbs', VT);
+    check(r.status === 400 && r.json && r.json.error === LT_BAD, 'linkthumbs: no body -> 400 (' + r.status + ')');
+    r = await req('POST', '/api/linkthumbs', VT, '{"private":');
+    check(r.status === 400 && r.json && r.json.error === LT_BAD, 'linkthumbs: an unreadable body -> 400 (' + r.status + ')');
+    r = await req('POST', '/api/linkthumbs', VT, longJson(60000, 15000, { private: false }));
+    check(r.status === 400 && r.json && r.json.error === LT_BAD, 'linkthumbs: a body over the limit -> 400 (' + r.status + ' ' + r.body + ')');
+
     // ---------------------------------------------------------------- /api/thumbs
     r = await req('POST', '/api/thumbs', VT, JSON.stringify({ enabled: false }));
     check(r.status === 200 && r.json && r.json.enabled === false, 'thumbs: a normal body -> 200 with the settings (' + r.status + ' ' + r.body + ')');
@@ -145,6 +156,7 @@ async function main() {
     await cutShort('/api/sheets/copy-blobs', { 'X-VT-Control': TOKEN });
     await cutShort('/api/blob-origin/office', { 'X-VThink': '1' });
     await cutShort('/api/link', { 'X-VThink': '1' });
+    await cutShort('/api/linkthumbs', { 'X-VThink': '1' });
     await cutShort('/api/thumbs', { 'X-VThink': '1' });
     await sleep(500);
     check(await alive(), 'after requests that stopped half way, the server still answers');

@@ -15,7 +15,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
 const { WebSocketServer } = require('ws');
-const { json, httpErr, safeEq } = require('./lib/http');
+const { json, httpErr, safeEq, readBody } = require('./lib/http');
 
 // websocket close codes the guest page understands
 const CLOSE = { kicked: 4401, expired: 4402, ended: 4403, revoked: 4404, moved: 4405, full: 4406, unbound: 4403 }; // 4400-4499: y-websocket stops reconnecting
@@ -523,10 +523,9 @@ function create(env) {
   }
 
   function readJson(req) {
-    return new Promise((resolve, reject) => {
-      let b = '';
-      req.on('data', (c) => { b += c; if (b.length > 10000) { reject(httpErr(413, 'too large')); req.destroy(); } });
-      req.on('end', () => { try { resolve(b ? JSON.parse(b) : {}); } catch (e) { reject(httpErr(400, 'bad json')); } });
+    return readBody(req, 10000).then((b) => {
+      if (!b.length) return {};
+      try { return JSON.parse(b.toString('utf8')); } catch (e) { throw httpErr(400, 'bad json'); }
     });
   }
 

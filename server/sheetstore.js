@@ -17,6 +17,7 @@ const path = require('path');
 const Y = require('yjs');
 const awarenessProtocol = require('y-protocols/awareness');
 const sheetData = require('./sheetdata');
+const { writeAtomic } = require('./lib/fsx'); // a file whole or not at all
 const { stamp } = require('./snapshots');
 
 const SAVE_DEBOUNCE_MS = 200;
@@ -88,7 +89,7 @@ function create(env) {
           notice = keepCorruptAside(name, file, new Error('some parts could not be placed (their earlier parts are not in the file)'), true);
           loaded = sheetData.encode(doc);
           if (!notice.noSave) {
-            try { fs.writeFileSync(file + '.tmp', loaded); fs.renameSync(file + '.tmp', file); }
+            try { writeAtomic(file, loaded); }
             catch (e) { console.error('failed to save ' + file + ': ' + e.message); }
           }
         }
@@ -166,16 +167,14 @@ function create(env) {
     if (!s.dirty) return;
     if (s.noSave) return; // its file could not be read nor moved aside (C-04): never overwrite it
     s.dirty = false;
-    const file = sheetFile(s.name), tmp = file + '.tmp' + process.pid;
+    const file = sheetFile(s.name);
     const seq = s.changes;
     let state;
     try {
       state = sheetData.encode(s.doc);
-      fs.writeFileSync(tmp, state);
-      fs.renameSync(tmp, file);
+      writeAtomic(file, state);
     } catch (e) {
       s.dirty = true;
-      try { fs.rmSync(tmp, { force: true }); } catch (e2) { /* ignore */ }
       const f = s.saveFail || (s.saveFail = { failures: 0, since: Date.now(), error: '' });
       f.failures++; f.error = String(e && e.message || e); f.at = Date.now();
       console.error('failed to save ' + file + ': ' + f.error + ' (failed ' + f.failures + ' time(s); trying again)');
