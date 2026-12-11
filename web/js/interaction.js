@@ -382,8 +382,6 @@ VT.Interaction.prototype.startLinkFrom = function (id, clientX, clientY) {
   var app = this.app;
   if (this.mode) return;
   if (app.deniedByLock(id)) return;
-  app.history.mark();
-  this.undoBase = app.history.depth();
   this.mode = 'link';
   this.drag = { sourceId: id, startScreen: this.screenPt({ clientX: clientX, clientY: clientY }), moved: true, sticky: true };
   app.sel.only('node', id);
@@ -394,7 +392,8 @@ VT.Interaction.prototype.startLinkFrom = function (id, clientX, clientY) {
 // Stop the current gesture without finishing it (Esc, pointercancel, lost a lock race): the mode's cancel puts back what
 // the drag changed, and the undo step of the drag (its writes and their putting back) is taken off the undo stack, so the
 // next Ctrl+Z goes to the step before the drag. Not when the drag left something changed (d.leftBehind: a box of a move
-// lost to someone else stays where it was): that step stays. The pointer stays captured until it is released; onUp then
+// lost to someone else stays where it was): that step stays. Only a held drag (onDown) drops: keys other than Esc do
+// nothing meanwhile (onKeyDown), so the steps since its start are its own. The pointer stays captured until it is released; onUp then
 // sees no mode and does nothing.
 VT.Interaction.prototype.cancel = function () {
   var d = this.drag, mode = this.mode;
@@ -409,7 +408,9 @@ VT.Interaction.prototype.cancel = function () {
   this.app.ui.dropInnerId = null;
   var M = VT.Interaction.modes[mode];
   if (M && M.cancel && d) M.cancel.call(this, d);
-  if (!(d && d.leftBehind)) this.app.history.drop(this.undoBase);
+  // the sticky line of 「線を引く…」 writes nothing itself, and the mouse is free meanwhile (a button may write): keep the steps
+  if (!(d && (d.leftBehind || d.sticky))) this.app.history.drop(this.undoBase);
+  else this.app.history.mark();
   this.undoBase = null;
   this.app.requestRender();
 };
