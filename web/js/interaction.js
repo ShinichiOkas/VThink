@@ -15,7 +15,7 @@ VT.Interaction = function (app) {
   svg.addEventListener('pointerdown', function (e) { self.onDown(e); });
   svg.addEventListener('pointermove', function (e) { self.onMove(e); });
   svg.addEventListener('pointerup', function (e) { self.onUp(e); });
-  svg.addEventListener('pointercancel', function (e) { self.onUp(e); });
+  svg.addEventListener('pointercancel', function (e) { self.onPointerCancel(e); });
   svg.addEventListener('pointerleave', function () {
     app.presence.setCursor(null);
     if (app.ui.hoverPart) { app.ui.hoverPart = null; app.requestRender(); }
@@ -44,8 +44,8 @@ function shiftOf(e) { return !!e.shiftKey; }
 //   hit                 the kind of hit (this.hit) whose left press starts it
 //   start(e, h, wp)     sets this.mode / this.drag (or refuses and releases the pointer)
 //   move(e, sp, wp, d)  the pointer moved during the drag
-//   end(e, d)           released (pointerup / pointercancel); this.mode / this.drag are already cleared
-//   cancel(d)           stopped without finishing (Esc where the mode allows it, a lock lost): put things back
+//   end(e, d)           released (pointerup); this.mode / this.drag are already cleared
+//   cancel(d)           stopped without finishing (Esc, pointercancel, a lock lost): put back what the drag changed
 //   holds(d, id)        whether this drag works on `id` (a lock lost on `id` stops it)
 //   lose(d, id)         instead of holds: let go of `id` only and go on; returns whether `id` was part of the drag (move)
 // The modes are at the end of this file (tresize: tableresize.js). Those without a single hit kind are started by onDown
@@ -300,6 +300,12 @@ VT.Interaction.prototype.onUp = function (e) {
   app.requestRender();
 };
 
+// The browser took the pointer away (pointercancel): nothing is finished, the drag is put back like Esc.
+VT.Interaction.prototype.onPointerCancel = function (e) {
+  if (this.mode && !(this.drag && this.drag.sticky)) this.cancel(); // the sticky line of 「線を引く…」 waits for a click, not for this pointer
+  try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+};
+
 // End of a segment drag: the new corners become the line's waypoints (one Model.apply = one undo step); never really
 // dragged (a click on the handle) = nothing changes.
 VT.Interaction.prototype.finishBend = function (d) {
@@ -382,8 +388,8 @@ VT.Interaction.prototype.startLinkFrom = function (id, clientX, clientY) {
   this.onMove({ clientX: clientX, clientY: clientY });
 };
 
-// Stop the current gesture without finishing it (lost a lock race). The pointer stays
-// captured until it is released; onUp then sees no mode and does nothing.
+// Stop the current gesture without finishing it (Esc, pointercancel, lost a lock race): the mode's cancel puts back what
+// the drag changed. The pointer stays captured until it is released; onUp then sees no mode and does nothing.
 VT.Interaction.prototype.cancel = function () {
   var d = this.drag, mode = this.mode;
   this.mode = null;
@@ -506,9 +512,7 @@ VT.Interaction.prototype.onKeyDown = function (e) {
   var y = e.code === 'KeyY' || e.key === 'y' || e.key === 'Y';
   if (mod && z && !e.shiftKey) { e.preventDefault(); app.undo(); return; }
   if (mod && ((z && e.shiftKey) || y)) { e.preventDefault(); app.redo(); return; }
-  if (e.key === 'Escape' && this.mode === 'link' && this.drag && this.drag.sticky) { e.preventDefault(); this.cancel(); return; }
-  var EM = VT.Interaction.modes[this.mode];
-  if (e.key === 'Escape' && EM && EM.escCancels) { e.preventDefault(); this.cancel(); return; } // e.g. put the end / the route back
+  if (e.key === 'Escape' && this.mode) { e.preventDefault(); this.cancel(); return; } // every drag: put back what it changed
   app.history.mark(); // one key press = one undo step
   if (mod && e.code === 'KeyA') { e.preventDefault(); app.selectAll(); return; }
   // groups and avatars (stage 3); e.code so Shift does not change the key
@@ -612,7 +616,8 @@ VT.Interaction.defineMode('pan', {
     var app = this.app;
     app.saveCamera();
     if (d.right && !d.moved && app.menus) app.menus.openFor(e, d.hit); // right click without movement
-  }
+  },
+  cancel: function (d) { this.app.camera.x = d.cx; this.app.camera.y = d.cy; } // the view goes back; no menu
 });
 
 // tres: a boundary strip of a table: drag to resize the column on its left / the row above
@@ -632,7 +637,12 @@ VT.Interaction.defineMode('tres', {
     if (d.axis === 'col') this.app.model.apply({ type: 'setColW', tableId: d.tableId, colId: d.rid, w: Math.max(T.MIN_W, d.start + v) });
     else this.app.model.apply({ type: 'setRowH', tableId: d.tableId, rowId: d.rid, h: Math.max(T.MIN_H, d.start + v) });
   },
-  end: function () {}
+  end: function () {},
+  cancel: function (d) { // the old width / height comes back
+    if (!d.moved || !this.app.model.node(d.tableId)) return;
+    if (d.axis === 'col') this.app.model.apply({ type: 'setColW', tableId: d.tableId, colId: d.rid, w: d.start });
+    else this.app.model.apply({ type: 'setRowH', tableId: d.tableId, rowId: d.rid, h: d.start });
+  }
 });
 
 // marquee: a left drag on empty space selects what is inside the rectangle (onDown starts it; Shift keeps the selection)
@@ -724,7 +734,6 @@ VT.Interaction.defineMode('resize', {
 // dragged (app.ui.bend) and stored as waypoints on release (finishBend). Esc puts it back.
 VT.Interaction.defineMode('bend', {
   hit: 'edge-seg',
-  escCancels: true,
   start: function (e, h, wp) {
     var app = this.app, sp = this.screenPt(e);
     var bd = app.model.edge(h.edgeId), bp = bd && VT.Geo.edgePoints(app.model, bd), bch = bp && bp.ortho && bp.chain;
@@ -768,7 +777,6 @@ VT.Interaction.defineMode('bend', {
 // reconnect: an end handle of a selected line dragged onto another box (finishReconnect on release). Esc puts it back.
 VT.Interaction.defineMode('reconnect', {
   hit: 'edge-end',
-  escCancels: true,
   start: function (e, h) {
     var app = this.app, ed = app.model.edge(h.edgeId);
     if (!ed || app.deniedByLock(h.edgeId)) { try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ } return; }
@@ -873,7 +881,23 @@ VT.Interaction.defineMode('move', {
       app.endMove(d.mv);
     }
   },
-  cancel: function () { this.app.presence.release(null, 'move'); this.app.abortMove(); },
+  // Esc / pointercancel / every box lost: the boxes still in the drag go back where they were (a box lost to someone else
+  // was already let go by `lose` and stays with the winner); an avatar being dragged out with Alt is removed again.
+  cancel: function (d) {
+    var app = this.app, mv = d.mv, avatar = d.altAvatar && d.group.some(function (g) { return g.id === d.nodeId; });
+    if (avatar) {
+      app.model.apply({ type: 'removeNode', id: d.nodeId });
+      app.sel.clear();
+    } else if (d.moved) {
+      var back = d.group.filter(function (g) { return app.model.node(g.id); }).map(function (g) {
+        var to = mv && mv.restore && mv.restore[g.id] ? mv.restore[g.id] : { x: g.ox, y: g.oy }; // a box of a laid-out group: its stored position
+        return { type: 'updateNode', id: g.id, patch: { x: to.x, y: to.y } };
+      });
+      if (back.length) app.model.apply({ type: 'batch', ops: back });
+    }
+    app.presence.release(null, 'move');
+    app.abortMove();
+  },
   // Lost the lock on one box of the group being dragged: leave that box to the winner, keep moving the rest.
   // Nothing left -> stop the drag.
   lose: function (d, id) {
