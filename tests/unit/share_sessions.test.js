@@ -3,6 +3,9 @@
 //   (2) the max-people limit is kept when a session that was away comes back (page and WebSocket alike)
 //   (3) a session that has ended still gets its state, with the reason (the guest page shows why)
 //   (4) a presence that arrived over a newer connection belongs to that connection: when it closes, the presence goes at once
+//   (5) the host's address changes and opening the new listener fails at first: the share never says "open" without a listener;
+//       the old one keeps its guests until the new one is open, and the watch tries again
+//   (6) opening the new listener keeps failing: the share ends, with the reason
 // It starts the real server (server/main.js) on a free loopback port with a temporary data folder, and talks to it like a page would.
 // Runs alone: .tools/node/node.exe tests/unit/share_sessions.test.js   (exit 0 = pass, 1 = fail)
 'use strict';
@@ -33,7 +36,7 @@ function startServer(tmp) {
   return new Promise((resolve, reject) => {
     const env = Object.assign({}, process.env, { VTHINK_GUEST_DOWNLOADS_DIR: path.join(tmp, 'guest-downloads') });
     const p = spawn(process.execPath, [path.join(REPO, 'server', 'main.js'), '--port', '0', '--data-dir', tmp, '--no-open', '--no-office',
-      '--share-bind', '127.0.0.1', '--share-grace-ms', '600000', '--share-live-ms', '300'], { cwd: REPO, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      '--share-bind', '127.0.0.1', '--share-grace-ms', '600000', '--share-live-ms', '300', '--share-test', '--share-watch-ms', '300'], { cwd: REPO, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     const t = setTimeout(() => reject(new Error('server did not start: ' + out)), 45000);
     p.stdout.on('data', (d) => { out += d; const m = /LISTENING (\d+)/.exec(out); if (m) { clearTimeout(t); resolve({ proc: p, port: Number(m[1]) }); } });
@@ -57,6 +60,12 @@ async function control(op, body) {
   if (!TOKEN) TOKEN = JSON.parse((await req(HOST_PORT, 'GET', '/api/share/state')).body).controlToken;
   const r = await req(HOST_PORT, 'POST', '/api/share/' + op, { 'X-VT-Control': TOKEN, 'Content-Type': 'application/json' }, JSON.stringify(body || {}));
   return JSON.parse(r.body);
+}
+function reach(u) {
+  return new Promise((resolve) => {
+    const r = http.get(u, { timeout: 2000, agent: false }, (res) => { res.resume(); resolve(res.statusCode); });
+    r.on('error', () => resolve(0)); r.on('timeout', () => { r.destroy(); resolve(0); });
+  });
 }
 const sharePort = (st) => Number(/:(\d+)\//.exec(st.urls.primary)[1]);
 const linkPath = (st) => new URL(st.urls.primary).pathname;
@@ -212,6 +221,41 @@ async function main() {
     check(await until(() => { const s = watcher.aw.getStates().get(900111); return s && s.user && s.user.name === 'p2'; }, 5000), '(4) the presence sent over the newer connection is seen');
     w2.ws.close();
     check(await until(() => !watcher.aw.getStates().has(900111), 10000), '(4) when the newer connection closes, the presence goes at once (the old way kept it about 30 s)');
+
+    // (5) the address changes (simulated 127.0.0.1 -> 127.0.0.2) and the first two openings fail
+    st = await control('start', { sheet: SHEET, ttlSec: 0 });
+    const oldReach = st.urls.reach;
+    const m = await enter(st);
+    const cm = client(sharePort(st), m.cookie); opened.push(cm);
+    await until(() => cm.open, 5000);
+    await control('_sim', { failOpen: 2, address: '127.0.0.2' });
+    let bad = 0, seen = 0, moved = null;
+    const end5 = Date.now() + 15000;
+    while (Date.now() < end5) { // every state that says "open" names a listener that answers
+      const s5 = JSON.parse((await req(HOST_PORT, 'GET', '/api/share/state')).body);
+      if (s5.open) {
+        seen++;
+        const r = await reach(s5.urls.reach);
+        if (r !== 200) bad++;
+        if (s5.address === '127.0.0.2' && r === 200 && !s5.moveFails) { moved = s5; break; }
+      }
+      await sleep(100);
+    }
+    check(seen > 0 && bad === 0, '(5) while moving, "open" always names a listener that answers (' + bad + ' of ' + seen + ' did not)');
+    check(!!moved, '(5) after the failed tries, the share is open on the new address');
+    check(!!cm.closed && cm.closed.code === 4405, '(5) the guest of the old listener is told the address moved (' + (cm.closed ? cm.closed.code : 'still open') + ')');
+    check((await reach(oldReach)) !== 200, '(5) the old listener is gone');
+    await control('stop');
+
+    // (6) the new listener can never be opened: the share ends with the reason
+    await control('_sim', { address: null, failOpen: 0 });
+    st = await control('start', { sheet: SHEET, ttlSec: 0 });
+    await control('_sim', { failOpen: 1000, address: '127.0.0.2' });
+    let s6 = null;
+    const end6 = Date.now() + 15000;
+    while (Date.now() < end6) { s6 = JSON.parse((await req(HOST_PORT, 'GET', '/api/share/state')).body); if (!s6.open) break; await sleep(100); }
+    check(s6 && !s6.open && s6.ended && s6.ended.reason === 'unbound', '(6) the share ends with the reason "unbound" (' + JSON.stringify(s6 && { open: s6.open, ended: s6.ended }) + ')');
+    await control('_sim', { failOpen: 0, address: null });
   } finally {
     for (const c of opened) { try { c.ws.terminate(); } catch (e) { /* ignore */ } }
     srv.proc.kill();
