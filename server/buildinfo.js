@@ -5,6 +5,8 @@
 //   codeTime  : newest mtime among server/*.js and web/** (= the build time), fresh on every call
 //   startedAt : when this server process started
 // bootCodeTime is codeTime at server start: if codeTime is newer later, the process runs old code.
+// VTHINK_CODE_ROOT (tests only) makes codeTime read server/ and web/ under another folder (a copy), so a test can move
+// the build time without touching the real files. version / commit / branch still come from root.
 'use strict';
 
 const fs = require('fs');
@@ -39,11 +41,12 @@ function create(root) {
   const dirty = status === null ? null : status.length > 0;
   const branch = git(root, ['rev-parse', '--abbrev-ref', 'HEAD']) || 'unknown';
   const startedAt = new Date().toISOString();
+  const codeRoot = process.env.VTHINK_CODE_ROOT || root;
 
   function codeTimeMs() {
     return Math.max(
-      newestMtime(path.join(root, 'server'), (n) => n.endsWith('.js')),
-      newestMtime(path.join(root, 'web'), null)
+      newestMtime(path.join(codeRoot, 'server'), (n) => n.endsWith('.js')),
+      newestMtime(path.join(codeRoot, 'web'), null)
     );
   }
   const iso = (ms) => (ms ? new Date(ms).toISOString() : 'unknown');
