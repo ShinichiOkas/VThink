@@ -184,18 +184,20 @@ VT.History.prototype.vet = function (stackItem) {
     }
     return !!rcCache[ck][rc];
   }
-  // a removed node must not leave things behind: lines on it, boxes in it (and, when its text goes, avatars of the
-  // text: see touch). Fine only when they go in this same step (or, a box, gets its old parent back in it).
-  // Not "written by me": a step dropped earlier (refused) can leave my own later things alive.
+  // a removed node must not leave things behind: lines on it, boxes in it (and, when its text goes, boxes showing
+  // that text: see touch). Fine only when they go in this same step, or the key pointing at it gets its old value
+  // back in this same step (a box's parentId / contentId, a line's end). Not "written by me": a step dropped
+  // earlier (refused) can leave my own later things alive.
   function leaving(ymap) { return !!ymap && !!ymap._item && goneEntries.has(ymap._item); }
+  function stays(ymap, keys) {
+    if (!ymap || leaving(ymap)) return false;
+    for (var i = 0; i < keys.length; i++) { var cur = ymap._map && ymap._map.get(keys[i]); if (cur && goneItems.has(cur)) return false; }
+    return true;
+  }
   function leavesRefs(nid) {
     var i, l;
-    for (l = idx().edgesOf[nid] || [], i = 0; i < l.length; i++) if (!leaving(model.yedges.get(l[i]))) return true;
-    for (l = idx().byParent[nid] || [], i = 0; i < l.length; i++) {
-      if (l[i] === nid) continue;
-      var yc = model.ynodes.get(l[i]), cur = yc && yc._map && yc._map.get('parentId');
-      if (!leaving(yc) && !(cur && goneItems.has(cur))) return true;
-    }
+    for (l = idx().edgesOf[nid] || [], i = 0; i < l.length; i++) if (stays(model.yedges.get(l[i]), ['from', 'to'])) return true;
+    for (l = idx().byParent[nid] || [], i = 0; i < l.length; i++) if (l[i] !== nid && stays(model.ynodes.get(l[i]), ['parentId'])) return true;
     return false;
   }
 
@@ -225,7 +227,7 @@ VT.History.prototype.vet = function (stackItem) {
       if (foreignEntry(item.content && item.content.type, me) || (loc.root === 'nodes' && leavesRefs(key))) others = true;
       if (!others && loc.root === 'contents') {
         var nn = nodesWithContent(key);
-        for (var i = 0; i < nn.length; i++) if (!leaving(model.ynodes.get(nn[i]))) { others = true; break; }
+        for (var i = 0; i < nn.length; i++) if (stays(model.ynodes.get(nn[i]), ['contentId'])) { others = true; break; }
       }
     } else if (item.content instanceof Y.ContentType && foreignIn(item.content.type, me)) others = true;
   }

@@ -246,6 +246,11 @@ scene('3. Nobody else touched it: undo and redo work as before', function () {
   G1.history.mark();
   check(G1.history.undo() === true && !H1.model.doc.nodes.AV && !!H1.model.doc.contents[av.contentId], 'undoing an avatar of Bob\'s box runs; his text stays');
 
+  G1.history.mark();                                                  // a box gets a new text of its own in one step (as 'to icon' / unlink do), then undo
+  G1.model.apply({ type: 'batch', ops: [{ type: 'addContent', content: { id: 'cNew', text: 'own text' } }, { type: 'updateNode', id: b1.id, patch: { contentId: 'cNew' } }] });
+  G1.history.mark();
+  check(G1.history.undo() === true && H1.model.doc.nodes[b1.id].contentId === av.contentId && !H1.model.doc.contents.cNew, 'undoing a box\'s switch to a new text runs');
+
   var cd = pair(), C = cd[0];
   C.history.mark();
   C.model.apply({ type: 'addTable', node: { id: 'T', contentId: 'cT', x: 0, y: 0 }, content: { id: 'cT', text: '' }, rows: ['r1'], cols: ['k1'] });
