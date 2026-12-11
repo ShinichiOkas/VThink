@@ -107,5 +107,9 @@ LONG.forEach(function (c) {
   console.log('  ' + c[0] + ': ' + c[1].length + ' chars, ' + ms + ' ms');
 });
 
+// longer than the shown part of a file (cannot come from load(), which reads at most MAX bytes): nothing of it is kept
+ok(D._cleanCss('a'.repeat(MAX + 1)) === '', 'longer than the shown part -> empty');
+ok(D._cleanCss('a'.repeat(MAX)) === 'a'.repeat(MAX), 'exactly the shown part -> cleaned as usual');
+
 console.log((failed ? 'FAILED' : 'ok') + ' docview_css: ' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

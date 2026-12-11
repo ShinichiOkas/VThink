@@ -112,9 +112,25 @@ VT.DocView = (function () {
   var DROP = /^(script|noscript|iframe|frame|frameset|object|embed|applet|base|link|meta|template|portal|foreignobject|animate|animatemotion|animatetransform|set|handler|listener|audio|video|source|track|dialog)$/;
   var URL_ATTR = /^(href|src|xlink:href|action|formaction|poster|background|data|srcset|ping|cite|longdesc|usemap|codebase|manifest|icon|lowsrc|dynsrc|archive|profile|classid)$/;
   var DATA_IMG = /^data:image\/(png|jpe?g|gif|webp|bmp|avif|x-icon|svg\+xml)[;,]/i;
+  // css: @import dropped, every url(...) emptied unless it starts right away with data:image/, old IE script hooks broken.
+  // Every step is one pass over the text (time in proportion to its length). Longer than the shown part of a file: nothing is kept.
   function cleanCss(s) {
-    return String(s).replace(/@import[^;]*;?/gi, '').replace(/url\(\s*(['"]?)(?!data:image\/)[^)]*\1\s*\)/gi, 'url()')
-      .replace(/expression\s*\(|behavior\s*:|-moz-binding\s*:/gi, 'x(');
+    s = String(s);
+    if (s.length > D.MAX_BYTES) return '';
+    return emptyUrls(s.replace(/@import[^;]*;?/gi, '')).replace(/expression\s*\(|behavior\s*:|-moz-binding\s*:/gi, 'x(');
+  }
+  // url( ... ) up to the first ")" -> url(); kept as it is when "data:image/" follows "url(" directly (no space, no quote).
+  // A url( with no ")" after it stays as it is. (Same output as the earlier single regex, url\(\s*(['"]?)(?!data:image\/)[^)]*\1\s*\).)
+  function emptyUrls(s) {
+    var re = /url\(/gi, out = '', from = 0, close = -1, m;
+    while ((m = re.exec(s))) {
+      var p = m.index + 4;
+      if (close < p) { close = s.indexOf(')', p); if (close < 0) break; } // the first ")" at or after p; looked up again only once passed
+      if (/^data:image\//i.test(s.slice(p, p + 11))) continue;          // kept; the scan goes on right after this "url("
+      out += s.slice(from, m.index) + 'url()';
+      from = re.lastIndex = close + 1;
+    }
+    return out + s.slice(from);
   }
   // one pass over a parsed document; returns how many things it had to change
   function cleanDoc(doc) {
