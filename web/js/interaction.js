@@ -200,7 +200,6 @@ VT.Interaction.prototype.onDown = function (e) {
     app.jumpToNextAvatar(h.nodeId);
     return;
   }
-  if (h.kind === 'resize') { this.startResize(e, h, wp); return; }
   // someone else is dragging/editing this box (or moving a group it is in): it is visible
   // but cannot be grabbed (spec 6)
   var grab = h.kind === 'node' || h.kind === 'group';
@@ -340,22 +339,6 @@ VT.Interaction.prototype.onMove = function (e) {
     app.model.apply({ type: 'batch', ops: ops }); // one transaction: others see the group move as one
     var tg = app.dropTarget(d.mv, d.nodeId); // the group a drop here puts it in: highlighted
     app.ui.dropGroupId = tg !== 'root' ? tg : null;
-  } else if (this.mode === 'resize') {
-    var rn = app.model.node(d.nodeId);
-    if (!rn) { this.cancel(); return; }
-    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
-    d.moved = true;
-    var rk = VT.Kinds.get(rn), aspect = VT.Resize.aspectOf(rn, rk), keeps = aspect === true, keep = VT.Resize.keepsNow(rn, rk, shiftOf(e));
-    var r = VT.Resize.rect(d.start, d.corner, { x: wp.x + d.off.x, y: wp.y + d.off.y }, VT.Resize.limits(rn, app.model.doc.contents[rn.contentId]), keep);
-    var rpatch = { x: r.x - d.sdelta.x, y: r.y - d.sdelta.y, w: r.w, h: r.h };
-    if (d.autoFix) rpatch.fixed = true; // an auto-size frame becomes a manual-size one at the first move
-    if (d.fixFlag) rpatch.fixed = true; // so does an auto-size memo
-    var rop = { type: 'updateNode', id: d.nodeId, patch: rpatch }, fops = d.kids ? VT.ImageGroup.followOps(app, d, r) : null; // the marks of an image group, in the same transaction
-    app.model.apply(fops && fops.length ? { type: 'batch', ops: [rop].concat(fops) } : rop);
-    var tx = d.corner.charAt(1) === 'e' ? r.x + r.w : r.x, ty = d.corner.charAt(0) === 's' ? r.y + r.h : r.y;
-    app.ui.resizeTip = { x: tx, y: ty, text: r.w + ' × ' + r.h + (keeps ? (shiftOf(e) ? '  縦横比: 自由' : '  縦横比を保つ（Shift で自由）') :
-      aspect === 'shift' ? (shiftOf(e) ? '  縦横比を保つ' : '  （Shift で縦横比を保つ）') : '') };
-    app.requestRender();
   } else if (this.mode === 'bend') {
     var be = app.model.edge(d.edgeId);
     if (!be) { this.cancel(); return; } // the line was deleted by someone else meanwhile
@@ -436,11 +419,6 @@ VT.Interaction.prototype.onUp = function (e) {
       // dropped outside its group = leaves it; onto another group = joins it
       app.endMove(d.mv);
     }
-  } else if (mode === 'resize') {
-    app.presence.release(null, 'resize');
-    app.ui.resizeTip = null;
-    if (d && d.autoFix && d.moved) app.toast('枠を手動サイズにしました（「枠を自動サイズに戻す」で戻せます）');
-    if (d && d.fixFlag && d.moved) app.toast('メモを手動サイズにしました（右クリック「自動サイズに戻す」で戻せます）');
   } else if (mode === 'link') {
     this.finishLink(e, d, false);
   } else if (mode === 'reconnect') {
@@ -551,17 +529,6 @@ VT.Interaction.prototype.cancel = function () {
   if (mode === 'move' && d) { this.app.presence.release(null, 'move'); this.app.abortMove(); }
   var M = VT.Interaction.modes[mode];
   if (M && M.cancel && d) M.cancel.call(this, d);
-  if (mode === 'resize' && d) { // lost the lock to someone else (or the picture is gone): put the size back
-    this.app.presence.release(null, 'resize');
-    this.app.ui.resizeTip = null;
-    if (d.moved && this.app.model.node(d.nodeId)) {
-      var back = { x: d.start.x - d.sdelta.x, y: d.start.y - d.sdelta.y, w: d.start.w, h: d.start.h };
-      if (d.autoFix) back.fixed = null; // an auto-size frame goes back to auto-size
-      if (d.fixFlag) back.fixed = null;
-      var backOps = [{ type: 'updateNode', id: d.nodeId, patch: back }].concat(d.kids ? VT.ImageGroup.restoreOps(this.app, d) : []); // the marks of an image group too
-      this.app.model.apply(backOps.length > 1 ? { type: 'batch', ops: backOps } : backOps[0]);
-    }
-  }
   this.app.requestRender();
 };
 
@@ -572,7 +539,6 @@ VT.Interaction.prototype.dropFromGroup = function (nodeId) {
   if ((this.mode === 'reconnect' || this.mode === 'bend') && d && d.edgeId === nodeId) { this.cancel(); return true; } // lost the line to someone else
   var M = VT.Interaction.modes[this.mode];
   if (M && M.holds && d && M.holds.call(this, d, nodeId)) { this.cancel(); return true; } // e.g. a table being resized was grabbed by someone else first
-  if (this.mode === 'resize' && d && d.nodeId === nodeId) { this.cancel(); return true; } // a picture being resized was grabbed by someone else first
   if (this.mode !== 'move' || !d || !d.group) return false;
   var before = d.group.length;
   d.group = d.group.filter(function (g) { return g.id !== nodeId; });
@@ -848,4 +814,46 @@ VT.Interaction.defineMode('rotate', {
     if (d.moved && rn0) this.app.model.apply({ type: 'updateNode', id: d.nodeId, patch: VT.Rotate.patch(rn0, d.rect, d.start, d.start) });
   },
   holds: function (d, id) { return d.nodeId === id; } // an icon being turned was grabbed by someone else first
+});
+
+// resize: a corner handle of a selected resizable node (startResize: picture, doc, class, memo, frame)
+VT.Interaction.defineMode('resize', {
+  hit: 'resize',
+  start: function (e, h, wp) { this.startResize(e, h, wp); },
+  move: function (e, sp, wp, d) {
+    var app = this.app, rn = app.model.node(d.nodeId);
+    if (!rn) { this.cancel(); return; }
+    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
+    d.moved = true;
+    var rk = VT.Kinds.get(rn), aspect = VT.Resize.aspectOf(rn, rk), keeps = aspect === true, keep = VT.Resize.keepsNow(rn, rk, shiftOf(e));
+    var r = VT.Resize.rect(d.start, d.corner, { x: wp.x + d.off.x, y: wp.y + d.off.y }, VT.Resize.limits(rn, app.model.doc.contents[rn.contentId]), keep);
+    var rpatch = { x: r.x - d.sdelta.x, y: r.y - d.sdelta.y, w: r.w, h: r.h };
+    if (d.autoFix) rpatch.fixed = true; // an auto-size frame becomes a manual-size one at the first move
+    if (d.fixFlag) rpatch.fixed = true; // so does an auto-size memo
+    var rop = { type: 'updateNode', id: d.nodeId, patch: rpatch }, fops = d.kids ? VT.ImageGroup.followOps(app, d, r) : null; // the marks of an image group, in the same transaction
+    app.model.apply(fops && fops.length ? { type: 'batch', ops: [rop].concat(fops) } : rop);
+    var tx = d.corner.charAt(1) === 'e' ? r.x + r.w : r.x, ty = d.corner.charAt(0) === 's' ? r.y + r.h : r.y;
+    app.ui.resizeTip = { x: tx, y: ty, text: r.w + ' × ' + r.h + (keeps ? (shiftOf(e) ? '  縦横比: 自由' : '  縦横比を保つ（Shift で自由）') :
+      aspect === 'shift' ? (shiftOf(e) ? '  縦横比を保つ' : '  （Shift で縦横比を保つ）') : '') };
+    app.requestRender();
+  },
+  end: function (e, d) {
+    var app = this.app;
+    app.presence.release(null, 'resize');
+    app.ui.resizeTip = null;
+    if (d && d.autoFix && d.moved) app.toast('枠を手動サイズにしました（「枠を自動サイズに戻す」で戻せます）');
+    if (d && d.fixFlag && d.moved) app.toast('メモを手動サイズにしました（右クリック「自動サイズに戻す」で戻せます）');
+  },
+  cancel: function (d) { // lost the lock to someone else (or the picture is gone): put the size back
+    this.app.presence.release(null, 'resize');
+    this.app.ui.resizeTip = null;
+    if (d.moved && this.app.model.node(d.nodeId)) {
+      var back = { x: d.start.x - d.sdelta.x, y: d.start.y - d.sdelta.y, w: d.start.w, h: d.start.h };
+      if (d.autoFix) back.fixed = null; // an auto-size frame goes back to auto-size
+      if (d.fixFlag) back.fixed = null;
+      var backOps = [{ type: 'updateNode', id: d.nodeId, patch: back }].concat(d.kids ? VT.ImageGroup.restoreOps(this.app, d) : []); // the marks of an image group too
+      this.app.model.apply(backOps.length > 1 ? { type: 'batch', ops: backOps } : backOps[0]);
+    }
+  },
+  holds: function (d, id) { return d.nodeId === id; } // a picture being resized was grabbed by someone else first
 });
