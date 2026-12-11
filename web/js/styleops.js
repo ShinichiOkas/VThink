@@ -452,8 +452,7 @@ VT.installStyleOps = function (app) {
   });
 
   // the bar follows the selection: update after every render (selection, camera and model changes all render)
-  var origRender = app.requestRender;
-  app.requestRender = function () { origRender(); updateBar(); };
+  app.afterRender(updateBar);
 
   // ---------- keys: Ctrl+Shift+C / Ctrl+Shift+V (format copy / paste), Ctrl+Shift+Enter (duplicate) ----------
   window.addEventListener('keydown', function (e) {

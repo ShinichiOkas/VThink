@@ -20,14 +20,6 @@
 // text is ever parsed as markup by the browser.
 var VT = window.VT || (window.VT = {});
 
-// a tiny helper for modules that carry their own CSS (keeps the big app.css free of merge fights)
-VT.injectCss = function (id, css) {
-  if (document.getElementById(id)) return;
-  var s = document.createElement('style');
-  s.id = id; s.textContent = css;
-  document.head.appendChild(s);
-};
-
 VT.RichText = (function () {
   var COLORS = { black: '#000000', gray: '#6b7280', grey: '#6b7280', white: '#ffffff', red: '#e5484d', orange: '#f76b15',
     yellow: '#d9a406', green: '#30a46c', teal: '#12a594', blue: '#2b7de9', navy: '#1f4f99', purple: '#8e4ec6', pink: '#e93d82' };

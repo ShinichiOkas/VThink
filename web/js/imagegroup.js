@@ -163,23 +163,12 @@ VT.ImageGroup = (function () {
     app.toast(on ? '注釈は、画像のリサイズに追従します' : '注釈は、画像のリサイズに追従しません（その場に残ります）');
   };
 
-  // a double-click / Enter / F2 on an image group opens the picture (like a picture node), it does not edit a title
-  var begin = VT.Editor.prototype.begin;
-  VT.Editor.prototype.begin = function (nodeId) {
-    var n = this.app.model.node(nodeId);
-    if (IG.isImageGroup(n)) { IG.open(nodeId); return; }
-    return begin.apply(this, arguments);
-  };
-
-  // Ctrl+Shift+G on an image group turns it back into a picture (it must not delete the picture)
-  var ungroup = app.ungroupSelection;
-  app.ungroupSelection = function () {
-    var N = nodes(), ids = app.selectedNodeIds(), mine = ids.filter(function (id) { return IG.isImageGroup(N[id]); });
-    if (!mine.length) return ungroup.apply(this, arguments);
-    var others = ids.filter(function (id) { return mine.indexOf(id) < 0 && N[id].type === 'group'; });
-    mine.forEach(function (id) { IG.unwrap(id); });
-    if (others.length) { app.sel.clear(); others.forEach(function (id) { app.sel.add('node', id); }); ungroup.apply(this, arguments); }
-  };
+  K.extend('group', {
+    // a double-click / Enter / F2 on an image group opens the picture (like a picture node), it does not edit a title
+    beforeEdit: function (app, n) { if (!IG.isImageGroup(n)) return false; IG.open(n.id); return true; },
+    // Ctrl+Shift+G on an image group turns it back into a picture (it must not delete the picture)
+    ungroupOwn: function (app, n) { if (!IG.isImageGroup(n)) return false; IG.unwrap(n.id); return true; }
+  });
 
   // ---------- menus ----------
   function lockWhy(id) { var l = app.presence.lockedByOther(id); return l ? l.name + ' さんが操作中です' : null; }
@@ -236,8 +225,7 @@ VT.ImageGroup = (function () {
     btn.style.left = Math.max(4, cam.x + n.x * cam.k) + 'px';
     btn.style.top = (y < 50 ? cam.y + n.y * cam.k + 6 : y) + 'px';
   };
-  var rr = app.requestRender;
-  app.requestRender = function () { rr(); IG.updateButton(); };
+  app.afterRender(IG.updateButton);
 
   app.imageGroup = IG;
   app.requestRender();
