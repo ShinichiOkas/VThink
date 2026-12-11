@@ -19,6 +19,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { writeAtomic } = require('./lib/fsx'); // a file whole or not at all
 
 const NAME_RE = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})-(\d{3})(Z?)_(auto|open|clear|restore|replace)_n(\d{1,9})\.yjs$/;
 const GROUP = { auto: 'routine', open: 'routine', clear: 'guard', restore: 'guard', replace: 'guard' };
@@ -89,9 +90,7 @@ function create(env) {
       fs.mkdirSync(dir, { recursive: true });
       let t = Date.now(), name;
       do { name = stampUtc(new Date(t++)) + '_' + reason + '_n' + Math.max(0, nodes | 0) + '.yjs'; } while (fs.existsSync(path.join(dir, name)));
-      const tmp = path.join(dir, name + '.tmp');
-      fs.writeFileSync(tmp, buf);
-      fs.renameSync(tmp, path.join(dir, name));
+      writeAtomic(path.join(dir, name), buf);
       prune(id);
       return name;
     } catch (e) {

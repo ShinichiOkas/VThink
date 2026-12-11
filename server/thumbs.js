@@ -23,7 +23,7 @@ const os = require('os');
 const path = require('path');
 const { execFile, spawn } = require('child_process');
 
-const HASH_RE = /^[0-9a-f]{64}$/;
+const { json, readBody, HASH_RE } = require('./lib/http'); // JSON answers, request bodies, a blob's name
 const KIND_OF_EXT = {
   pptx: 'ppt', ppt: 'ppt', pptm: 'ppt', ppsx: 'ppt', pps: 'ppt', potx: 'ppt',
   docx: 'word', doc: 'word', docm: 'word', dotx: 'word', rtf: 'word',
@@ -32,11 +32,6 @@ const KIND_OF_EXT = {
 const PROG_ID = { ppt: 'PowerPoint.Application', word: 'Word.Application', excel: 'Excel.Application' };
 const IMAGE_NAME = { ppt: 'POWERPNT.EXE', word: 'WINWORD.EXE', excel: 'EXCEL.EXE' };
 const TIMEOUT_MS = parseInt(process.env.VTHINK_THUMB_TIMEOUT_MS || '', 10) || 60000; // a cold Word takes ~30 s on its own
-
-function json(res, code, obj) {
-  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(JSON.stringify(obj));
-}
 
 // the file must look like what its extension says (an Office program is never fed an arbitrary file)
 function looksLike(kind, ext, head) {
@@ -236,11 +231,7 @@ function create(opts) {
       if (req.method === 'GET') { json(res, 200, caps()); return true; }
       if (req.method === 'POST') {
         if (req.headers['x-vthink'] !== '1') { json(res, 403, { error: 'missing header' }); return true; }
-        let body = '';
-        req.on('data', (c) => { if (body.length < 4096) body += c; });
-        req.on('end', () => {
-          let j = null;
-          try { j = JSON.parse(body); } catch (e) { /* bad */ }
+        readBody(req, 4096).then((b) => JSON.parse(b.toString('utf8'))).catch(() => null).then((j) => { // null: not JSON, too long or broke off
           if (!j || typeof j.enabled !== 'boolean') { json(res, 400, { error: 'enabled: true|false' }); return; }
           settings.thumbsEnabled = j.enabled;
           saveSettings();

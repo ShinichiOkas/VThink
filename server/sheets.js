@@ -16,11 +16,11 @@
 
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
 const Y = require('yjs');
 const sheetData = require('./sheetdata'); // a sheet's saved form
 
-const HASH_RE = /^[0-9a-f]{64}$/;
+const { json, httpErr, safeEq, readBody, HASH_RE } = require('./lib/http');
+const { writeAtomic } = require('./lib/fsx'); // a file whole or not at all
 const MAX_STATE_BYTES = 256 * 1024 * 1024;
 const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i; // Windows device names are not usable as file names
 const MAX_TITLE = 100;
@@ -29,16 +29,6 @@ function create(env) {
   const { SHEETS_DIR, SHEET_RE, sheets, controlToken } = env;
   const canon = env.canonSheet || ((id) => id); // case-insensitive ids (C-05)
 
-  function json(res, code, obj) {
-    res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify(obj));
-  }
-  function httpErr(status, message) { const e = new Error(message); e.status = status; return e; }
-  function safeEq(a, b) {
-    const x = Buffer.from(String(a)), y = Buffer.from(String(b));
-    return x.length === y.length && crypto.timingSafeEqual(x, y);
-  }
-
   function metaFile(id) { return path.join(SHEETS_DIR, id + '.meta.json'); }
   function readTitle(id) {
     try {
@@ -46,11 +36,6 @@ function create(env) {
       if (m && typeof m.title === 'string' && m.title.trim()) return m.title;
     } catch (e) { /* no side file: the title is the id */ }
     return id;
-  }
-  function writeAtomic(file, data) {
-    const tmp = file + '.tmp-' + process.pid + '-' + crypto.randomBytes(4).toString('hex');
-    fs.writeFileSync(tmp, data);
-    fs.renameSync(tmp, file);
   }
 
   // every sheet the host has: files on disk + sheets only in memory (opened, not saved yet)
@@ -89,15 +74,6 @@ function create(env) {
     return id;
   }
 
-  function readBody(req) {
-    return new Promise((resolve, reject) => {
-      const chunks = []; let size = 0, over = false;
-      req.on('data', (c) => { size += c.length; if (size > MAX_STATE_BYTES) { over = true; return; } chunks.push(c); });
-      req.on('end', () => over ? reject(httpErr(413, 'too large')) : resolve(Buffer.concat(chunks)));
-      req.on('error', () => reject(httpErr(400, 'upload aborted')));
-    });
-  }
-
   // the files are copied off the event loop, one after another (a sheet with many large attachments never holds the server:
   // sync, sharing and every other sheet go on meanwhile - review F-8)
   async function copyBlobs(fromId, hashes, toId) {
@@ -119,7 +95,7 @@ function create(env) {
   async function createSheet(req, url) {
     const title = normTitle(url.searchParams.get('title'));
     if (!title) throw httpErr(400, 'title required');
-    const body = await readBody(req);
+    const body = await readBody(req, MAX_STATE_BYTES);
     const all = list();
     const taken = new Set(all.map((s) => s.id.toLowerCase()));
     if (all.some((s) => normTitle(s.title).toLowerCase() === title.toLowerCase())) throw httpErr(409, 'a sheet with this name exists');
@@ -141,7 +117,7 @@ function create(env) {
 
   // POST /api/sheets/copy-blobs  {from, to, hashes: [sha256...]}  -> {copied, missing}: the pictures / files a copied sheet needs
   async function copyBlobsApi(req) {
-    const body = await readBody(req);
+    const body = await readBody(req, MAX_STATE_BYTES);
     let b;
     try { b = JSON.parse(body.toString('utf8')); } catch (e) { throw httpErr(400, 'bad json'); }
     if (!b || !SHEET_RE.test(String(b.from)) || !SHEET_RE.test(String(b.to)) || !Array.isArray(b.hashes)) throw httpErr(400, 'bad request');

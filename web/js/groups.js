@@ -325,7 +325,21 @@ VT.installGroups = function (app) {
   };
 
   // Ctrl+Shift+G: dissolve the selected groups; their children go to the group's parent.
+  // A kind may take its own groups apart its own way first (ungroupOwn, imagegroup.js: an image group turns back into a
+  // picture); the other selected groups then dissolve as usual.
   app.ungroupSelection = function () {
+    var N0 = nodes(), ids = app.selectedNodeIds(), own = ids.filter(function (id) {
+      var k = N0[id] && VT.Kinds.get(N0[id]);
+      return !!(k && k.ungroupOwn && k.ungroupOwn(app, N0[id]));
+    });
+    if (own.length) {
+      var others = ids.filter(function (id) { return own.indexOf(id) < 0 && N0[id].type === 'group'; });
+      if (!others.length) return;
+      app.sel.clear(); others.forEach(function (id) { app.sel.add('node', id); });
+    }
+    dissolveSelected();
+  };
+  function dissolveSelected() {
     var N = nodes(), groups = app.selectedNodeIds().filter(function (id) { return N[id].type === 'group'; });
     if (!groups.length) { app.toast('解くグループを選んでください'); return; }
     for (var i = 0; i < groups.length; i++) if (!app.movableByMe(groups[i])) return;
