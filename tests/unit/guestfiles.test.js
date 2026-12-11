@@ -87,6 +87,7 @@ function postAsGuest(body, name) {
   const c = new Y.Map(); c.set('hash', sha(named)); c.set('name', 'later.txt');
   doc.getMap('contents').set('c1', c);
   guest.onDocUpdate('a', doc);
+  for (let i = 0; i < 200 && !fs.existsSync(path.join(TMP, 'dl', 'a', 'later.txt')); i++) await new Promise((res) => setTimeout(res, 10)); // copied off the event loop
   check(fs.existsSync(path.join(TMP, 'dl', 'a', 'later.txt')), 'a guest file without a name is copied to Downloads once its node is there');
 
   // 5. without a name and never referred to: after a while the sheet's changes stop looking for it

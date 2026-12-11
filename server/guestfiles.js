@@ -115,30 +115,48 @@ function create(opts) {
     return path.join(knownDownloads || path.join(os.homedir(), 'Downloads'), 'VThink');
   }
 
-  // copy the blob to <base>\<sheet>\<name> (no overwrite: "name (2).ext"), mark it as from the internet
+  // copy the blob to <base>\<sheet>\<name> (no overwrite: "name (2).ext"), mark it as from the internet.
+  // Resolves the saved file (or null). The copy runs off the event loop (a large file never holds the server; it is also started
+  // from the Y.Doc's update path, onDocUpdate - review F-8); one copy per sheet + blob at a time.
+  const saving = new Map(); // sheet + '\n' + hash -> Promise
+  let line = Promise.resolve(); // the copies run one after another (many at once only fight over the disk)
   function saveCopy(sheet, hash, name) {
+    const key = sheet + '\n' + hash;
+    if (saving.has(key)) return saving.get(key);
+    const p = line.then(() => copyOut(sheet, hash, name)).finally(() => saving.delete(key));
+    line = p.catch(() => null);
+    saving.set(key, p);
+    return p;
+  }
+  async function copyOut(sheet, hash, name) {
     const rec = read(hash);
     if (!rec || rec.origin !== 'guest') return null;
-    rec.saved = rec.saved || {};
-    if (rec.saved[sheet] && fs.existsSync(rec.saved[sheet])) return rec.saved[sheet];
+    if (rec.saved && rec.saved[sheet] && fs.existsSync(rec.saved[sheet])) return rec.saved[sheet];
     const src = path.join(sheetsDir, sheet + '.blobs', hash);
     if (!fs.existsSync(src)) return null;
     const dir = path.join(baseDir(), sheet);
     const fname = safeName(name, hash);
     const dot = fname.lastIndexOf('.'), stem = dot > 0 ? fname.slice(0, dot) : fname, ext = dot > 0 ? fname.slice(dot) : '';
     try {
-      fs.mkdirSync(dir, { recursive: true });
+      await fs.promises.mkdir(dir, { recursive: true });
       let file = null;
       for (let i = 1; i < 1000 && !file; i++) {
         const cand = path.join(dir, i === 1 ? fname : stem + ' (' + i + ')' + ext);
         if (path.dirname(cand) !== dir) return null; // never outside the folder
-        try { fs.copyFileSync(src, cand, fs.constants.COPYFILE_EXCL); file = cand; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+        try { await fs.promises.copyFile(src, cand, fs.constants.COPYFILE_EXCL); file = cand; } catch (e) { if (e.code !== 'EEXIST') throw e; }
       }
       if (!file) return null;
-      try { fs.writeFileSync(file + ':Zone.Identifier', MOTW); } // Mark-of-the-Web (NTFS alternate data stream)
+      try { await fs.promises.writeFile(file + ':Zone.Identifier', MOTW); } // Mark-of-the-Web (NTFS alternate data stream)
       catch (e) { console.error('guestfiles: could not mark ' + file + ' as from the internet: ' + e.message); }
-      rec.saved[sheet] = file;
-      write(hash, rec);
+      const now = read(hash) || rec; // read again: another sheet's copy of the same blob may have been noted meanwhile
+      now.saved = now.saved || {};
+      now.saved[sheet] = file;
+      try { // as write(), off the event loop
+        await fs.promises.mkdir(originDir, { recursive: true });
+        const tmp = recFile(hash) + '.tmp' + process.pid;
+        await fs.promises.writeFile(tmp, JSON.stringify(now));
+        await fs.promises.rename(tmp, recFile(hash));
+      } catch (e) { console.error('guestfiles: ' + e.message); }
       console.log('guestfiles: a guest file saved to ' + file);
       return file;
     } catch (e) {
@@ -238,9 +256,11 @@ function create(opts) {
       if (rest === 'reveal') {
         const sheet = String(j.sheet || '');
         if (!sheetRe.test(sheet)) { json(res, 400, { error: 'bad sheet' }); return; }
-        const file = saveCopy(sheet, hash, j.name || '') || (rec.saved && Object.values(rec.saved).find((f) => fs.existsSync(f)));
-        if (!file) { json(res, 404, { error: 'no saved copy' }); return; }
-        json(res, 200, { ok: true, path: file, revealed: reveal(file) });
+        saveCopy(sheet, hash, j.name || '').then((saved) => {
+          const file = saved || (rec.saved && Object.values(rec.saved).find((f) => fs.existsSync(f)));
+          if (!file) { json(res, 404, { error: 'no saved copy' }); return; }
+          json(res, 200, { ok: true, path: file, revealed: reveal(file) });
+        });
         return;
       }
       json(res, 404, { error: 'not found' });
