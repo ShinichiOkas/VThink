@@ -26,6 +26,7 @@ const { execFile, spawn } = require('child_process');
 const Y = require('yjs');
 
 const { json, readBody, HASH_RE } = require('./lib/http'); // JSON answers, request bodies, a blob's name
+const { writeAtomic, writeAtomicAsync } = require('./lib/fsx'); // a file whole or not at all
 const iconHash = (v) => (typeof v === 'string' && /^b:[0-9a-f]{64}$/.test(v) ? v.slice(2) : null); // an imported SVG icon (icons.js)
 const DOWNLOADS_GUID = '{374DE290-123F-4565-9164-39C4925E467B}';
 const MOTW = '[ZoneTransfer]\r\nZoneId=3\r\n';
@@ -79,9 +80,7 @@ function create(opts) {
   function write(hash, rec) {
     try {
       fs.mkdirSync(originDir, { recursive: true });
-      const tmp = recFile(hash) + '.tmp' + process.pid;
-      fs.writeFileSync(tmp, JSON.stringify(rec));
-      fs.renameSync(tmp, recFile(hash));
+      writeAtomic(recFile(hash), JSON.stringify(rec));
       return true;
     } catch (e) { console.error('guestfiles: ' + e.message); return false; }
   }
@@ -148,9 +147,7 @@ function create(opts) {
       now.saved[sheet] = file;
       try { // as write(), off the event loop
         await fs.promises.mkdir(originDir, { recursive: true });
-        const tmp = recFile(hash) + '.tmp' + process.pid;
-        await fs.promises.writeFile(tmp, JSON.stringify(now));
-        await fs.promises.rename(tmp, recFile(hash));
+        await writeAtomicAsync(recFile(hash), JSON.stringify(now));
       } catch (e) { console.error('guestfiles: ' + e.message); }
       console.log('guestfiles: a guest file saved to ' + file);
       return file;

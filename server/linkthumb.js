@@ -38,6 +38,7 @@ const crypto = require('crypto');
 const { execFile, execFileSync, spawn } = require('child_process');
 
 const { json, readBody, HASH_RE } = require('./lib/http'); // JSON answers, request bodies, a blob's name
+const { writeAtomic } = require('./lib/fsx'); // a file whole or not at all
 const MAX_URL = 2000;
 const FETCH_MS = parseInt(process.env.VTHINK_LINK_FETCH_MS || '', 10) || 10000;
 const SHOT_MS = parseInt(process.env.VTHINK_LINK_TIMEOUT_MS || '', 10) || 40000;
@@ -437,9 +438,7 @@ function create(opts) {
         const png = await shoot(url, allowPrivate);
         if (png) {
           fs.mkdirSync(thumbDir, { recursive: true });
-          const tmpPng = files(hash).png + '.tmp' + process.pid;
-          fs.writeFileSync(tmpPng, png);
-          fs.renameSync(tmpPng, files(hash).png);
+          writeAtomic(files(hash).png, png);
           m.thumb = true;
         } else m.why = 'no picture';
       } else m.why = 'no browser';

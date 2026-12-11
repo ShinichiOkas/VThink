@@ -16,11 +16,11 @@
 
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
 const Y = require('yjs');
 const sheetData = require('./sheetdata'); // a sheet's saved form
 
 const { json, httpErr, safeEq, readBody, HASH_RE } = require('./lib/http');
+const { writeAtomic } = require('./lib/fsx'); // a file whole or not at all
 const MAX_STATE_BYTES = 256 * 1024 * 1024;
 const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i; // Windows device names are not usable as file names
 const MAX_TITLE = 100;
@@ -36,11 +36,6 @@ function create(env) {
       if (m && typeof m.title === 'string' && m.title.trim()) return m.title;
     } catch (e) { /* no side file: the title is the id */ }
     return id;
-  }
-  function writeAtomic(file, data) {
-    const tmp = file + '.tmp-' + process.pid + '-' + crypto.randomBytes(4).toString('hex');
-    fs.writeFileSync(tmp, data);
-    fs.renameSync(tmp, file);
   }
 
   // every sheet the host has: files on disk + sheets only in memory (opened, not saved yet)
