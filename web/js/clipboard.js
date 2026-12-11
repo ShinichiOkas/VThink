@@ -110,6 +110,24 @@ VT.Clipboard = (function () {
     if (plain && plain.trim()) return plain;
     return rows.map(function (r) { return r.join('\t'); }).join('\n');
   }
+  // Small attachments for the clipboard text: blobs {hash: {name, mime, size}} -> {hash: attachment entry} of the ones read.
+  // live() false = a newer copy was made: ask for no more. The size that decides is the one the host sends (Ent.readBlob), as in saving.
+  function embedBlobs(sheet, blobs, live) {
+    var total = 0, att = {}, p = Promise.resolve();
+    Object.keys(blobs || {}).forEach(function (h) {
+      var info = blobs[h];
+      p = p.then(function () {
+        if (live && !live()) return null;
+        return Ent.readBlob('/blob/' + h + '?sheet=' + encodeURIComponent(sheet), Math.min(EMBED_ONE, EMBED_ALL - total)).then(function (x) {
+          if (!x || !x.buf) return; // none / too big: it stays a reference
+          total += x.buf.byteLength;
+          att[h] = { name: info.name, mime: info.mime, size: x.buf.byteLength, embedded: true, encoding: 'base64', data: b64(x.buf) };
+        }, function () { /* leave it a reference */ });
+      });
+    });
+    return p.then(function () { return att; });
+  }
+
   function payloadAttr(html) { var m = /data-vthink-clip="([A-Za-z0-9+\/=]{16,})"/.exec(html || ''); return m ? m[1] : null; }
 
   function install(app) {
@@ -363,22 +381,8 @@ VT.Clipboard = (function () {
 
     // Small attachments also go INTO the clipboard text (a few moments after the copy), so a paste on another PC's host brings them.
     function embedLater(b, seq) {
-      var hs = Object.keys(b.blobs || {});
-      if (!hs.length || !b.payload) return;
-      var total = 0, att = {}, p = Promise.resolve();
-      hs.forEach(function (h) {
-        var info = b.blobs[h], declared = typeof info.size === 'number' ? info.size : 0;
-        if (declared > EMBED_ONE) return;
-        p = p.then(function () {
-          if (seq !== copySeq || total + declared > EMBED_ALL) return null;
-          return fetch('/blob/' + h + '?sheet=' + encodeURIComponent(app.sheet)).then(function (r) { return r.ok ? r.arrayBuffer() : null; }).then(function (buf) {
-            if (!buf || buf.byteLength > EMBED_ONE || total + buf.byteLength > EMBED_ALL) return;
-            total += buf.byteLength;
-            att[h] = { name: info.name, mime: info.mime, size: buf.byteLength, embedded: true, encoding: 'base64', data: b64(buf) };
-          }, function () { /* leave it a reference */ });
-        });
-      });
-      p.then(function () {
+      if (!Object.keys(b.blobs || {}).length || !b.payload) return;
+      embedBlobs(app.sheet, b.blobs, function () { return seq === copySeq; }).then(function (att) {
         if (seq !== copySeq || !Object.keys(att).length) return;
         var nb = withFormats({ nodes: b.nodes, edges: b.edges, blobs: b.blobs, summary: b.summary, tableId: b.tableId, labels: b.labels, payload: Object.assign({}, b.payload, { attachments: att }) });
         mem = { text: nb.text, plain: nb.plain, table: !!nb.tableId }; // the same clip id: still "the same copy" for the repeat shift
@@ -760,7 +764,7 @@ VT.Clipboard = (function () {
     return C;
   }
 
-  return { MARK: MARK, install: install };
+  return { MARK: MARK, install: install, embedBlobs: embedBlobs };
 })();
 
 if (VT.app) VT.clipboard = VT.app.clipboard = VT.Clipboard.install(VT.app);
