@@ -47,36 +47,47 @@ function create(sheetsDir, sheetRe) {
     const out = fs.createWriteStream(tmp);
     const h = crypto.createHash('sha256');
     let size = 0, failed = false;
+    // Any failure: drop the temporary file and answer once. While the client is still sending, the rest of the body is read away
+    // first (answering early resets the socket and the client never sees the answer).
     function fail(code, msg) {
       if (failed) return;
       failed = true;
       out.destroy();
       fs.rm(tmp, { force: true }, () => {});
-      if (!req.complete && code === 413) req.on('end', () => json(res, code, { error: msg, max: MAX_BYTES }));
-      else json(res, code, { error: msg, max: MAX_BYTES });
+      const answer = () => json(res, code, { error: msg, max: MAX_BYTES });
+      if (!req.complete && code !== 400) { req.on('end', answer); req.resume(); }
+      else answer();
     }
+    // the file can fail at any point (disk full, drive gone): that is a failed upload, never a 200
+    out.on('error', (e) => { console.error('blobs: could not write an upload: ' + e.message); fail(500, 'could not store'); });
+    out.on('drain', () => { if (!failed) req.resume(); });
     req.on('data', (chunk) => {
       if (failed) return;
       size += chunk.length;
       if (size > MAX_BYTES) { fail(413, 'too large'); return; }
       h.update(chunk);
-      out.write(chunk);
+      if (!out.write(chunk)) req.pause(); // wait for the disk
     });
     req.on('error', () => fail(400, 'upload aborted'));
     req.on('end', () => {
       if (failed) return;
-      out.end(() => {
+      out.end((err) => {
+        if (failed) return;
+        if (err) { fail(500, 'could not store'); return; }
+        if (out.bytesWritten !== size) { fail(500, 'could not store: wrote ' + out.bytesWritten + ' of ' + size + ' bytes'); return; }
         const hash = h.digest('hex');
         const file = path.join(dir, hash);
         try {
-          if (fs.existsSync(file)) fs.rmSync(tmp, { force: true });
-          else fs.renameSync(tmp, file);
+          let have = -1;
+          try { have = fs.statSync(file).size; } catch (e) { /* not there yet */ }
+          if (have === size) fs.rmSync(tmp, { force: true });
+          else fs.renameSync(tmp, file); // not there, or a cut-short copy under the same name: the whole body replaces it in one step
         } catch (e) {
           fail(500, 'could not store: ' + e.message);
           return;
         }
         if (onStored) { try { onStored(sheet, hash, name); } catch (e) { console.error('blobs: ' + e.message); } }
-        json(res, 200, { hash, size }); // only after the blob is on disk
+        json(res, 200, { hash, size }); // only after the whole blob is on disk
       });
     });
   }
