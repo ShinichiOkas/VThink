@@ -120,6 +120,7 @@ data/
 
 - 保存: 変更から 200 ms 後に、全状態を `<id>.yjs.tmp<pid>` に書いて `<id>.yjs` へ名前を変える（2026-12-12 から `server/sheetstore.js` `saveSheet`。それまでは `server/main.js`）。
 - 保存の失敗（2026-12-12、レビュー S-04）: 書けなかったとき（ほかのプログラムがファイルを開いている・ディスクが一杯・ドライブが外れた）は、次の編集を待たずに 1・2・5・10・30 秒（以後 30 秒ごと）でやり直す。新しい編集はいつもどおり 200 ms 後に書く。失敗が続く間、ホストの画面の下に赤い知らせ「このシートを保存できていません。自動でやり直しています。」（失敗の回数と理由）が出て、保存できると消える。ゲストの画面には出ない。ホストの画面は 3 秒ごとに `/api/ping`（ホストの待ち受けだけが `save: {changes, unsaved, failing}` を返す）を見る（`web/js/snapshots.js`、試験 `s8_save_retry`・単体 `sheet_save_retry`）。
+- データのフォルダは 1 つのサーバだけが使う（2026-12-12、レビュー S-11）: 起動すると `<data-dir>/vthink.lock` に pid・ポート・起動ごとの印（`boot`）を書く。同じフォルダを別のサーバが使っていて、そのポートの `/api/ping` が同じ印を返すときは、2 つ目は起動せず、そのサーバのページを開いて終わる（「VThink is already running with this data folder」。同じポートの二重起動と同じ扱い）。持ち主のプロセスが無い（強制終了・落ちた）か、印が合わない（pid の使い回し）・答えないときは、ロックを引き継いで起動する。終わるときに自分のロックだけ消す。ホストの待ち受けの `/api/ping` は `boot` も返す。
 - **書くのは文書に入った物だけ**（2026-12-12、レビュー S6）: 前の部品がまだ届いていない update は Yjs が「待ち」（`pendingStructs` / `pendingDs`）としてメモリに持つ。保存・控え・新しいシート（複製など）のファイルには、待ちの部品を書かない（`server/sheetdata.js` `encode`・`normalise`）。待ちの部品は捨てずにメモリに残し、前の部品が届いて文書に入ったら、次の保存で書く（つなぎ直した直後の画面が、まだ送っていない変更より先に新しい変更を送る場合など）。受け口では断らない。
 - 終了: Ctrl+C・SIGTERM・`exit` で全シートを保存する（`server/main.js:337-350`）。
 - 読み込み: 最初に誰かがそのシートを開いたとき、ファイルから読む（`server/main.js:92-104`）。メモリからは下ろさない。
@@ -377,7 +378,8 @@ data/
 | 版のバッジ・古さの検知 | `server/buildinfo.js:34-62`、`web/js/version.js` | `version_badge` |
 | 設定ファイル | `server/thumbs.js:54-64`、`server/linkthumb.js:279-287` | `s7_thumbs`、`s7_linknode` |
 | CSP | `web/index.html:5` | `s7_docview`（枠の中の文書） |
-| 同じポートの二重起動 | `server/main.js:296-323` | 試験なし |
+| 同じポートの二重起動 | `server/main.js`（`probeExisting`） | 試験なし |
+| 同じデータのフォルダの二重起動（2026-12-12、S-11） | `server/datalock.js`、`server/main.js`（`takeDataLock`） | `s8_data_lock`・単体 `datalock` |
 | `install.bat`・`start.bat` | `install.bat:1-94`、`start.bat:1-22`、`tools/get-node.ps1` | 試験なし（手で流す） |
 | 試験の土台 | `tests/e2e/host.py` | — |
 | マイルストーンの計測 | `tests/e2e/milestone_aidd.py`、`lib_ops.py` | 自身 |
