@@ -8,7 +8,8 @@
 //          open    when a sheet with something in it is opened and the newest auto/open one is older than the interval
 //          clear   right BEFORE a change that removed most of the boxes (「クリア」, a big delete): the state before it
 //          restore right before the host restores a snapshot (the restore itself is also one Ctrl+Z step on the host's page)
-// Kept: per group (auto+open / clear+restore, pruned separately so routine snapshots never push out the one taken before a clear)
+//          replace right before the host replaces the drawing with a file (「ファイルから開く」; asked for by the page, as restore)
+// Kept: per group (auto+open / clear+restore+replace, pruned separately so routine snapshots never push out the one taken before a clear)
 // the newest `keepRecent` (20) plus the newest one of each of the last `keepDays` (7) days. In the clear+restore group, a snapshot
 // with more boxes than every newer one is kept too (at most `keepRecent` of those): many small 「クリア」 after a big one never push
 // out the big one. A snapshot whose bytes equal the newest of its group is not written again.
@@ -19,8 +20,8 @@
 const fs = require('fs');
 const path = require('path');
 
-const NAME_RE = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})-(\d{3})(Z?)_(auto|open|clear|restore)_n(\d{1,9})\.yjs$/;
-const GROUP = { auto: 'routine', open: 'routine', clear: 'guard', restore: 'guard' };
+const NAME_RE = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})-(\d{3})(Z?)_(auto|open|clear|restore|replace)_n(\d{1,9})\.yjs$/;
+const GROUP = { auto: 'routine', open: 'routine', clear: 'guard', restore: 'guard', replace: 'guard' };
 
 function pad(n, w) { return String(n).padStart(w || 2, '0'); }
 // local time (the kept-aside name of an unreadable sheet file, server/main.js; snapshot names before 2026-12-12)

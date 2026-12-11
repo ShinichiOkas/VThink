@@ -4,6 +4,7 @@
 //   why it was taken and how many boxes it has. 「戻す」 = the server first snapshots the current state ('restore'), then the page replaces
 //   the drawing (nodes / contents / edges, styles merged) with the snapshot in ONE transaction of its own: it syncs to everyone (guests
 //   too) and is one Ctrl+Z step on the host's page.
+// - 「ファイルから開く（置き換え）」 asks for a 'replace' snapshot first (N.take, saveload.js openFile).
 // - When the host's server could not read this sheet's file (it moved it aside, server/main.js keepCorruptAside), a red notice on the
 //   host's page says so and where the original is.
 // The server side is server/snapshots.js + server/sheets.js (/api/sheets/snapshots*, loopback + control token: never the share listener).
@@ -15,7 +16,7 @@ VT.snapshots = (function () {
   var ui = SH.ui, el = ui.el;
   var N = {};
   var SAVE_POLL_MS = 3000; // the host page asks whether this sheet's saves are failing
-  var REASON = { auto: '自動', open: '開いたとき', clear: 'クリア・大量削除の直前', restore: '控えから戻す直前' };
+  var REASON = { auto: '自動', open: '開いたとき', clear: 'クリア・大量削除の直前', restore: '控えから戻す直前', replace: 'ファイルで置き換える直前' };
 
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function when(at) {
@@ -29,6 +30,8 @@ VT.snapshots = (function () {
     return ui.control().then(function (tok) { return fetch(path, { method: method, headers: { 'X-VT-Control': tok }, cache: 'no-store' }); });
   }
   N.list = function () { return api('GET', '/api/sheets/snapshots' + q(app.sheet)).then(ui.jsonOrError); };
+  // take a snapshot of the sheet as it is now (reason 'replace': right before 「ファイルから開く」 replaces the drawing, saveload.js)
+  N.take = function (reason) { return api('POST', '/api/sheets/snapshots/take' + q(app.sheet) + '&reason=' + encodeURIComponent(reason)).then(ui.jsonOrError); };
 
   // a Y value of the snapshot's scratch document -> a new value for this page's document
   function cloneVal(v) {
