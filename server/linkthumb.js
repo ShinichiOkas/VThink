@@ -472,7 +472,8 @@ function create(opts) {
   function answerFor(hash, m, hostPage) {
     if (m.private && !(hostPage && settings().private)) return { state: 'none', why: 'private' }; // a picture of a private page: the host page only, and only while the host keeps the switch on
     if (!m.thumb && !m.title) return { state: 'none', why: m.why || 'none' };
-    return { state: 'ok', hash, title: m.title || '', thumb: !!m.thumb, v: m.at };
+    // hostOnly: this answer is for the host's page only (a private page): the page shows it but never writes it into the drawing
+    return Object.assign({ state: 'ok', hash, title: m.title || '', thumb: !!m.thumb, v: m.at }, m.private ? { hostOnly: true } : null);
   }
 
   function apiLink(req, res, hostPage, body) {
