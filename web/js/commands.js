@@ -180,4 +180,26 @@ VT.installCommands = function (app) {
     i.addEventListener('change', function () { app.history.mark(); cb(i.value); if (i.parentNode) i.parentNode.removeChild(i); });
     i.click();
   };
+
+  // ---------- delete ----------
+  // delete with a confirmation by toast (and Ctrl+Z), never by a dialog. Returns whether anything was removed / cleared.
+  app.deleteWithToast = function () {
+    var did = false, parts = app.selectedParts(); // selected rows / columns / cells (tables): delete the row / column, clear the cell
+    if (parts.length) {
+      did = app.deleteParts();
+      if (!app.selectedNodeIds().length && !app.sel.edgeIds().length) {
+        if (did) app.toast('行・列を消す／セルを空にしました（Ctrl+Z で戻せます）');
+        app.requestRender();
+        return !!did;
+      }
+    }
+    var N = nodes();
+    var hasGroup = app.selectedNodeIds().some(function (id) { return N[id] && N[id].type === 'group' && !app.presence.holderOf(id, { inside: true }); });
+    var r = app.deleteSelection(); // what someone else holds stays: say how many went and how many stayed (review A-7)
+    var held = r.who ? r.who.name + ' さんが操作中' : '';
+    if (!r.removed && r.kept) app.toast(held + 'のため消せませんでした');
+    else if (r.kept) app.toast(r.removed + ' 個を消しました。' + r.kept + ' 個は' + held + 'のため残しました（Ctrl+Z で戻せます）');
+    else if (r.removed) app.toast((hasGroup ? 'グループを中身ごと消しました' : r.removed + ' 個を消しました') + '（Ctrl+Z で戻せます）');
+    return !!(did || r.removed);
+  };
 };

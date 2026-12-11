@@ -10,7 +10,7 @@
 //   line         : edit label / line style / width / arrowheads / delete (applies to all selected lines)
 // Items that would change something somebody else holds are greyed with the reason as tooltip.
 //
-// The commands the items call are in web/js/commands.js (align / distribute / attributes ...); some are still here:
+// The commands the items call are in web/js/commands.js (align / distribute / attributes / delete); some are still here:
 // app.selectAll, app.fitAll, app.zoomReset.
 var VT = window.VT || (window.VT = {});
 
@@ -57,26 +57,6 @@ VT.installMenus = function (app) {
     c.x = r.width / 2 - (x1 + w / 2) * k;
     c.y = top + (r.height - top - m) / 2 - (y1 + h / 2) * k;
     app.saveCamera(); app.requestRender();
-  };
-
-  // delete with a confirmation by toast (and Ctrl+Z), never by a dialog
-  app.deleteWithToast = function () {
-    var parts = app.selectedParts(); // selected rows / columns / cells (tables): delete the row / column, clear the cell
-    if (parts.length) {
-      var did = app.deleteParts();
-      if (!app.selectedNodeIds().length && !app.sel.edgeIds().length) {
-        if (did) app.toast('行・列を消す／セルを空にしました（Ctrl+Z で戻せます）');
-        app.requestRender();
-        return;
-      }
-    }
-    var N = nodes();
-    var hasGroup = app.selectedNodeIds().some(function (id) { return N[id] && N[id].type === 'group' && !app.presence.holderOf(id, { inside: true }); });
-    var r = app.deleteSelection(); // what someone else holds stays: say how many went and how many stayed (review A-7)
-    var held = r.who ? r.who.name + ' さんが操作中' : '';
-    if (!r.removed && r.kept) app.toast(held + 'のため消せませんでした');
-    else if (r.kept) app.toast(r.removed + ' 個を消しました。' + r.kept + ' 個は' + held + 'のため残しました（Ctrl+Z で戻せます）');
-    else if (r.removed) app.toast((hasGroup ? 'グループを中身ごと消しました' : r.removed + ' 個を消しました') + '（Ctrl+Z で戻せます）');
   };
 
   // ---------- item builders ----------
