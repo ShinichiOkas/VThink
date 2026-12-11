@@ -33,7 +33,43 @@ VT.Icons = (function () {
     return '/icons/svg/' + id + '.svg';
   };
   I.isSvg = function (f) { return !!f && (/^image\/svg\+xml/i.test(f.type || '') || /\.svg$/i.test(f.name || '')); };
-  I.looksLikeSvgText = function (t) { return /^\s*(<\?xml[^>]*\?>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i.test(t || ''); };
+  // Does the text start like an SVG file: white space, an optional <?xml ...?>, comments, an optional <!DOCTYPE ...>, then <svg.
+  // Read once from left to right (time in proportion to the length); the same answer as
+  //   /^\s*(<\?xml[^>]*\?>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i
+  I.looksLikeSvgText = function (t) {
+    var s = String(t || ''), n = s.length, WS = /\s/;
+    function word(i, w) { // s[i..] is w (lower-case ASCII), letters compared without case
+      if (i + w.length > n) return false;
+      for (var k = 0; k < w.length; k++) {
+        var c = s.charCodeAt(i + k);
+        if (c >= 65 && c <= 90) c += 32;
+        if (c !== w.charCodeAt(k)) return false;
+      }
+      return true;
+    }
+    function skipWs(i) { while (i < n && WS.test(s.charAt(i))) i++; return i; }
+    function svgFrom(j) { // optional <!DOCTYPE ...> then <svg + white space or >
+      if (word(j, '<!doctype')) {
+        var gt = s.indexOf('>', j + 9);
+        if (gt < 0) return false;
+        j = skipWs(gt + 1);
+      }
+      return word(j, '<svg') && j + 4 < n && (s.charAt(j + 4) === '>' || WS.test(s.charAt(j + 4)));
+    }
+    var i = skipWs(0);
+    if (word(i, '<?xml')) {
+      var end = s.indexOf('>', i + 5);
+      if (end < i + 6 || s.charAt(end - 1) !== '?') return false;
+      i = skipWs(end + 1);
+    }
+    if (svgFrom(i)) return true;
+    if (!word(i, '<!--')) return false;
+    // comments: the run of them can end after any --> that comes after the first <!--
+    for (var e = s.indexOf('-->', i + 4); e >= 0; e = s.indexOf('-->', e + 1)) {
+      if (svgFrom(skipWs(e + 3))) return true;
+    }
+    return false;
+  };
 
   // ---------- the catalog ----------
   I.loadCatalog = function () {
