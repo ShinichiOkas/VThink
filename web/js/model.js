@@ -32,6 +32,9 @@ var VT = window.VT || (window.VT = {});
 VT.DEFAULT_TEXT = 'no name'; // what every new box / group starts with (and what an emptied one goes back to)
 
 VT.LOCAL = { local: true }; // transaction origin of this client's own edits
+// this client's own writes that are NOT a step of its Undo history: what an answer from the host fills in afterwards
+// (a link card's page title / picture version, web/js/linknode.js). Seen as 'local' by listeners like VT.LOCAL.
+VT.UNTRACKED = { local: true, untracked: true };
 
 VT.newId = function (prefix) {
   var r = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -55,7 +58,7 @@ VT.Model = function (ydoc) {
   this.ydoc.on('afterTransaction', function (tr) {
     if (tr.changed.size === 0 && tr.changedParentTypes.size === 0) return;
     self.rebuild();
-    self.emit({ type: tr.origin === VT.LOCAL ? 'local' : 'remote', origin: tr.origin });
+    self.emit({ type: tr.origin === VT.LOCAL || tr.origin === VT.UNTRACKED ? 'local' : 'remote', origin: tr.origin });
   });
 };
 
@@ -168,7 +171,7 @@ VT.toYMap = toYMap;
 //   {type:'updateContent', id, patch}      text styling of a content (null value = delete the key)
 //   {type:'addContent', content}           (stage 3) a new content, e.g. when an avatar is unlinked
 //   {type:'batch', ops:[...]}              (stage 3) several ops in one transaction = one undo step
-VT.Model.prototype.apply = function (op) {
+VT.Model.prototype.apply = function (op, origin) { // origin: VT.LOCAL (default, an Undo step) or VT.UNTRACKED
   var self = this;
   this.ydoc.transact(function () {
     // table cell <-> node sync (cellsync.js): the mirrored side is written in the SAME transaction = the same Ctrl+Z step
@@ -177,7 +180,7 @@ VT.Model.prototype.apply = function (op) {
     try { snap = VT.CellSync && VT.CellSync.wants(op) ? VT.CellSync.snapshot(self) : null; } catch (e) { console.error('VThink: cell sync skipped:', e); }
     self.applyOne(op);
     if (snap) { try { VT.CellSync.reconcile(self, snap); } catch (e2) { console.error('VThink: cell sync skipped:', e2); } }
-  }, VT.LOCAL);
+  }, origin === VT.UNTRACKED ? VT.UNTRACKED : VT.LOCAL);
 };
 
 VT.Model.prototype.applyOne = function (op) {

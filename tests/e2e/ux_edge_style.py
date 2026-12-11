@@ -21,6 +21,7 @@ from host import Host, join, reload, restart_noise
 from stage1_smoke import OUT, check, edges, handle_center, step, wait_editor
 from stage3_edges import check_label_at_midpoint, edge_on_screen, label_info, model_edge, wait_label
 from stage3_groups import click_empty, make_box, wait_js, watch_errors, errors
+from lib import quiet
 from ux_menu_groups import choose, has_core, item, rclick, shot as _shot
 
 SHEET = "uxedge"
@@ -322,11 +323,15 @@ def run():
             # while the server is down the page must not poll it (a refused fetch = a browser console.error)
             for p in (pa, pb):
                 p.wait_for_function("!VT.app.provider.wsconnected", timeout=10000)
-            mark = len(errors)
+            # count the ping requests themselves (a console line could also be the WebSocket's own reconnect)
+            pings, down = [], [True]
+            for p in (pa, pb):
+                p.on("request", lambda r: pings.append(r.url) if down[0] and "/api/ping" in r.url else None)
             for p in (pa, pb):
                 p.evaluate("VT.app.checkBuild()")  # what the 15 s version poll does
-            time.sleep(0.5)
-            check(not [e for e in errors[mark:] if "ERR_CONNECTION" in e], f"no ping while the server is down {errors[mark:]}")
+            quiet(pa, 500)  # a time.sleep would deliver no request event to the listener
+            down[0] = False
+            check(not pings, f"no ping while the server is down {pings}")
             host = Host(tmp, port).start()
             reload(pa)
             for i in (e1, e2, e3):

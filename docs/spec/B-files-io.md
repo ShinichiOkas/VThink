@@ -70,6 +70,8 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 | --- | --- |
 | 対象 | `.md .markdown .mdown .mkd`（text/markdown）、`.html .htm .xhtml`（text/html）。高さ 90 以上のファイルノード。新しく置くと 380×440。 |
 | MD | 文書ノードと同じ描画（`VT.Markdown.render`、生の HTML なし）。 |
+| 文字コード | まず UTF-8（BOM 可）。UTF-8 で読めない MD は Shift_JIS で読む（MD には文字コードの印が無いため。2026-12-12 の決め）。HTML は中の `charset` に従い、無ければ UTF-8。 |
+| 読めなかったとき | 取得の失敗（ホストに届かない・まだ上がっていない等）は、しばらく後に聞き直す（5 秒から倍々・最長 5 分ごと。`docview.js` `failedFetch`）。中身が文書でない（NUL を含む等）は聞き直さない。ファイルのサムネイル（`thumbs.js`）も同じ。Office のサムネイルの「無し」はホストの許可・設定で変わり得るので、次に描くときに同じ間隔で聞き直す。 |
 | HTML | `<iframe sandbox="" srcdoc>`。中の文書の先頭に CSP（`default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'`）。その前に許可リストのサニタイザ（script・iframe・object・embed・base・meta・link・メディアを捨てる、`on*` を捨てる、リンクは `#` だけ、画像と CSS の url は `data:` だけ）。アプリのページ自身の CSP は `frame-src about: data: blob:`（`index.html:5`）。表示に「HTML・表示のみ」。 |
 | 大きさ | 先頭 2 MB だけ表示（「先頭 2 MB のみ」）。ファイル自体は丸ごと残る。四隅で大きさを変えられる（最小 160×120。ほかのファイルノードも 2026-12-10 から変えられる・§1.1）。 |
 | ホイール | はみ出す MD の上ではページが動く（キャンバスは拡大しない）。HTML の上ではキャンバスは拡大しない。Ctrl+ホイールは常にキャンバスの拡大。 |
@@ -90,7 +92,7 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 | 文書ノード（MD）のリンク | クリックで開く（http/https/mailto）。 |
 | 右クリック | リンクを開く／URL をコピー／サムネイルを更新。ダブルクリックでタイトルを直す。四隅で大きさ（最小 150×84）。 |
 
-**データ**: ノード `type:'link'`、中身 `{text: タイトル, url, tv: 絵の版}`。タイトルは作った人の画面が、取れた時点で中身に書く。
+**データ**: ノード `type:'link'`、中身 `{text: タイトル, url, tv: 絵の版}`。タイトルと絵の版は作った人の画面が、取れた時点で中身に書く（Undo の 1 歩にならない書き方。`VT.UNTRACKED`。Ctrl+Z は貼り付けそのものを戻す）。社内アドレスのページの答えには `hostOnly` の印が付き、そのタイトルは中身に書かない（ホストの画面だけが表示する。同期でゲストに届かず、保存の JSON にも入らない。2026-12-12 の決め）。ほかの人が作った新しい絵の版は、版ごとに 1 回だけ聞き直す（`L.follow`）。
 
 **ホスト側（`server/linkthumb.js`）**
 - 絵: ホストの Edge（無ければ Chrome）をヘッドレスで起動し、1280×800 を 0.5 倍で 1 枚撮る（640×400 PNG）。使い捨てプロファイル・拡張なし・1 件ずつ・待ち 20 件まで・**40 秒**で打ち切り（`VTHINK_LINK_TIMEOUT_MS`）。自分が起動したブラウザだけを止める。

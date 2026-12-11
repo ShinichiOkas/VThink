@@ -21,7 +21,7 @@ import urllib.request
 
 from playwright.sync_api import sync_playwright
 
-from host import Host, join
+from host import Host, console_text, join, restart_noise
 from stage1_smoke import OUT, check, step
 from stage2_sync import wait_text
 
@@ -37,7 +37,7 @@ def shot(page, name):
 
 def watch_errors(page, who):
     page.on("pageerror", lambda e: errors.append(f"{who} pageerror: {e}"))
-    page.on("console", lambda m: errors.append(f"{who} console.{m.type}: {m.text}") if m.type == "error" else None)
+    page.on("console", lambda m: errors.append(f"{who} console.{m.type}: {console_text(m)}") if m.type == "error" else None)
 
 
 def http_get(url, headers=None, method="GET", data=None):
@@ -352,7 +352,10 @@ def run():
             check(share_state(host)["open"] is False, "share ended after the host left")
             check(wait_port_closed(ep2), "share port closed after the host left")
 
-            errs = [e for e in errors if "WebSocket" not in e and "Failed to load resource" not in e and "403" not in e and "410" not in e]
+            # allowed: a guest put out / a share that ended (403 / 410, the lost connection) and the admin call Bob's page
+            # makes on purpose above (404 on the share listener); nothing else
+            errs = [e for e in errors if not restart_noise(e) and not re.search(r"status of (403|410)\b", e)
+                    and not re.search(r"status of 404 .*\[[^\]]*/api/share/stop\]$", e)]
             check(not errs, f"no page errors: {errs}")
             print("\nALL STEPS PASSED")
             return 0

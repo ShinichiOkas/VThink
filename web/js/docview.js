@@ -27,6 +27,7 @@ VT.DocView = (function () {
     DEFAULT: { w: 380, h: 440 },     // size of a NEW md / html file node
     MIN: { w: 160, h: 120 },         // smallest size the user can give it (every file node is resizable, see nodekinds.js 'file')
     MAX_BYTES: 2 * 1024 * 1024,
+    RETRY_MS: 5000, RETRY_MAX_MS: 5 * 60 * 1000, // a failed fetch is asked again after 5 s, 10 s, 20 s ... at most every 5 minutes
     CAP_H: 36, PAD: 9,               // the ring of PAD px around the page is the node's own: grab it to move (the outer 4 px start a line, as on any box)
     cache: {},
     uid: 0,
@@ -68,11 +69,14 @@ VT.DocView = (function () {
       return pump();
     });
   }
+  // UTF-8 first. Not UTF-8: an HTML page says its charset; a Markdown file has no such mark, and one that is not UTF-8 here is most
+  // probably Shift_JIS (decided 2026-12-12, B-12).
   function decode(bytes, kind) {
     var text;
     try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch (e) {
-      var head = new TextDecoder('latin1').decode(bytes.subarray(0, 2048)), m = /charset\s*=\s*["']?([\w-]+)/i.exec(head), label = m && m[1];
-      try { text = new TextDecoder(label || 'utf-8').decode(bytes); } catch (e2) { text = new TextDecoder('utf-8').decode(bytes); } // a Shift_JIS page, an unknown label ...
+      var head = new TextDecoder('latin1').decode(bytes.subarray(0, 2048)), m = kind === 'html' ? /charset\s*=\s*["']?([\w-]+)/i.exec(head) : null;
+      var label = (m && m[1]) || (kind === 'md' ? 'shift_jis' : 'utf-8');
+      try { text = new TextDecoder(label).decode(bytes); } catch (e2) { text = new TextDecoder('utf-8').decode(bytes); } // a Shift_JIS page, an unknown label ...
     }
     return text.replace(/^﻿/, '');
   }
@@ -87,14 +91,20 @@ VT.DocView = (function () {
         patch.srcdoc = s;
       } else patch.text = text;
       finish(entry, patch);
-    }).catch(function () { fail(entry); });
+    }, function () { failedFetch(entry); }).catch(function () { fail(entry); }); // (a failure after the fetch: not a document)
   }
   function finish(entry, patch) {
     Object.keys(patch).forEach(function (k) { entry[k] = patch[k]; });
     entry.id = ++D.uid;
     if (VT.app) VT.app.requestRender();
   }
-  function fail(entry) { finish(entry, { state: 'none' }); }
+  function fail(entry) { finish(entry, { state: 'none' }); } // not a document (for good)
+  // the fetch failed (the host was out of reach, a hiccup): no document for now, asked again after a while (B-13)
+  function failedFetch(entry) {
+    var wait = Math.min(D.RETRY_MAX_MS, D.RETRY_MS * Math.pow(2, entry.tries || 0));
+    finish(entry, { state: 'none', again: Date.now() + wait, tries: (entry.tries || 0) + 1 });
+    setTimeout(function () { if (VT.app) VT.app.requestRender(); }, wait + 50);
+  }
 
   // The state of an attachment's document: {state:'pending'} | {state:'ok', kind, text | srcdoc, truncated} | {state:'none'}; null when not md / html.
   D.get = function (c) {
@@ -102,8 +112,9 @@ VT.DocView = (function () {
     var kind = D.kindOf(c);
     if (!kind) return null;
     var e = D.cache[c.hash];
-    if (e) return e;
-    e = D.cache[c.hash] = { state: 'pending', kind: kind, id: ++D.uid };
+    if (e && !(e.again && Date.now() >= e.again)) return e;
+    // (asked again: it stays 'none' on the screen until the answer is in, no spinner each time)
+    e = D.cache[c.hash] = { state: e ? 'none' : 'pending', kind: kind, id: ++D.uid, tries: e ? e.tries : 0 };
     load(e, c);
     return e;
   };

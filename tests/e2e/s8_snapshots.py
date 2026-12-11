@@ -27,7 +27,7 @@ for _s in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-from host import Host, join
+from host import Host, join, restart_noise
 from s6_invite import http_get, raw_get, start_via_ui, url_port
 from stage1_smoke import OUT, check, step
 from stage2_sync import wait_text
@@ -215,7 +215,7 @@ def run():
             check(any("_clear_" in n for n in history(host)), "the clear snapshot is kept")
             cc.close()
 
-            errs = [e for e in errors if "WebSocket" not in e and "Failed to load resource" not in e]
+            errs = [e for e in errors if not restart_noise(e)]
             check(not errs, f"no page errors: {errs}")
             print("\nALL STEPS PASSED")
             return 0

@@ -78,7 +78,7 @@ VT.LinkNode = (function () {
       }).then(function (x) {
         var j = x.j || {};
         if (j.state === 'pending' && ++tries < 100) { setTimeout(function () { ask(false); }, 1500); return; }
-        if (j.state === 'ok') done({ state: 'ok', title: j.title || '', hash: j.hash || '', thumb: !!j.thumb, v: j.v || 0, why: '' });
+        if (j.state === 'ok') done({ state: 'ok', title: j.title || '', hash: j.hash || '', thumb: !!j.thumb, v: j.v || 0, why: '', hostOnly: !!j.hostOnly });
         else done({ state: 'none', why: j.why || '', title: j.title || '' });
       }).catch(function () { if (++tries < 3) setTimeout(function () { ask(false); }, 2000); else done({ state: 'none', why: 'error' }); });
     }
@@ -100,6 +100,18 @@ VT.LinkNode = (function () {
   function settled(entry, fn) { // call fn(entry) when the host's answer for this entry is in (at once when it already is)
     if (entry.state !== 'pending') fn(entry); else (entry.waiters = entry.waiters || []).push(fn);
   }
+  // What the host's answer writes into the drawing afterwards (title, picture version) is not an Undo step of its own (VT.UNTRACKED):
+  // Ctrl+Z goes to what the person did. The title of an answer marked host-only (a page on a private address, server/linkthumb.js)
+  // is never written: this page shows it from the cache, the others never get it through the sync (nor a saved JSON). The picture
+  // version is only a time, it is still written (other host pages follow a new picture; a guest is never served it).
+  function writeBack(cid, cur, title) {
+    var app = VT.app, c = app.model.doc.contents[cid];
+    if (!c || cur.state !== 'ok') return;
+    var ops = [];
+    if (cur.v && String(cur.v) !== String(c.tv || '')) ops.push({ type: 'updateContent', id: cid, patch: { tv: String(cur.v) } });
+    if (title && cur.title && !cur.hostOnly && !String(c.text || '').trim()) ops.push({ type: 'setText', contentId: cid, text: cur.title });
+    if (ops.length) app.model.apply({ type: 'batch', ops: ops }, VT.UNTRACKED);
+  }
   L.refresh = function (nodeId) { // "サムネイルを更新": the host makes the picture again; the new version is written to the node so everybody reloads
     var app = VT.app, n = app.model.node(nodeId), c = n && app.model.doc.contents[n.contentId];
     if (!c || !L.safeUrl(c.url)) return;
@@ -107,13 +119,15 @@ VT.LinkNode = (function () {
     var e = L.cache[c.url] = { state: 'pending', id: ++L.uid, title: '', thumb: false, own: true };
     app.requestRender();
     request(c.url, true, true);
-    settled(e, function (cur) {
-      var now = app.model.doc.contents[n.contentId];
-      if (now && cur.state === 'ok' && cur.v && String(cur.v) !== String(now.tv || '')) {
-        app.history.mark();
-        app.model.apply({ type: 'updateContent', id: n.contentId, patch: { tv: String(cur.v) } });
-      }
-    });
+    settled(e, function (cur) { writeBack(n.contentId, cur, false); });
+  };
+  // The card says picture version `tv`; this page's answer has another one: someone made a newer picture. Ask once for each version
+  // the card names (`askedFor`), so a later version is asked for again, and an answer that is still older is not asked for in a loop.
+  L.follow = function (url, tv, info) {
+    if (!(info && info.state === 'ok' && tv && String(info.v) !== String(tv) && info.askedFor !== String(tv))) return info;
+    var e = L.cache[url] = { state: 'pending', id: ++L.uid, title: info.title, thumb: info.thumb, own: info.own, hostOnly: info.hostOnly, askedFor: String(tv) };
+    request(url, false);
+    return e;
   };
 
   // ---------- the node ----------
@@ -128,14 +142,8 @@ VT.LinkNode = (function () {
     app.sel.only('node', nid);
     app.requestRender();
     // the creator's client writes the page title once it is known (everybody else gets it through the sync)
-    settled(L.info(url, true), function (cur) { // (the person who pastes it: the only one whose host-side private switch counts)
-      var c = app.model.doc.contents[cid];
-      if (!c || cur.state !== 'ok') return;
-      var ops = [];
-      if (cur.v && String(cur.v) !== String(c.tv || '')) ops.push({ type: 'updateContent', id: cid, patch: { tv: String(cur.v) } });
-      if (cur.title && !String(c.text || '').trim()) ops.push({ type: 'setText', contentId: cid, text: cur.title });
-      if (ops.length) app.model.apply({ type: 'batch', ops: ops });
-    });
+    // (the person who pastes it: the only one whose host-side private switch counts)
+    settled(L.info(url, true), function (cur) { writeBack(cid, cur, true); });
     return nid;
   };
 
@@ -150,11 +158,7 @@ VT.LinkNode = (function () {
   var GLOBE = 'M12,2 a10,10 0 1,0 0.001,0 z M2,12 h20 M12,2 c4,3 4,17 0,20 M12,2 c-4,3 -4,17 0,20';
   L.renderFace = function (view, g, n, model) {
     var c = model.doc.contents[n.contentId] || {}, url = String(c.url || ''), ok = L.safeUrl(url), info = ok ? L.info(url) : { state: 'none', id: 0 };
-    if (ok && info.state === 'ok' && c.tv && String(info.v) !== String(c.tv) && !info.refetching) { // another participant made a newer picture: ask again
-      info.refetching = true;
-      L.cache[url] = { state: 'pending', id: ++L.uid, title: info.title, thumb: info.thumb, refetching: true };
-      request(url, false);
-    }
+    if (ok) info = L.follow(url, c.tv, info); // another participant made a newer picture: ask again
     var host = ok ? L.hostOf(url) : '(開けないアドレス)', title = String(c.text || '').trim() || (info.title || '') || host;
     var key = [url, c.text, c.tv, n.w, n.h, info.id, info.state, VT.Text.styleSig(VT.Text.styleOf(c))].join('\u0001');
     VT.Kinds.face(view, g, key, function (f) {
