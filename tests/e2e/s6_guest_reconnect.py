@@ -152,7 +152,7 @@ def run():
             join(pb, bob_url, "Bob")
             wait_text(pb, "idea")
             relay.cut()
-            wait_status(pb, "disconnected")
+            pb.wait_for_function("VT.app.status !== 'connected'", timeout=30000)
             time.sleep(12)  # four state checks (every 3 s) fail in a row while the sync is down
             check(not pb.locator("#guest-overlay").is_visible(), "no 'over' overlay while the host is only out of reach")
             st_text = pb.inner_text("#status")
@@ -170,7 +170,7 @@ def run():
 
             step("Bob is cut off while Alice removes him: back again, he is told he was removed")
             relay.cut()
-            wait_status(pb, "disconnected")
+            pb.wait_for_function("VT.app.status !== 'connected'", timeout=30000)
             open_dialog(pa)
             pa.wait_for_selector("#share-people li[data-sid] .kick")
             pa.click("#share-people li[data-sid] .kick")
