@@ -15,7 +15,6 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { WebSocketServer } = require('ws');
-const Y = require('yjs');
 const syncProtocol = require('y-protocols/sync');
 const awarenessProtocol = require('y-protocols/awareness');
 const encoding = require('lib0/encoding');
@@ -84,119 +83,30 @@ function buildVendorBundle() {
 }
 const VENDOR_JS = buildVendorBundle();
 
-// ---------- sheets (Y.Doc + awareness per sheet) ----------
+// ---------- sheets (Y.Doc + awareness per sheet: server/sheetstore.js; the connections are here) ----------
 const MSG_SYNC = 0;
 const MSG_AWARENESS = 1;
-const SAVE_DEBOUNCE_MS = 200;
-const MASS_DELETE_MIN = 5;   // a change removing at least this many boxes AND at least half of them (or all) is snapshotted first
-const MAX_PENDING = 100000;  // updates kept since the last save (for the snapshot before a big delete)
 const snapshots = require('./snapshots').create({ SHEETS_DIR, SHEET_RE, intervalMs: opts.snapshotMs });
-snapshots.stamp = require('./snapshots').stamp;
+const store = require('./sheetstore').create({ SHEETS_DIR, SHEET_RE, snapshots, deliver: deliverUpdate, onOpen: watchPresence,
+  afterChange: (name, doc) => guestFiles.onDocUpdate(name, doc) }); // a guest file uploaded without a name is saved to Downloads once its node is here
+const sheets = store.sheets; // name -> Sheet
+const canonSheet = store.canonSheet;
+const getSheet = store.getSheet;
+const sheetNotes = store.notes; // host page API (server/sheets.js): snapshots of a sheet + the notice about it
+const saveAll = store.saveAll;
 
-const sheetData = require('./sheetdata'); // a sheet's saved form: write / read
-const sheets = new Map(); // name -> Sheet
-
-function sheetFile(name) { return path.join(SHEETS_DIR, name + '.yjs'); }
-
-// Sheet ids are case-insensitive (C-05): Windows file names are, so /s/default and /s/Default must be ONE Y.Doc, not two documents
-// fighting over default.yjs. The canonical spelling is the one that already exists (an open sheet, else a file on disk), else as given
-// (the same rule as 新規シート, which keeps the typed case but refuses a case-insensitive duplicate: server/sheets.js).
-function canonSheet(name) {
-  if (sheets.has(name)) return name;
-  const lower = String(name).toLowerCase();
-  for (const k of sheets.keys()) if (k.toLowerCase() === lower) return k;
-  let names = [];
-  try { names = fs.readdirSync(SHEETS_DIR); } catch (e) { /* no directory yet */ }
-  for (const f of names) {
-    if (!f.endsWith('.yjs')) continue;
-    const id = f.slice(0, -4);
-    if (SHEET_RE.test(id) && id.toLowerCase() === lower) return id;
-  }
-  return name;
+// every change of a sheet: sent to everyone connected to it (the store then snapshots / schedules the save)
+function deliverUpdate(s, update) {
+  const enc = encoding.createEncoder();
+  encoding.writeVarUint(enc, MSG_SYNC);
+  syncProtocol.writeUpdate(enc, update);
+  const msg = encoding.toUint8Array(enc);
+  for (const ws of s.conns.keys()) send(s, ws, msg);
 }
 
-// a file that cannot be read is NEVER opened as an empty sheet that the first edit would save over (C-04): it is moved aside to
-// <id>.corrupt-<time>.yjs (not a sheet name, so not listed) and the host page is told where it is. If it cannot even be moved,
-// the sheet is not saved at all this session (noSave) - the original stays untouched either way.
-// copy: the file could be read except for parts that cannot be placed (kind 'incomplete'): the sheet opens with what was read, and
-// the original is copied (not moved) to the same kind of name first, so those bytes are kept before anything is written over them.
-function keepCorruptAside(name, file, err, copy) {
-  const base = name + '.corrupt-' + snapshots.stamp(new Date()).replace(/-\d{3}$/, '');
-  let keptAs = base + '.yjs';
-  for (let i = 2; fs.existsSync(path.join(SHEETS_DIR, keptAs)); i++) keptAs = base + '-' + i + '.yjs'; // never replace an earlier kept file
-  const notice = { kind: copy ? 'incomplete' : 'corrupt', at: Date.now(), error: String(err && err.message || err), keptAs, file: path.join(SHEETS_DIR, keptAs), noSave: false };
-  try {
-    if (copy) fs.copyFileSync(file, notice.file, fs.constants.COPYFILE_EXCL);
-    else fs.renameSync(file, notice.file);
-  } catch (e) {
-    console.error('could not ' + (copy ? 'copy ' : 'move ') + file + ' aside: ' + e.message + ' (this sheet will not be saved this session)');
-    notice.keptAs = name + '.yjs'; notice.file = file; notice.noSave = true;
-  }
-  console.error((copy ? 'loaded only part of ' : 'failed to load ') + file + ': ' + notice.error + ' -> kept as ' + notice.file);
-  return notice;
-}
-
-function getSheet(name) {
-  name = canonSheet(name);
-  let s = sheets.get(name);
-  if (s) return s;
-  let doc = null;
-  const file = sheetFile(name);
-  let notice = null, loaded = null;
-  if (fs.existsSync(file)) {
-    try {
-      loaded = fs.readFileSync(file);
-      const r = sheetData.read(loaded);
-      doc = r.doc;
-      if (r.incomplete) { // written by an older version: open what was read, keep the original, and write the readable form now
-        notice = keepCorruptAside(name, file, new Error('some parts could not be placed (their earlier parts are not in the file)'), true);
-        loaded = sheetData.encode(doc);
-        if (!notice.noSave) {
-          try { fs.writeFileSync(file + '.tmp', loaded); fs.renameSync(file + '.tmp', file); }
-          catch (e) { console.error('failed to save ' + file + ': ' + e.message); }
-        }
-      }
-    } catch (e) {
-      doc = null; loaded = null; // nothing half-read survives
-      notice = keepCorruptAside(name, file, e);
-    }
-  }
-  if (!doc) doc = new Y.Doc();
-  const awareness = new awarenessProtocol.Awareness(doc);
-  awareness.setLocalState(null); // the server is not a user
-  const ynodes = doc.getMap('nodes');
-  s = { name, doc, awareness, conns: new Map(), saveTimer: null, dirty: false, notice, noSave: !!(notice && notice.noSave),
-        pending: [], nodeKeys: new Set(ynodes.keys()), massDelete: 0 };
-  sheets.set(name, s);
-  if (loaded && ynodes.size > 0 && snapshots.due(name)) snapshots.take(name, 'open', loaded, ynodes.size); // the state as it was opened
-
-  // a change that removes most of the boxes (「クリア」, a big delete, by anyone - a guest too): note it here, the snapshot of the state
-  // BEFORE it is written in the 'update' handler below (Yjs emits 'update' after 'afterTransaction')
-  doc.on('afterTransaction', (tr) => {
-    const keys = tr.changed.get(ynodes);
-    if (!keys) return;
-    const before = s.nodeKeys.size;
-    let removed = 0;
-    for (const k of keys) {
-      if (k == null) continue;
-      if (ynodes.has(k)) s.nodeKeys.add(k);
-      else if (s.nodeKeys.delete(k)) removed++;
-    }
-    if (removed > 0 && (s.nodeKeys.size === 0 || (removed >= MASS_DELETE_MIN && removed * 2 >= before))) s.massDelete = before;
-  });
-
-  doc.on('update', (update, origin) => {
-    const enc = encoding.createEncoder();
-    encoding.writeVarUint(enc, MSG_SYNC);
-    syncProtocol.writeUpdate(enc, update);
-    const msg = encoding.toUint8Array(enc);
-    for (const ws of s.conns.keys()) send(s, ws, msg);
-    if (s.massDelete) { const n = s.massDelete; s.massDelete = 0; snapshotBefore(s, n); }
-    if (s.pending) { s.pending.push(update); if (s.pending.length > MAX_PENDING) s.pending = null; } // null: lost track (saves keep failing)
-    scheduleSave(s);
-    guestFiles.onDocUpdate(name, doc); // a guest file uploaded without a name is saved to Downloads once its node is here
-  });
-
+// presence (cursors, locks) of a sheet: which connection it came over, sent to everyone
+function watchPresence(s) {
+  const awareness = s.awareness;
   awareness.on('update', ({ added, updated, removed }, origin) => {
     const changed = added.concat(updated, removed);
     if (origin && s.conns.has(origin)) {
@@ -216,73 +126,6 @@ function getSheet(name) {
     const msg = encoding.toUint8Array(enc);
     for (const ws of s.conns.keys()) send(s, ws, msg);
   });
-  return s;
-}
-
-function scheduleSave(s) {
-  s.dirty = true;
-  if (s.saveTimer) return;
-  s.saveTimer = setTimeout(() => { s.saveTimer = null; saveSheet(s); }, SAVE_DEBOUNCE_MS);
-}
-
-function saveSheet(s) {
-  if (!s.dirty) return;
-  if (s.noSave) return; // its file could not be read nor moved aside (C-04): never overwrite it
-  s.dirty = false;
-  const file = sheetFile(s.name), tmp = file + '.tmp';
-  let state;
-  try {
-    state = sheetData.encode(s.doc);
-    fs.writeFileSync(tmp, state);
-    fs.renameSync(tmp, file);
-  } catch (e) {
-    s.dirty = true;
-    console.error('failed to save ' + file + ': ' + e.message);
-    return;
-  }
-  s.pending = []; // the file now holds everything up to here
-  const n = s.doc.getMap('nodes').size;
-  if (n > 0 && snapshots.due(s.name)) snapshots.take(s.name, 'auto', state, n); // an empty sheet is not worth a routine snapshot
-}
-
-// The state just BEFORE the change being applied: the file (last save) + the updates received since then, without the current one.
-function snapshotBefore(s, nodesBefore) {
-  try {
-    const parts = [];
-    if (fs.existsSync(sheetFile(s.name)) && !s.noSave) parts.push(fs.readFileSync(sheetFile(s.name)));
-    if (!s.pending) { console.error('no snapshot before the big delete in ' + s.name + ' (changes since the last save are unknown)'); return; }
-    for (const u of s.pending) parts.push(u);
-    if (!parts.length) return;
-    const pre = parts.length === 1 ? parts[0] : Y.mergeUpdates(parts.map((x) => new Uint8Array(x)));
-    const check = new Y.Doc(); Y.applyUpdate(check, pre);
-    const n = check.getMap('nodes').size; check.destroy();
-    if (n !== nodesBefore) console.error('snapshot before the big delete in ' + s.name + ': ' + n + ' boxes, expected ' + nodesBefore);
-    const name = snapshots.take(s.name, 'clear', pre, n);
-    if (name) console.log('snapshot before a big delete in ' + s.name + ': ' + name);
-  } catch (e) { console.error('failed to snapshot ' + s.name + ' before a big delete: ' + e.message); }
-}
-
-// host page API (server/sheets.js): snapshots of a sheet + the notice about it
-function sheetState(id) {
-  const s = sheets.get(id);
-  if (s) return { state: sheetData.encode(s.doc), nodes: s.doc.getMap('nodes').size };
-  try {
-    const buf = fs.readFileSync(sheetFile(id));
-    const d = new Y.Doc(); Y.applyUpdate(d, buf); const n = d.getMap('nodes').size; d.destroy();
-    return { state: buf, nodes: n };
-  } catch (e) { return null; }
-}
-const sheetNotes = {
-  notice: (id) => { const s = sheets.get(id); return s && s.notice ? { kind: s.notice.kind, at: s.notice.at, keptAs: s.notice.keptAs, file: s.notice.file, noSave: s.notice.noSave, error: s.notice.error } : null; },
-  dismiss: (id) => { const s = sheets.get(id); if (s) s.notice = null; },
-  takeNow: (id, reason) => { const st = sheetState(id); return st ? snapshots.take(id, reason, st.state, st.nodes) : null; }
-};
-
-function saveAll() {
-  for (const s of sheets.values()) {
-    if (s.saveTimer) { clearTimeout(s.saveTimer); s.saveTimer = null; }
-    saveSheet(s);
-  }
 }
 
 function send(s, ws, msg) {

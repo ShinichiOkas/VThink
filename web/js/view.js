@@ -125,85 +125,122 @@ VT.View.prototype.renderNodes = function (model, ui, cam) {
     var n = nodes[id], kind = Kd.get(n);
     if (kind.composite) continue; // group / table: drawn by renderGroups / renderTables
     seen[id] = true;
-    var g = this.nodeEls[id];
-    if (!g) {
-      g = this.el('g', { 'class': 'node', 'data-node-id': id }, this.layerNodes);
-      this.el('rect', { 'class': 'box', rx: 6, ry: 6 }, g);
-      this.el('text', { 'class': 'label', 'text-anchor': 'middle' }, g);
-      this.el('rect', { 'class': 'edge-band', rx: 6, ry: 6, 'data-node-id': id }, g);
-      var anchors = ['n', 'e', 's', 'w'];
-      for (var i = 0; i < 4; i++) this.el('circle', { 'class': 'handle', r: 5, 'data-anchor': anchors[i], 'data-node-id': id }, g);
-      this.el('title', null, g); // tooltip while someone else holds the box
-      var mk = this.el('g', { 'class': 'avatar-mark', 'data-node-id': id }, g);
-      g._mark = mk; // kept by reference: attachments append their picture after the fixed children
-      this.el('circle', { r: 9 }, mk);
-      this.el('text', { 'text-anchor': 'middle', y: 4 }, mk);
-      this.el('title', null, mk);
-      g._text = null;
-      this.nodeEls[id] = g;
+    // one box that fails to draw (a kind's face, a value from the sheet it cannot handle) is drawn as a "cannot draw" box and
+    // logged once; the other boxes are still drawn
+    try {
+      this.renderNode(model, ui, cam, id, n, kind, share);
+      this.renderFailed(id, null);
+    } catch (e) {
+      this.renderFailed(id, e, n);
     }
-    var cls = 'node k-' + kind.name; // the kind's name is a CSS class (shadow, fonts ...) and data-kind (tests)
-    g.setAttribute('data-kind', kind.name);
-    var lk = ui.locks && ui.locks[id];
-    if (lk && lk.clientID === ui.me) lk = null;
-    if (lk) cls += ' locked';
-    var tip = lk ? lk.name + ' さんが' + VT.lockWord(lk.kind) + '（操作できません）' : '';
-    var title = g.childNodes[7];
-    if (title.textContent !== tip) title.textContent = tip;
-    if (ui.selection.nodes[id]) cls += ' selected';
-    if (ui.editingId === id) cls += ' editing';
-    if (ui.dropTargetId === id) cls += ' drop-target';
-    if (n.layoutRole) cls += ' layout-center'; // the center / root of a mind map / tree
-    g.setAttribute('class', cls);
-    g.setAttribute('transform', 'translate(' + n.x + ',' + n.y + ')');
-    var box = g.childNodes[0], label = g.childNodes[1], band = g.childNodes[2];
-    box.setAttribute('width', n.w); box.setAttribute('height', n.h);
-    band.setAttribute('width', n.w); band.setAttribute('height', n.h);
-    var look = Kd.lookOf(n); // the node's own style attributes over its kind's defaults
-    var rxv = kind.rx ? kind.rx(n, look) : look.rx; // a kind may compute its corner radius (pill: half the height)
-    box.setAttribute('rx', rxv); box.setAttribute('ry', rxv);
-    band.setAttribute('rx', rxv); band.setAttribute('ry', rxv);
-    label.style.display = kind.ownLabel ? 'none' : ''; // doc / class draw their own text (kind.render)
-    var cont = model.doc.contents[n.contentId];
-    var text = model.textOf(id), st = VT.Text.styleOf(cont), sig = VT.Text.styleSig(st) + (VT.Badges ? VT.Badges.sig(cont) : '');
-    if (!kind.ownLabel && (g._text !== text || g._w !== n.w || g._h !== n.h || g._sig !== sig)) {
-      VT.Text.applyTo(label, st);
-      label.style.fill = st.color;
-      this.layoutLabel(label, text, n, st, cont);
-      g._text = text; g._w = n.w; g._h = n.h; g._sig = sig;
-    }
-    VT.View.applyBoxStyle(g, look);
-    var cnt = share[n.contentId] || 1, mark = g._mark;
-    if (cnt > 1) {
-      cls += ' avatar';
-      mark.style.display = '';
-      mark.setAttribute('transform', 'translate(' + n.w + ',0) scale(' + (1 / cam.k) + ')');
-      if (mark.childNodes[1].textContent !== String(cnt)) mark.childNodes[1].textContent = String(cnt);
-      mark.childNodes[2].textContent = '化身 ' + cnt + ' 個（クリックで次の化身へ）';
-    } else {
-      mark.style.display = 'none';
-    }
-    g.setAttribute('class', cls);
-    var hp = [[n.w / 2, 0], [n.w, n.h / 2], [n.w / 2, n.h], [0, n.h / 2]];
-    // keep handles a constant screen size
-    var r = 5 / cam.k;
-    for (var j = 0; j < 4; j++) {
-      var h = g.childNodes[3 + j];
-      h.setAttribute('cx', hp[j][0]); h.setAttribute('cy', hp[j][1]); h.setAttribute('r', r);
-      h.setAttribute('stroke-width', 1.5 / cam.k);
-      var onAnchor = ui.dropTargetId === id && ui.dropAnchor === h.getAttribute('data-anchor');
-      h.setAttribute('class', onAnchor ? 'handle drop-anchor' : 'handle');
-      if (onAnchor) h.setAttribute('r', r * 1.6);
-    }
-    if (kind.render) kind.render(this, g, n, model, ui, cam); // the kind's face: picture, folded corner, Markdown, class compartments
-    if (g.lastChild !== mark) g.appendChild(mark); // the avatar mark stays on top of the picture
-    if (VT.Kinds.resizableOf(n, model.doc.contents[n.contentId])) VT.Resize.render(this, g, n, ui, cam); // corner handles of a selected resizable node (kinds.js); just below the mark
-    if (kind.rotatable) VT.Rotate.render(this, g, n, ui, cam); // the round rotation handle of a selected icon (kinds.js)
-    VT.Kinds.decorate(this, g, n, model, ui, cam); // extra drawings of any node: the attached badge (kinds.js H0, badges.js)
   }
   for (var oid in this.nodeEls) {
     if (!seen[oid]) { this.layerNodes.removeChild(this.nodeEls[oid]); delete this.nodeEls[oid]; }
   }
+};
+
+// one ordinary box (renderNodes)
+VT.View.prototype.renderNode = function (model, ui, cam, id, n, kind, share) {
+  var Kd = VT.Kinds;
+  var g = this.nodeEls[id];
+  if (!g) {
+    g = this.el('g', { 'class': 'node', 'data-node-id': id }, this.layerNodes);
+    this.el('rect', { 'class': 'box', rx: 6, ry: 6 }, g);
+    this.el('text', { 'class': 'label', 'text-anchor': 'middle' }, g);
+    this.el('rect', { 'class': 'edge-band', rx: 6, ry: 6, 'data-node-id': id }, g);
+    var anchors = ['n', 'e', 's', 'w'];
+    for (var i = 0; i < 4; i++) this.el('circle', { 'class': 'handle', r: 5, 'data-anchor': anchors[i], 'data-node-id': id }, g);
+    this.el('title', null, g); // tooltip while someone else holds the box
+    var mk = this.el('g', { 'class': 'avatar-mark', 'data-node-id': id }, g);
+    g._mark = mk; // kept by reference: attachments append their picture after the fixed children
+    this.el('circle', { r: 9 }, mk);
+    this.el('text', { 'text-anchor': 'middle', y: 4 }, mk);
+    this.el('title', null, mk);
+    g._text = null;
+    this.nodeEls[id] = g;
+  }
+  var cls = 'node k-' + kind.name; // the kind's name is a CSS class (shadow, fonts ...) and data-kind (tests)
+  g.setAttribute('data-kind', kind.name);
+  var lk = ui.locks && ui.locks[id];
+  if (lk && lk.clientID === ui.me) lk = null;
+  if (lk) cls += ' locked';
+  var tip = lk ? lk.name + ' さんが' + VT.lockWord(lk.kind) + '（操作できません）' : '';
+  var title = g.childNodes[7];
+  if (title.textContent !== tip) title.textContent = tip;
+  if (ui.selection.nodes[id]) cls += ' selected';
+  if (ui.editingId === id) cls += ' editing';
+  if (ui.dropTargetId === id) cls += ' drop-target';
+  if (n.layoutRole) cls += ' layout-center'; // the center / root of a mind map / tree
+  g.setAttribute('class', cls);
+  g.setAttribute('transform', 'translate(' + n.x + ',' + n.y + ')');
+  var box = g.childNodes[0], label = g.childNodes[1], band = g.childNodes[2];
+  box.setAttribute('width', n.w); box.setAttribute('height', n.h);
+  band.setAttribute('width', n.w); band.setAttribute('height', n.h);
+  var look = Kd.lookOf(n); // the node's own style attributes over its kind's defaults
+  var rxv = kind.rx ? kind.rx(n, look) : look.rx; // a kind may compute its corner radius (pill: half the height)
+  box.setAttribute('rx', rxv); box.setAttribute('ry', rxv);
+  band.setAttribute('rx', rxv); band.setAttribute('ry', rxv);
+  label.style.display = kind.ownLabel ? 'none' : ''; // doc / class draw their own text (kind.render)
+  var cont = model.doc.contents[n.contentId];
+  var text = model.textOf(id), st = VT.Text.styleOf(cont), sig = VT.Text.styleSig(st) + (VT.Badges ? VT.Badges.sig(cont) : '');
+  if (!kind.ownLabel && (g._text !== text || g._w !== n.w || g._h !== n.h || g._sig !== sig)) {
+    VT.Text.applyTo(label, st);
+    label.style.fill = st.color;
+    this.layoutLabel(label, text, n, st, cont);
+    g._text = text; g._w = n.w; g._h = n.h; g._sig = sig;
+  }
+  VT.View.applyBoxStyle(g, look);
+  var cnt = share[n.contentId] || 1, mark = g._mark;
+  if (cnt > 1) {
+    cls += ' avatar';
+    mark.style.display = '';
+    mark.setAttribute('transform', 'translate(' + n.w + ',0) scale(' + (1 / cam.k) + ')');
+    if (mark.childNodes[1].textContent !== String(cnt)) mark.childNodes[1].textContent = String(cnt);
+    mark.childNodes[2].textContent = '化身 ' + cnt + ' 個（クリックで次の化身へ）';
+  } else {
+    mark.style.display = 'none';
+  }
+  g.setAttribute('class', cls);
+  var hp = [[n.w / 2, 0], [n.w, n.h / 2], [n.w / 2, n.h], [0, n.h / 2]];
+  // keep handles a constant screen size
+  var r = 5 / cam.k;
+  for (var j = 0; j < 4; j++) {
+    var h = g.childNodes[3 + j];
+    h.setAttribute('cx', hp[j][0]); h.setAttribute('cy', hp[j][1]); h.setAttribute('r', r);
+    h.setAttribute('stroke-width', 1.5 / cam.k);
+    var onAnchor = ui.dropTargetId === id && ui.dropAnchor === h.getAttribute('data-anchor');
+    h.setAttribute('class', onAnchor ? 'handle drop-anchor' : 'handle');
+    if (onAnchor) h.setAttribute('r', r * 1.6);
+  }
+  if (kind.render) kind.render(this, g, n, model, ui, cam); // the kind's face: picture, folded corner, Markdown, class compartments
+  if (g.lastChild !== mark) g.appendChild(mark); // the avatar mark stays on top of the picture
+  if (VT.Kinds.resizableOf(n, model.doc.contents[n.contentId])) VT.Resize.render(this, g, n, ui, cam); // corner handles of a selected resizable node (kinds.js); just below the mark
+  if (kind.rotatable) VT.Rotate.render(this, g, n, ui, cam); // the round rotation handle of a selected icon (kinds.js)
+  VT.Kinds.decorate(this, g, n, model, ui, cam); // extra drawings of any node: the attached badge (kinds.js H0, badges.js)
+};
+
+// A box whose drawing threw: mark it (a dashed outline and 「描けません」) and log the error once per box and message;
+// e === null: the box was drawn, take the mark away.
+VT.View.prototype.renderFailed = function (id, e, n) {
+  var g = this.nodeEls[id], seen = this._renderErrs || (this._renderErrs = Object.create(null));
+  if (!e) {
+    if (g && g._failMark) { if (g._failMark.parentNode === g) g.removeChild(g._failMark); g._failMark = null; }
+    delete seen[id];
+    return;
+  }
+  var msg = String(e && e.message || e);
+  if (seen[id] !== msg) { seen[id] = msg; console.error('VThink: the box ' + id + ' could not be drawn:', e); }
+  if (!g) return;
+  g.setAttribute('class', (g.getAttribute('class') || 'node').replace(/\s*render-failed/g, '') + ' render-failed');
+  if (!g._failMark || g._failMark.parentNode !== g) {
+    var mk = g._failMark = this.el('g', { 'class': 'render-failed-mark' }, g);
+    this.el('rect', { x: 0, y: 0, width: 120, height: 40, fill: 'none', stroke: '#c0392b', 'stroke-width': 2, 'stroke-dasharray': '6 4' }, mk);
+    var t = this.el('text', { x: 0, y: 56, fill: '#c0392b', 'font-size': 12 }, mk); // under the box (its own label may still be inside)
+    t.textContent = '描けません';
+  }
+  var r = g._failMark.firstChild, ok = n && isFinite(n.w) && isFinite(n.h) && n.w > 0 && n.h > 0;
+  r.setAttribute('width', ok ? n.w : 120); r.setAttribute('height', ok ? n.h : 40); r.nextSibling.setAttribute('y', (ok ? n.h : 40) + 16);
+  if (g.lastChild !== g._failMark) g.appendChild(g._failMark);
 };
 
 // Groups (stage 3): an outline with a title strip, auto-fitted to the children (geometry
