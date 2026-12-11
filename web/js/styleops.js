@@ -84,7 +84,7 @@ VT.installStyleOps = function (app) {
   function edges() { return app.model.doc.edges; }
   function selNodes() { return app.selectedNodeIds(); }
   function selEdges() { return app.sel.edgeIds().filter(function (e) { return edges()[e]; }); }
-  function sel(ids) { app.sel.clear(); ids.forEach(function (i) { if (nodes()[i]) app.sel.add('node', i); }); }
+  var sel = app.selectNodes; // groups.js
   function shared(xs, f) { var v, first = true; for (var i = 0; i < xs.length; i++) { var y = f(xs[i]); if (first) { v = y; first = false; } else if (v !== y) return undefined; } return v; }
   function nz(v) { return v === undefined ? null : v; }
 

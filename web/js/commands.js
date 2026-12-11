@@ -35,6 +35,35 @@ VT.installCommands = function (app) {
     return null;
   };
 
+  // ---------- select all / view ----------
+  app.selectAll = function () {
+    app.editor.commit();
+    app.sel.clear();
+    Object.keys(nodes()).forEach(function (id) { app.sel.add('node', id); });
+    Object.keys(app.model.doc.edges).forEach(function (id) { app.sel.add('edge', id); });
+    app.requestRender();
+  };
+
+  app.zoomReset = function () {
+    var c = app.camera, r = app.svg.getBoundingClientRect();
+    var wx = (r.width / 2 - c.x) / c.k, wy = (r.height / 2 - c.y) / c.k;
+    c.k = 1; c.x = r.width / 2 - wx; c.y = r.height / 2 - wy;
+    app.saveCamera(); app.requestRender();
+  };
+
+  app.fitAll = function () {
+    var N = nodes(), ids = Object.keys(N), r = app.svg.getBoundingClientRect(), c = app.camera;
+    if (!ids.length) { c.k = 1; c.x = 0; c.y = 0; app.saveCamera(); app.requestRender(); return; }
+    var x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    ids.forEach(function (id) { var n = N[id]; x1 = Math.min(x1, n.x); y1 = Math.min(y1, n.y); x2 = Math.max(x2, n.x + n.w); y2 = Math.max(y2, n.y + n.h); });
+    var top = 56, m = 40, w = Math.max(1, x2 - x1), h = Math.max(1, y2 - y1);
+    var k = Math.max(0.1, Math.min(2, (r.width - m * 2) / w, (r.height - top - m) / h));
+    c.k = k;
+    c.x = r.width / 2 - (x1 + w / 2) * k;
+    c.y = top + (r.height - top - m) / 2 - (y1 + h / 2) * k;
+    app.saveCamera(); app.requestRender();
+  };
+
   // ---------- align / distribute ----------
   // The selected boxes/groups that move by themselves (not those that travel inside a selected group).
   app.movers = function () {
