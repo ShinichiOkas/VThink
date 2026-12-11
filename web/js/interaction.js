@@ -322,6 +322,7 @@ VT.Interaction.prototype.onMove = function (e) {
     // snap the grabbed box (never to boxes travelling with it); the rest of the group keeps its offsets
     var snapped = this.snap(n, x, y, exclude);
     var dx = snapped.x - d.ox, dy = snapped.y - d.oy;
+    if (!d.moved) app.dragStarted(d.mv); // the auto-fit / layouts leave the moving boxes out from here on (groups.js)
     if (!d.moved && d.mv.restore) { // first movement: a box of a non-free group can only leave it
       for (var rk in d.mv.restore) {
         var rp = app.model.node(rk) && app.model.node(app.model.node(rk).parent);
