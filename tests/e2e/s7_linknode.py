@@ -320,9 +320,10 @@ def run():
             wait_face(pa, n1["id"], "f.getAttribute('data-link-state') === 'ok+thumb'", 150000)
             wait_face(pa, n1["id"], "!!g.querySelector('.link-thumb-img[data-loaded=\"1\"]')", 15000)
             f1 = face(pa, n1["id"])
-            pa.wait_for_function("u => Object.values(VT.app.model.doc.nodes).some(n => (VT.app.model.doc.contents[n.contentId] || {}).url === u && (VT.app.model.doc.contents[n.contentId] || {}).text === 'VThink Link Probe')", arg=u1, timeout=10000)
+            wait_face(pa, n1["id"], "g.querySelector('.link-title').textContent === 'VThink Link Probe'", 10000)
             n1 = link_by_url(pa, u1)
-            check(n1["text"] == "VThink Link Probe", f"the page <title> became the card title: {n1['text']!r}")
+            check(face(pa, n1["id"])["title"] == "VThink Link Probe", "the page <title> is the card title on the host's page")
+            check(n1["text"] == "", f"...but the title of a page on a private address is not written into the drawing (decided: not in the JSON): {n1['text']!r}")
             col = png_color(pa, f1["img"]["href"])
             print("  picture:", col, flush=True)
             check(col["w"] == 640 and col["h"] == 400 and col["rgb"][1] > 130 and col["rgb"][0] < 80, f"the PNG (640x400) shows the green page {col}")
@@ -336,8 +337,8 @@ def run():
             for path, want in (("/og", "OG Title & more"), ("/sjis", "日本語のタイトル")):
                 u = SITE + path
                 paste_text(pa, u, 900 if path == "/og" else 1150, 300)
-                wait_link(pa, u)
-                pa.wait_for_function("([u, w]) => Object.values(VT.app.model.doc.nodes).some(n => (VT.app.model.doc.contents[n.contentId] || {}).url === u && (VT.app.model.doc.contents[n.contentId] || {}).text === w)", arg=[u, want], timeout=150000)
+                nu = wait_link(pa, u)
+                wait_face(pa, nu["id"], "g.querySelector('.link-title').textContent === " + json.dumps(want), 150000)
                 check(True, f"{path}: title {want!r}")
 
             # ------------------------------------------------------------------------ opening
@@ -498,6 +499,7 @@ def run():
             wait_face(pg, n1["id"], "f.getAttribute('data-link-state').indexOf('none') === 0", 20000)
             gf = face(pg, n1["id"])
             check(gf["img"] is None and gf["state"].startswith("none"), f"the guest sees the domain card, not the picture of the private page ({gf['state']})")
+            check(gf["title"] != "VThink Link Probe" and link_by_url(pg, u1)["text"] == "", f"...nor its title ({gf['title']!r})")
             from urllib.parse import urlparse
             sp = urlparse(share_url).port
             gst = pg.evaluate("async ([h, sheet]) => (await fetch('/linkthumb/' + h + '.png?sheet=' + sheet)).status", [hash_, SHEET])
@@ -629,10 +631,14 @@ def run():
                 u = SITE + "/og"
                 paste_text(p2, u, 500, 400)
                 nn = wait_link(p2, u)
-                p2.wait_for_function("([u, w]) => Object.values(VT.app.model.doc.nodes).some(n => (VT.app.model.doc.contents[n.contentId] || {}).url === u && (VT.app.model.doc.contents[n.contentId] || {}).text === w)", arg=[u, "OG Title & more"], timeout=30000)
+                wait_face(p2, nn["id"], "g.querySelector('.link-title').textContent === 'OG Title & more'", 30000)
                 ff = face(p2, nn["id"])
                 check(ff["state"].startswith("ok") and "thumb" not in ff["state"] and ff["img"] is None, f"title only, no picture ({ff['state']})")
                 shot(p2, "08_no_browser")
+                p2.mouse.click(1000, 150)  # the person goes on: a click elsewhere, then Ctrl+Z
+                p2.keyboard.press("Control+Z")
+                p2.wait_for_function("u => !Object.values(VT.app.model.doc.nodes).some(n => (VT.app.model.doc.contents[n.contentId] || {}).url === u)", arg=u, timeout=5000)
+                check(True, "one Ctrl+Z removes the pasted card (what the host's answer wrote afterwards is not an Undo step)")
             finally:
                 b2.close()
     finally:
