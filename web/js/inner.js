@@ -20,7 +20,7 @@
 var VT = window.VT || (window.VT = {});
 
 VT.Inner = (function () {
-  var OPEN = /\{@([a-z0-9]{3,12})\}/g;
+  var OPEN = /\{@([a-z0-9]{3,12})\}/g, CLOSE = /\{\/@([a-z0-9]{3,12})\}/g;
   var cache = {}, cacheN = 0, EMPTY = Object.freeze([]);
 
   // text with markers -> { text: the text without the markers, marks: [{id, s, e}] } (s, e = offsets into the stripped text)
@@ -30,11 +30,17 @@ VT.Inner = (function () {
     var hit = cache[s];
     if (hit) return hit;
     var tokens = [], pairs = [], seen = {}, m;
+    // where each id's closing markers are, in order (one pass), and how far each id's list has been used: the first closing marker
+    // after an opening one is found without reading the text again
+    var closes = Object.create(null), used = Object.create(null);
+    CLOSE.lastIndex = 0;
+    while ((m = CLOSE.exec(s))) (closes[m[1]] = closes[m[1]] || []).push(m.index);
     OPEN.lastIndex = 0;
     while ((m = OPEN.exec(s))) {
       var id = m[1];
       if (seen[id]) continue;
-      var close = '{/@' + id + '}', ci = s.indexOf(close, m.index + m[0].length);
+      var close = '{/@' + id + '}', list = closes[id], from = m.index + m[0].length, k = used[id] || 0, ci = -1;
+      if (list) { while (k < list.length && list[k] < from) k++; used[id] = k; if (k < list.length) ci = list[k]; }
       if (ci < 0) continue;
       seen[id] = true;
       tokens.push({ at: m.index, len: m[0].length }, { at: ci, len: close.length });
@@ -44,7 +50,13 @@ VT.Inner = (function () {
     if (!pairs.length) out = { text: s, marks: EMPTY };
     else {
       tokens.sort(function (a, b) { return a.at - b.at; });
-      var before = function (p) { var r = 0; for (var i = 0; i < tokens.length && tokens[i].at < p; i++) r += tokens[i].len; return r; };
+      var sum = [0]; // sum[i] = length of the first i markers
+      for (var t = 0; t < tokens.length; t++) sum.push(sum[t] + tokens[t].len);
+      var before = function (p) { // length of the markers that start before p
+        var lo = 0, hi = tokens.length;
+        while (lo < hi) { var mid = (lo + hi) >> 1; if (tokens[mid].at < p) lo = mid + 1; else hi = mid; }
+        return sum[lo];
+      };
       var clean = '', pos = 0;
       for (var i = 0; i < tokens.length; i++) { clean += s.slice(pos, tokens[i].at); pos = tokens[i].at + tokens[i].len; }
       clean += s.slice(pos);
