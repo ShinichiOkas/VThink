@@ -20,7 +20,7 @@ VT.Thumbs = (function () {
     MIN_H: 90,            // a file node at least this tall is drawn as a thumbnail card; shorter = the classic icon + name line
     BIG: { w: 220, h: 170 }, // size of a new file node that is expected to get a thumbnail
     caps: { office: {}, enabled: false, detected: false },
-    cache: {},            // hash -> entry
+    cache: Object.create(null), // hash -> entry (own names only: the hashes come from the sheet)
     RETRY_MS: 5000, RETRY_MAX_MS: 5 * 60 * 1000, // a 'none' that may change is asked again after 5 s, 10 s, 20 s ... at most every 5 minutes
     uid: 0
   };
