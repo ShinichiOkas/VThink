@@ -73,9 +73,11 @@ VT.Model.prototype.rebuild = function () {
   };
   // a node with no kind (data from before stage 6) is the base kind: the plain box (kinds.js)
   for (var nk in this.doc.nodes) if (!this.doc.nodes[nk].type) this.doc.nodes[nk].type = VT.Kinds.BASE;
+  this.normalize();
   // tables (stage 5): w/h and the grid offsets come from the structure (rows/cols/widths/texts)
   // BEFORE the groups lay out, so a table is just a box of its size for auto-fit and layouts.
   if (VT.Table) VT.Table.deriveAll(this.doc.nodes, this.doc.contents);
+  this.dropLooseEdges();
   // groups (stage 3): their outline is derived from their children (auto-fit), written into
   // the plain mirror so edges, locks and the editor read a group like any other node.
   // `excluded` = nodes this client is dragging right now (local UI state, see groups.js).
@@ -84,6 +86,42 @@ VT.Model.prototype.rebuild = function () {
   this.animate();
   // rows / columns / cells as derived nodes in absolute world coordinates (after layout + animation)
   if (VT.Table) this.doc.parts = VT.Table.parts(this.doc.nodes);
+};
+
+// What two people did at the same time (or one offline) can leave the document out of shape. The mirror is put
+// right here, the same way on every client; the document itself is not rewritten (saving and copying read the
+// document, not the mirror). Review L5 (C-14, C-9):
+//   - a box whose text is gone (its original was removed while someone made an avatar of it) gets an empty text,
+//     so it is drawn and can be typed into (setText / updateContent make the text in the document then)
+//   - a table left with no row / no column (two people removed the last two at once) is drawn with one stand-in
+//     row / column, the same id everywhere (VT.Table.FILL_ROW / FILL_COL); the first write into it makes it real
+VT.Model.prototype.normalize = function () {
+  var nodes = this.doc.nodes, contents = this.doc.contents;
+  for (var id in nodes) {
+    var n = nodes[id], cid = n.contentId;
+    if (typeof cid === 'string' && cid && !contents[cid]) contents[cid] = Object.assign({ text: '' }, VT.Kinds.contentFieldsOf(n.type), { id: cid });
+    if (n.type === 'table' && VT.Table) {
+      if (!Array.isArray(n.rows) || !n.rows.length) n.rows = [VT.Table.FILL_ROW];
+      if (!Array.isArray(n.cols) || !n.cols.length) n.cols = [VT.Table.FILL_COL];
+    }
+  }
+};
+
+// A line whose box (or table row / column / cell) is gone is left out of the mirror (it stays in the document):
+// it is not drawn, selected or laid out. After the tables are derived (a part counts while its row / column exists).
+VT.Model.prototype.dropLooseEdges = function () {
+  var nodes = this.doc.nodes, edges = this.doc.edges, T = VT.Table, own = Object.prototype.hasOwnProperty;
+  function ok(end) {
+    var id = end && end.nodeId;
+    if (typeof id !== 'string') return false;
+    if (own.call(nodes, id)) return true;
+    var p = T && T.parse(id), t = p && nodes[p.tableId], g = t && t.type === 'table' && t._g;
+    if (!g) return false;
+    if (p.kind === 'row') return own.call(g.ri, p.rowId);
+    if (p.kind === 'col') return own.call(g.ci, p.colId);
+    return own.call(g.ri, p.rowId) && own.call(g.ci, p.colId);
+  }
+  for (var eid in edges) if (!edges[eid] || !ok(edges[eid].from) || !ok(edges[eid].to)) delete edges[eid];
 };
 
 // Smooth switch (stage 4): when a group's layout kind/params change (here or by someone
@@ -168,7 +206,6 @@ VT.toYMap = toYMap;
 //   {type:'reconnectEdge', id, end:'from'|'to', nodeId, anchor}   move one end onto another box / anchor
 //   {type:'removeEdge', id}
 //   {type:'clear'}
-//   {type:'load', doc}                     replace everything with a plain JSON doc
 //   {type:'updateContent', id, patch}      text styling of a content (null value = delete the key)
 //   {type:'addContent', content}           (stage 3) a new content, e.g. when an avatar is unlinked
 //   {type:'batch', ops:[...]}              (stage 3) several ops in one transaction = one undo step
@@ -176,9 +213,11 @@ VT.Model.prototype.apply = function (op, origin) { // origin: VT.LOCAL (default,
   var self = this;
   this.ydoc.transact(function () {
     // table cell <-> node sync (cellsync.js): the mirrored side is written in the SAME transaction = the same Ctrl+Z step
-    var snap = VT.CellSync && VT.CellSync.wants(op) ? VT.CellSync.snapshot(self) : null;
+    // a failure of the sync (a shape of the shared data it cannot read) is logged; the op itself still goes in
+    var snap = null;
+    try { snap = VT.CellSync && VT.CellSync.wants(op) ? VT.CellSync.snapshot(self) : null; } catch (e) { console.error('VThink: cell sync skipped:', e); }
     self.applyOne(op);
-    if (snap) VT.CellSync.reconcile(self, snap);
+    if (snap) { try { VT.CellSync.reconcile(self, snap); } catch (e2) { console.error('VThink: cell sync skipped:', e2); } }
   }, origin === VT.UNTRACKED ? VT.UNTRACKED : VT.LOCAL);
 };
 
@@ -207,13 +246,13 @@ VT.Model.prototype.applyOne = function (op) {
         break;
       }
       case 'updateContent': { // text styling lives with the content (shared by avatars); null deletes a key
-        var yc2 = C.get(op.id);
+        var yc2 = C.get(op.id) || self.remakeContent(op.id);
         if (!yc2) return;
         setAttrs(yc2, op.patch);
         break;
       }
       case 'setText': {
-        var yc = C.get(op.contentId);
+        var yc = C.get(op.contentId) || self.remakeContent(op.contentId);
         if (!yc || yc.get('text') === op.text) return;
         yc.set('text', op.text);
         break;
@@ -273,21 +312,23 @@ VT.Model.prototype.applyOne = function (op) {
         C.forEach(function (_, k) { C.delete(k); });
         E.forEach(function (_, k) { E.delete(k); });
         break;
-      case 'load': {
-        var d = Object.assign(VT.emptyDoc(), op.doc);
-        N.forEach(function (_, k) { N.delete(k); });
-        C.forEach(function (_, k) { C.delete(k); });
-        E.forEach(function (_, k) { E.delete(k); });
-        for (var cid in d.contents) C.set(cid, toYMap(d.contents[cid]));
-        for (var nid in d.nodes) N.set(nid, toYMap(d.nodes[nid]));
-        for (var eid in d.edges) E.set(eid, toYMap(d.edges[eid]));
-        break;
-      }
       default:
         if (VT.Table && VT.Table.applyOp(self, op)) break; // stage 5: table structure ops
         throw new Error('unknown op: ' + op.type);
     }
   })();
+};
+
+// A box shows text `cid` but the text is gone (see normalize): make it again (empty, with the kind's own fields) so the
+// write that follows has somewhere to go. Only for a text some box shows; returns the new Y.Map or null.
+VT.Model.prototype.remakeContent = function (cid) {
+  if (typeof cid !== 'string' || !cid) return null;
+  var type = null;
+  this.ynodes.forEach(function (yn) { if (type === null && yn.get('contentId') === cid) type = yn.get('type') || VT.Kinds.BASE; });
+  if (type === null) return null;
+  var yc = toYMap(Object.assign({ text: '' }, VT.Kinds.contentFieldsOf(type), { id: cid }));
+  this.ycontents.set(cid, yc);
+  return yc;
 };
 
 // A real node, or a part (row / column / cell) of a table that exists now.

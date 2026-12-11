@@ -151,14 +151,19 @@ var VT = window.VT || (window.VT = {});
   var elStatus = document.getElementById('status');
   var elPeople = document.getElementById('people');
   document.getElementById('sheet-name').textContent = sheet;
+  var peopleKey = null;
   function renderToolbar() {
     var label = { connected: '接続中', connecting: '接続しています…', disconnected: '切断（再接続を試みています）' }[app.status] || app.status;
     elStatus.textContent = label;
     elStatus.className = 'status ' + app.status;
-    while (elPeople.firstChild) elPeople.removeChild(elPeople.firstChild);
     var list = [];
     if (app.user) list.push({ name: app.user.name, color: app.user.color, me: true });
     for (var i = 0; i < app.ui.peers.length; i++) list.push(app.ui.peers[i]);
+    // the chips are made again only when who is here changed (a name, a colour, someone came or left), not on every cursor move (C-13)
+    var key = list.map(function (p) { return (p.me ? '*' : p.clientID) + '\u0001' + p.name + '\u0001' + p.color; }).join('\u0002');
+    if (key === peopleKey) return;
+    peopleKey = key;
+    while (elPeople.firstChild) elPeople.removeChild(elPeople.firstChild);
     for (var j = 0; j < list.length; j++) {
       var chip = document.createElement('span');
       chip.className = 'chip' + (list[j].me ? ' me' : '');
@@ -170,7 +175,11 @@ var VT = window.VT || (window.VT = {});
   }
   app.onPresence = function () { renderToolbar(); app.requestRenderSoon(); };
 
-  app.provider.on('status', function (ev) { app.status = ev.status; renderToolbar(); });
+  app.provider.on('status', function (ev) {
+    app.status = ev.status;
+    if (ev.status === 'connected') app.presence.rejoin(); // see the others' presence (and be seen) at once after a reconnect (C-3)
+    renderToolbar();
+  });
   app.provider.on('sync', function (isSynced) {
     if (isSynced && !app.synced) { app.synced = true; app.requestRender(); }
   });

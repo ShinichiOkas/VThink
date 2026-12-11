@@ -435,7 +435,9 @@ def run():
             shot(pa, "09_after_reload")
 
             step("no browser errors; no request ever left for the probe")
-            real = [e for e in errors if "Failed to load resource" not in e or ":" + str(pport) in e]
+            # a failed load to the probe counts (it must never be asked), except the positive control above (/selftest: 404)
+            probe_selftest = f"[http://127.0.0.1:{pport}/selftest]"
+            real = [e for e in errors if ("Failed to load resource" not in e or ":" + str(pport) in e) and not e.endswith(probe_selftest)]
             check(not real, f"no console errors / page errors: {real[:5]}")
             check(not Probe.hits, "probe server: 0 requests")
             print("\nALL OK", flush=True)
