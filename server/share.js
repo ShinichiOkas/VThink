@@ -17,14 +17,16 @@ const { execFile } = require('child_process');
 const { WebSocketServer } = require('ws');
 
 // websocket close codes the guest page understands
-const CLOSE = { kicked: 4401, expired: 4402, ended: 4403, revoked: 4404, moved: 4405 }; // 4400-4499: y-websocket stops reconnecting
+const CLOSE = { kicked: 4401, expired: 4402, ended: 4403, revoked: 4404, moved: 4405, full: 4406 }; // 4400-4499: y-websocket stops reconnecting
 const REASON_TEXT = {
   kicked: 'ホストによりこのセッションから外されました。',
   expired: '共有の期限が切れました。ホストに新しいリンクを頼んでください。',
   ended: 'ホストが共有を終了しました。',
   revoked: 'このリンクは無効になりました。ホストに新しいリンクを頼んでください。',
-  moved: 'ホストの接続先が変わりました。新しいリンクを受け取ってください。'
+  moved: 'ホストの接続先が変わりました。新しいリンクを受け取ってください。',
+  full: '参加人数の上限に達しています。'
 };
+const DROP_GRACE_MS = 1000; // a connection told to close is cut for good after this, answered or not
 
 function classify(addr) {
   const p = addr.split('.').map(Number);
@@ -121,6 +123,28 @@ function create(env) {
     let n = 0;
     for (const s of share.sessions.values()) if (live(s)) n++;
     return n;
+  }
+
+  // May this session (null: a new one) be in now? Entering (/j/) and the WebSocket both ask here. The max-people limit counts the
+  // OTHER live sessions: a session that still counts keeps its place, one that was away long enough takes a free place or none.
+  function admit(sh, s) {
+    if (s && s.ended) return false;
+    if (!sh.maxPeople || (s && live(s))) return true;
+    let n = 0;
+    for (const o of sh.sessions.values()) if (o !== s && live(o)) n++;
+    return n < sh.maxPeople;
+  }
+
+  // Ends a session and cuts its connections: told why (the close code), then cut for good shortly after even if the other end never
+  // answers. From the moment of the call, the sheet takes nothing more from them (server/main.js reads only open connections).
+  function dropSession(s, reason) {
+    if (!s.ended) s.ended = { reason, at: Date.now() };
+    const code = CLOSE[s.ended.reason] || CLOSE.ended;
+    for (const ws of Array.from(s.wsSet)) dropWs(ws, code, s.ended.reason);
+  }
+  function dropWs(ws, code, reason) {
+    try { ws.close(code, reason); } catch (e) { /* ignore */ }
+    setTimeout(() => { try { ws.terminate(); } catch (e) { /* ignore */ } }, DROP_GRACE_MS).unref();
   }
 
   function stateForHost() {
@@ -224,7 +248,6 @@ function create(env) {
   }
   function shareHandlerInner(sh) {
     return (req, res) => {
-      if (share !== sh) { infoPage(res, 410, REASON_TEXT.ended); return; }
       let url;
       try { url = new URL(req.url, 'http://x'); } catch (e) { res.writeHead(400); res.end(); return; }
       let p;
@@ -234,6 +257,17 @@ function create(env) {
       if (qs && qs !== sh.sheet && qs.toLowerCase() === sh.sheet.toLowerCase()) url.searchParams.set('sheet', sh.sheet);
       res.setHeader('Referrer-Policy', 'no-referrer');
       res.setHeader('X-Content-Type-Options', 'nosniff');
+
+      // the state answers every session this listener knows, ended ones too: the guest page shows why it is over (C-12)
+      if (p === '/api/share/state') {
+        const known = sessionOf(sh, req);
+        if (known) {
+          res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+          res.end(JSON.stringify(stateForGuest(known)));
+          return;
+        }
+      }
+      if (share !== sh) { infoPage(res, 410, REASON_TEXT.ended); return; }
 
       if (p === '/__reach') {
         if (isExternal(req.socket.remoteAddress)) {
@@ -250,12 +284,6 @@ function create(env) {
       const session = sessionOf(sh, req);
       if (!session) { infoPage(res, 403, 'このリンクは使えません。ホストに招待リンクを頼んでください。'); return; }
       if (session.ended) { infoPage(res, 410, REASON_TEXT[session.ended.reason] || REASON_TEXT.ended); return; }
-
-      if (p === '/api/share/state') {
-        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-        res.end(JSON.stringify(stateForGuest(session)));
-        return;
-      }
       if (p === '/api/ping') {
         res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
         res.end(JSON.stringify(env.pingBody()));
@@ -312,10 +340,9 @@ function create(env) {
     }
     if (sh.expiresAt && now >= sh.expiresAt) { infoPage(res, 410, REASON_TEXT.expired); return; }
     let s = sessionOf(sh, req);
-    if (!s || s.ended) {
-      if (sh.maxPeople && activeCount() >= sh.maxPeople) { infoPage(res, 403, '参加人数の上限に達しています。'); return; }
-      s = newSession(sh, remote);
-    }
+    if (s && s.ended) s = null;
+    if (!admit(sh, s)) { infoPage(res, 403, REASON_TEXT.full); return; }
+    if (!s) s = newSession(sh, remote);
     const maxAge = sh.expiresAt ? Math.max(1, Math.ceil((sh.expiresAt - now) / 1000)) : 86400;
     res.writeHead(302, {
       'Set-Cookie': 'vts' + sh.port + '=' + s.sid + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' + maxAge,
@@ -335,7 +362,12 @@ function create(env) {
         let originOk = true;
         if (origin) { try { originOk = new URL(origin).host === req.headers.host; } catch (e) { originOk = false; } }
         if (!m || m[1].toLowerCase() !== sh.sheet.toLowerCase() || !session || session.ended || !originOk || (sh.expiresAt && Date.now() >= sh.expiresAt)) { socket.destroy(); return; }
+        if (!admit(sh, session)) { // full: the page is told so (a close code), and does not try again by itself
+          wss.handleUpgrade(req, socket, head, (ws) => dropWs(ws, CLOSE.full, 'full'));
+          return;
+        }
         wss.handleUpgrade(req, socket, head, (ws) => {
+          if (share !== sh || session.ended) { dropWs(ws, CLOSE[session.ended ? session.ended.reason : 'ended'] || CLOSE.ended, 'ended'); return; } // ended while upgrading
           session.wsSet.add(ws);
           ws.on('close', () => { session.wsSet.delete(ws); session.lastSeen = Date.now(); });
           env.onConnection(ws, sh.sheet, { kind: 'guest', sid: session.sid });
@@ -347,14 +379,7 @@ function create(env) {
   }
 
   function closeListener(sh, reason) {
-    const code = CLOSE[reason] || CLOSE.ended;
-    for (const s of sh.sessions.values()) {
-      for (const ws of Array.from(s.wsSet)) {
-        try { ws.close(code, reason); } catch (e) { /* ignore */ }
-        setTimeout(() => { try { ws.terminate(); } catch (e) { /* ignore */ } }, 1000).unref();
-      }
-      if (!s.ended) s.ended = { reason, at: Date.now() };
-    }
+    for (const s of sh.sessions.values()) dropSession(s, reason);
     try { sh.server.close(); } catch (e) { /* ignore */ }
     // keep-alive sockets: the port must really go away
     setTimeout(() => { try { sh.server.closeAllConnections(); } catch (e) { /* ignore */ } }, 1200).unref();
@@ -443,10 +468,7 @@ function create(env) {
     if (!sh) throw httpErr(409, 'not open');
     sh.oldTokens.add(sh.token);
     sh.token = rid();
-    for (const s of sh.sessions.values()) {
-      for (const ws of Array.from(s.wsSet)) { try { ws.close(CLOSE.revoked, 'revoked'); } catch (e) { /* ignore */ } }
-      if (!s.ended) s.ended = { reason: 'revoked', at: Date.now() };
-    }
+    for (const s of sh.sessions.values()) dropSession(s, 'revoked');
     buildUrls(sh);
     sh.hostName = null; nameUrl(sh);
     return stateForHost();
@@ -457,8 +479,7 @@ function create(env) {
     if (!sh) throw httpErr(409, 'not open');
     const s = sh.sessions.get(String(sid));
     if (!s || s.ended) throw httpErr(404, 'no such participant');
-    s.ended = { reason: 'kicked', at: Date.now() };
-    for (const ws of Array.from(s.wsSet)) { try { ws.close(CLOSE.kicked, 'kicked'); } catch (e) { /* ignore */ } }
+    dropSession(s, 'kicked');
     return stateForHost();
   }
 
