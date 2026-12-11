@@ -22,7 +22,7 @@
 | 書き込みの口 | すべて `Model.apply(op)` の 1 か所（web/js/model.js:172）。1 回 = Yjs の 1 トランザクション（origin `VT.LOCAL`）。 |
 | op の一覧 | `batch` / `addContent` / `addNode` / `updateNode` / `setText` / `updateContent` / `removeNode` / `addEdge` / `updateEdge` / `reconnectEdge` / `removeEdge` / `clear` / `load`。表の op（`addTable` / `insertRow` / `insertCol` / `removeRow` / `removeCol` / `setColW` / `setRowH` / `setCell`）は `Table.applyOp` に回る（web/js/table.js:228）。 |
 | 属性の消し方 | patch の値が `null` ならその鍵を消す。「鍵が無い = 元の見た目」。古いシートはそのまま読める。 |
-| 読む側 | `model.doc` は Y.Doc の素の JSON の写し。トランザクションのたびに作り直す（`Table.deriveAll` → `Groups.layout` → アニメ → `Table.parts`）。 |
+| 読む側 | `model.doc` は Y.Doc の素の JSON の写し。トランザクションのたびに作り直す（`normalize` → `Table.deriveAll` → `dropLooseEdges` → `Groups.layout` → アニメ → `Table.parts`）。写しは同時編集で崩れた形を全員同じに整える（文書は書き換えない。保存・コピーは文書を読む）: 文字（content）が消えた箱には空の文字を当てる（`setText` / `updateContent` はそのとき文字を作り直して書く）、相手の無い線は写しから外す、行（列）が 0 の表は代わりの 1 行（1 列。id `r_fill` / `k_fill`）で描き、最初の書き込みでそれを本物にする、グループの親子の輪は id のいちばん小さいグループをシートへ出して切る。 |
 | 削除 | `removeNode` は、そのノードの線と、誰も使わなくなった content も消す。グループの中身は消さない。中身ごと消すのは `deleteSelection`（groups.js）。 |
 | 共同編集の守り | ソフトロック（awareness）。1 人が持つロックは 1 組（`move` / `edit` / `resize` / `rotate` / `reconnect` / `bend`。`rotate` はアイコンの回転〈§1.18〉、名札は「回転中」）。同時に取ったら clientID の小さい方が勝つ。負けた側はその操作を落とす（`app.onLockLost`、main.js:129）。`edit` は同じ content の化身すべてに広がる。 |
 
@@ -518,6 +518,7 @@
 - 根拠: `removeNode` は、そのとき誰も使っていない content を消す（model.js:162, 213〜）。同時に他の人が同じ content の化身を作ると、化身の content が無くなる。`setText` は content が無いと何もしない（model.js:207〜）。
 - 影響: まれ。化身が空の箱として残り、文字を打っても入らない。
 - 推奨: content を消すのをやめる（使われない content は保存のときに掃除する）、または content が無いノードの編集で content を作り直す。
+- 状態: **直した**（2026-12-12、レビュー L5・C-14）。写しは content の無い箱に空の文字を当て、`setText` / `updateContent` は content が無ければ作り直してから書く。消えた箱への線は写しから外す（§1.0「読む側」）。試験 tests/unit/model_normalize.test.js。
 
 ### R22. マインドマップで、木に入らない線は交差しうる
 
