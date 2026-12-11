@@ -28,7 +28,9 @@ function create(env) {
   const deliver = env.deliver || (() => {});
   const onOpen = env.onOpen || (() => {});
   const afterChange = env.afterChange || (() => {});
+  const RETRY_MS = env.retryMs && env.retryMs.length ? env.retryMs : [1000, 2000, 5000, 10000, 30000];
   const sheets = new Map(); // name -> Sheet
+  let totalChanges = 0; // changes received since start, every sheet
 
   function sheetFile(name) { return path.join(SHEETS_DIR, name + '.yjs'); }
 
@@ -111,7 +113,8 @@ function create(env) {
     awareness.setLocalState(null); // the server is not a user
     const ynodes = doc.getMap('nodes');
     s = { name, doc, awareness, conns: new Map(), saveTimer: null, dirty: false, notice, noSave: !!(notice && notice.noSave),
-          pending: [], nodeKeys: new Set(ynodes.keys()), massDelete: 0 };
+          pending: [], nodeKeys: new Set(ynodes.keys()), massDelete: 0,
+          changes: 0, savedChanges: 0, saveFail: null, retryTimer: null };
     sheets.set(name, s);
     if (loaded && ynodes.size > 0 && snapshots.due(name)) snapshots.take(name, 'open', loaded, ynodes.size); // the state as it was opened
 
@@ -141,6 +144,7 @@ function create(env) {
 
   // the store's part of a change: snapshot before a big delete -> remember it since the last save -> schedule the save
   function noteChange(s, update) {
+    s.changes++; totalChanges++;
     if (s.massDelete) { const n = s.massDelete; s.massDelete = 0; snapshotBefore(s, n); }
     if (s.pending) { s.pending.push(update); if (s.pending.length > MAX_PENDING) s.pending = null; } // null: lost track (saves keep failing)
     scheduleSave(s);
@@ -155,11 +159,15 @@ function create(env) {
     s.saveTimer = setTimeout(() => { s.saveTimer = null; saveSheet(s); }, SAVE_DEBOUNCE_MS);
   }
 
+  // A save that fails (the file held by another program, the disk full, the drive gone) is tried again by itself after RETRY_MS[i]
+  // (the last interval repeats) - on its own timer, so new changes are still saved as soon as usual. While it fails the sheet is
+  // listed in saveState().failing (main.js puts it in the host page's /api/ping; web/js/snapshots.js shows it) - review S-04.
   function saveSheet(s) {
     if (!s.dirty) return;
     if (s.noSave) return; // its file could not be read nor moved aside (C-04): never overwrite it
     s.dirty = false;
-    const file = sheetFile(s.name), tmp = file + '.tmp';
+    const file = sheetFile(s.name), tmp = file + '.tmp' + process.pid;
+    const seq = s.changes;
     let state;
     try {
       state = sheetData.encode(s.doc);
@@ -167,9 +175,19 @@ function create(env) {
       fs.renameSync(tmp, file);
     } catch (e) {
       s.dirty = true;
-      console.error('failed to save ' + file + ': ' + e.message);
+      try { fs.rmSync(tmp, { force: true }); } catch (e2) { /* ignore */ }
+      const f = s.saveFail || (s.saveFail = { failures: 0, since: Date.now(), error: '' });
+      f.failures++; f.error = String(e && e.message || e); f.at = Date.now();
+      console.error('failed to save ' + file + ': ' + f.error + ' (failed ' + f.failures + ' time(s); trying again)');
+      if (!s.retryTimer) {
+        const wait = RETRY_MS[Math.min(f.failures - 1, RETRY_MS.length - 1)];
+        s.retryTimer = setTimeout(() => { s.retryTimer = null; saveSheet(s); }, wait);
+      }
       return;
     }
+    if (s.saveFail) { console.log('saved ' + file + ' after ' + s.saveFail.failures + ' failed attempt(s)'); s.saveFail = null; }
+    if (s.retryTimer) { clearTimeout(s.retryTimer); s.retryTimer = null; }
+    s.savedChanges = seq;
     s.pending = []; // the file now holds everything up to here
     const n = s.doc.getMap('nodes').size;
     if (n > 0 && snapshots.due(s.name)) snapshots.take(s.name, 'auto', state, n); // an empty sheet is not worth a routine snapshot
@@ -178,8 +196,22 @@ function create(env) {
   function saveAll() {
     for (const s of sheets.values()) {
       if (s.saveTimer) { clearTimeout(s.saveTimer); s.saveTimer = null; }
+      if (s.retryTimer) { clearTimeout(s.retryTimer); s.retryTimer = null; }
       saveSheet(s);
     }
+  }
+
+  // for the host page (/api/ping): changes received since start (every sheet), sheets with changes not on disk yet, and the
+  // sheets whose saves are failing. A sheet that is never saved (its file could not be read nor moved aside) is not "unsaved".
+  function saveState() {
+    let unsaved = 0;
+    const failing = [];
+    for (const s of sheets.values()) {
+      if (s.noSave) continue;
+      if (s.dirty || s.saveTimer || s.savedChanges !== s.changes) unsaved++;
+      if (s.saveFail) failing.push({ sheet: s.name, failures: s.saveFail.failures, since: s.saveFail.since, error: s.saveFail.error });
+    }
+    return { changes: totalChanges, unsaved, failing };
   }
 
   // The state just BEFORE the change being applied: the file (last save) + the updates received since then, without the current one.
@@ -216,7 +248,7 @@ function create(env) {
     takeNow: (id, reason) => { const st = sheetState(id); return st ? snapshots.take(id, reason, st.state, st.nodes) : null; }
   };
 
-  return { sheets, canonSheet, getSheet, saveSheet, saveAll, sheetFile, notes };
+  return { sheets, canonSheet, getSheet, saveSheet, saveAll, saveState, sheetFile, notes };
 }
 
 module.exports = { create, SAVE_DEBOUNCE_MS };

@@ -206,7 +206,6 @@ VT.toYMap = toYMap;
 //   {type:'reconnectEdge', id, end:'from'|'to', nodeId, anchor}   move one end onto another box / anchor
 //   {type:'removeEdge', id}
 //   {type:'clear'}
-//   {type:'load', doc}                     replace everything with a plain JSON doc
 //   {type:'updateContent', id, patch}      text styling of a content (null value = delete the key)
 //   {type:'addContent', content}           (stage 3) a new content, e.g. when an avatar is unlinked
 //   {type:'batch', ops:[...]}              (stage 3) several ops in one transaction = one undo step
@@ -214,9 +213,11 @@ VT.Model.prototype.apply = function (op, origin) { // origin: VT.LOCAL (default,
   var self = this;
   this.ydoc.transact(function () {
     // table cell <-> node sync (cellsync.js): the mirrored side is written in the SAME transaction = the same Ctrl+Z step
-    var snap = VT.CellSync && VT.CellSync.wants(op) ? VT.CellSync.snapshot(self) : null;
+    // a failure of the sync (a shape of the shared data it cannot read) is logged; the op itself still goes in
+    var snap = null;
+    try { snap = VT.CellSync && VT.CellSync.wants(op) ? VT.CellSync.snapshot(self) : null; } catch (e) { console.error('VThink: cell sync skipped:', e); }
     self.applyOne(op);
-    if (snap) VT.CellSync.reconcile(self, snap);
+    if (snap) { try { VT.CellSync.reconcile(self, snap); } catch (e2) { console.error('VThink: cell sync skipped:', e2); } }
   }, origin === VT.UNTRACKED ? VT.UNTRACKED : VT.LOCAL);
 };
 
@@ -311,16 +312,6 @@ VT.Model.prototype.applyOne = function (op) {
         C.forEach(function (_, k) { C.delete(k); });
         E.forEach(function (_, k) { E.delete(k); });
         break;
-      case 'load': {
-        var d = Object.assign(VT.emptyDoc(), op.doc);
-        N.forEach(function (_, k) { N.delete(k); });
-        C.forEach(function (_, k) { C.delete(k); });
-        E.forEach(function (_, k) { E.delete(k); });
-        for (var cid in d.contents) C.set(cid, toYMap(d.contents[cid]));
-        for (var nid in d.nodes) N.set(nid, toYMap(d.nodes[nid]));
-        for (var eid in d.edges) E.set(eid, toYMap(d.edges[eid]));
-        break;
-      }
       default:
         if (VT.Table && VT.Table.applyOp(self, op)) break; // stage 5: table structure ops
         throw new Error('unknown op: ' + op.type);
