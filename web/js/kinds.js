@@ -201,13 +201,15 @@ VT.Kinds = {
     return this._scratch;
   },
 
-  // Cached face of a node's <g>: rebuild only when `key` changes. build(f) fills the new face <g>.
+  // Cached face of a node's <g>: rebuild only when `key` changes. build(f) fills the new face <g>. The key is kept only once
+  // build has finished: a build that throws is tried again on the next draw.
   face: function (view, g, key, build) {
     if (g._faceKey === key && g._face && g._face.parentNode === g) return g._face;
-    g._faceKey = key;
+    g._faceKey = null;
     if (g._face && g._face.parentNode === g) g.removeChild(g._face);
     var f = g._face = view.el('g', { 'class': 'kind-face' }, g);
     build(f);
+    g._faceKey = key;
     return f;
   }
 };

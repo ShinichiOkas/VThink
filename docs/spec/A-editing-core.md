@@ -17,7 +17,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 描画 | 素の JS と SVG。1 枚の `<svg>` に層を重ねる（グループ → 画像グループの絵 → 線 → ノード → 図形の頂点 → 操作の取っ手）。 |
+| 描画 | 素の JS と SVG。1 枚の `<svg>` に層を重ねる（グループ → 画像グループの絵 → 線 → ノード → 図形の頂点 → 操作の取っ手）。箱 1 つの描画が失敗しても残りの箱は描く。失敗した箱は赤い破線の枠と「描けません」で示し、コンソールに 1 度だけ出す（view.js `renderFailed`。種類の絵 `Kinds.face` は描き終えてから鍵を覚えるので、次の描画でやり直す）。 |
 | データ | Y.Doc の 3 つの表: `nodes`（位置・大きさ・種類・親）、`contents`（文字と中身。化身で共有）、`edges`（線）。ほかに `settings`（`newEdgeRoute`）と `styles`（名前付きスタイル）。 |
 | 書き込みの口 | すべて `Model.apply(op)` の 1 か所（web/js/model.js:172）。1 回 = Yjs の 1 トランザクション（origin `VT.LOCAL`）。 |
 | op の一覧 | `batch` / `addContent` / `addNode` / `updateNode` / `setText` / `updateContent` / `removeNode` / `addEdge` / `updateEdge` / `reconnectEdge` / `removeEdge` / `clear` / `load`。表の op（`addTable` / `insertRow` / `insertCol` / `removeRow` / `removeCol` / `setColW` / `setRowH` / `setCell`）は `Table.applyOp` に回る（web/js/table.js:228）。 |
@@ -364,6 +364,7 @@
 - 確認済みなのは「ドラッグ中の keydown 1 回ごとに段が割れる」こと。押したままの修飾キーが OS のキーリピートで keydown を出し続け、ドラッグ中に何度も割れるのは**推定**（実機のキーリピートは試していない）。
 - 影響: 「1 ドラッグ = Ctrl+Z 1 回」が崩れる。ドラッグの途中で Shift を押す画像のリサイズ（縦横比を外す）・表のリサイズ（縦横比を保つ）がそのまま当たる。Shift や Alt（化身の引き出し、interaction.js:201）を押したままのドラッグもキーリピートで当たりうる。試験は Shift を 1 回だけ押すので見えない（tests/e2e/s6_image_resize.py:56）。
 - 推奨: `this.mode`（ドラッグ中）か `e.repeat` のときは mark しない。修飾キーだけの押下でも mark しない。
+- 状態: **一部直した**（2026-12-12、レビュー L6・A-11）。`interaction.js` の keydown は、ドラッグなどの操作の途中（`this.mode`）は Esc 以外を見ずに戻る（mark もしない・Enter / F2 で編集に入らない・Delete しない）。ほかの聞き手（styleops.js など）の mark はそのまま。試験 s8_key_gates。
 
 ### R3. 画像グループのリサイズ中に、他の人が中の印を動かせる（書き込みがぶつかる）
 
@@ -485,6 +486,7 @@
 - 根拠: interaction.js:671 はドラッグ中かどうかを見ない。
 - 影響: ドラッグの途中まで戻り、次の動きでまた書く。ロックは残る。
 - 推奨: `this.mode` のときは Undo を無視する。
+- 状態: **直した**（2026-12-12、レビュー L6）。ドラッグなどの途中は Esc 以外のキーを無視する（Ctrl+Z も）。
 
 ### R18. 箱やグループを動かしても、手で曲げた線の中継点は動かない
 

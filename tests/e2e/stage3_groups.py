@@ -17,7 +17,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-from host import Host, join, restart_noise
+from host import Host, console_text, join, restart_noise
 from stage1_smoke import OUT, check, edges, nodes, step, wait_editor
 
 errors = []
@@ -32,7 +32,7 @@ def shot(page, name):
 
 def watch_errors(page, who):
     page.on("pageerror", lambda e: errors.append(f"{who} pageerror: {e}"))
-    page.on("console", lambda m: errors.append(f"{who} console.{m.type}: {m.text}") if m.type == "error" else None)
+    page.on("console", lambda m: errors.append(f"{who} console.{m.type}: {console_text(m)}") if m.type == "error" else None)
 
 
 def make_box(page, x, y, text):
