@@ -42,7 +42,11 @@ function safeName(name, hash) {
   s = s.replace(/[\u0000-\u001f\u007f<>:"/\\|?*]/g, '_');        // separators, ':' (stream syntax), wildcards, control chars
   s = s.replace(/[‪-‮⁦-⁩‎‏]/g, ''); // bidi overrides (an "exe.txt" that reads as "txt.exe")
   s = s.replace(/^[\s.]+/, '').replace(/[\s.]+$/, '');           // leading dots / trailing dots and spaces
-  if (s.length > 120) { const m = /(\.[A-Za-z0-9]{1,8})$/.exec(s); s = s.slice(0, 120 - (m ? m[1].length : 0)) + (m ? m[1] : ''); }
+  if (s.length > 120) {
+    const m = /(\.[A-Za-z0-9]{1,8})$/.exec(s);
+    s = s.slice(0, 120 - (m ? m[1].length : 0)).replace(/[\uD800-\uDBFF]$/, '') + (m ? m[1] : ''); // never half a surrogate pair
+    s = s.replace(/[\s.]+$/, '');                                                                  // the cut can end in a space / dot again
+  }
   const stem = s.replace(/\..*$/, '');
   if (!s || RESERVED.test(stem)) s = 'vthink-' + hash.slice(0, 12) + (s ? '-' + s : '');
   return s;
@@ -53,7 +57,17 @@ function create(opts) {
   const originDir = path.join(dataDir, 'blob-origins');
   const settingsFile = path.join(dataDir, 'settings.json');
   const noReveal = process.env.VTHINK_NO_REVEAL === '1';
-  const pending = new Map(); // sheet -> Set(hash): guest blobs whose name is not known yet (it comes with the node in the Y.Doc)
+  // sheet -> Map(hash -> when added): guest blobs whose name is not known yet (it comes with the node in the Y.Doc, normally at once).
+  // One that no node refers to within PENDING_MS is given up (the host's right-click 「ダウンロードフォルダで開く」 still saves it), so the sheet's
+  // changes stop looking for it; at most PENDING_MAX per sheet (the oldest go first).
+  const pending = new Map();
+  const PENDING_MS = 10 * 60 * 1000, PENDING_MAX = 1000;
+  function addPending(sheet, hash) {
+    let s = pending.get(sheet);
+    if (!s) pending.set(sheet, s = new Map());
+    s.delete(hash); s.set(hash, Date.now());
+    while (s.size > PENDING_MAX) s.delete(s.keys().next().value);
+  }
 
   // ---- origin records ----
   const recFile = (hash) => path.join(originDir, hash + '.json');
@@ -61,16 +75,24 @@ function create(opts) {
     if (!HASH_RE.test(hash)) return null;
     try { return JSON.parse(fs.readFileSync(recFile(hash), 'utf8')); } catch (e) { return null; }
   }
+  // a record that is there but cannot be read (null = no record at all)
+  function unreadable(hash) {
+    if (!HASH_RE.test(hash)) return false;
+    try { JSON.parse(fs.readFileSync(recFile(hash), 'utf8')); return false; } catch (e) { return e.code !== 'ENOENT'; }
+  }
+  // returns false when the record could not be written
   function write(hash, rec) {
     try {
       fs.mkdirSync(originDir, { recursive: true });
       const tmp = recFile(hash) + '.tmp' + process.pid;
       fs.writeFileSync(tmp, JSON.stringify(rec));
       fs.renameSync(tmp, recFile(hash));
-    } catch (e) { console.error('guestfiles: ' + e.message); }
+      return true;
+    } catch (e) { console.error('guestfiles: ' + e.message); return false; }
   }
   function isGuest(hash) { const r = read(hash); return !!(r && r.origin === 'guest'); }
-  function officeAllowed(hash) { const r = read(hash); return !r || r.origin !== 'guest' || !!r.officeAllowed; }
+  // no record: a file from before the records were kept (the host's). A record that cannot be read: not for the host's Office.
+  function officeAllowed(hash) { const r = read(hash); if (!r) return !unreadable(hash); return r.origin !== 'guest' || !!r.officeAllowed; }
 
   // ---- the Downloads folder ----
   let knownDownloads = null; // resolved once (Windows known folder), else %USERPROFILE%\Downloads
@@ -128,12 +150,17 @@ function create(opts) {
   // called by blobs.js when a blob is on disk. origin is decided by main.js from the listener ('host' | 'guest').
   // What counts is the blob's RECORDED origin (the first uploader), not who sends it now: a guest's blob the host carries into
   // another of its sheets (Ctrl+C / Ctrl+V, 取り込む) is copied for that sheet too; a host-first blob never is.
+  // A guest's upload whose record cannot be written throws: blobs.js then answers 500 and does not keep the file (a guest file
+  // must never be on the host without the record that says so).
   function noteUpload(sheet, hash, origin, name) {
     let rec = read(hash);
-    if (!rec) { rec = { origin, at: Date.now() }; write(hash, rec); } // first uploader wins
+    if (!rec) { // first uploader wins
+      rec = { origin, at: Date.now() };
+      if (!write(hash, rec) && origin === 'guest') throw new Error('could not record a guest file');
+    }
     if (rec.origin !== 'guest') return;
     if (name) saveCopy(sheet, hash, name);
-    else { let s = pending.get(sheet); if (!s) pending.set(sheet, s = new Set()); s.add(hash); } // the name arrives with the node
+    else addPending(sheet, hash); // the name arrives with the node
   }
 
   // a guest blob uploaded without a name (VThink's own clip payload / a JSON file, clipboard.js / saveload.js): saved once the sheet
@@ -141,7 +168,10 @@ function create(opts) {
   // (old data: in a node's `icon`), saved as icon-<hash8>.svg (an icon has no file name of its own; its label is not one)
   function onDocUpdate(sheet, doc) {
     const s = pending.get(sheet);
-    if (!s || !s.size) return;
+    if (!s) return;
+    const old = Date.now() - PENDING_MS;
+    for (const [h, t] of s) if (t < old) s.delete(h); // given up: no node came for it
+    if (!s.size) { pending.delete(sheet); return; }
     const take = (hash, name) => { if (typeof hash === 'string' && s.has(hash)) { s.delete(hash); saveCopy(sheet, hash, name); } };
     const icon = (v) => { const h = iconHash(v); if (h) take(h, 'icon-' + h.slice(0, 8) + '.svg'); };
     const contents = doc.getMap('contents');
@@ -158,9 +188,7 @@ function create(opts) {
   function noteCopied(sheet, hashes, doc) {
     const guest = (hashes || []).filter((h) => HASH_RE.test(h) && isGuest(h));
     if (!guest.length) return;
-    let s = pending.get(sheet);
-    if (!s) pending.set(sheet, s = new Set());
-    guest.forEach((h) => s.add(h));
+    guest.forEach((h) => addPending(sheet, h));
     let own = null;
     if (!doc) {
       try {

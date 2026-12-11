@@ -77,8 +77,8 @@ function create(sheetsDir, sheetRe) {
         if (out.bytesWritten !== size) { fail(500, 'could not store: wrote ' + out.bytesWritten + ' of ' + size + ' bytes'); return; }
         const hash = h.digest('hex');
         const file = path.join(dir, hash);
+        let have = -1;
         try {
-          let have = -1;
           try { have = fs.statSync(file).size; } catch (e) { /* not there yet */ }
           if (have === size) fs.rmSync(tmp, { force: true });
           else fs.renameSync(tmp, file); // not there, or a cut-short copy under the same name: the whole body replaces it in one step
@@ -86,7 +86,16 @@ function create(sheetsDir, sheetRe) {
           fail(500, 'could not store: ' + e.message);
           return;
         }
-        if (onStored) { try { onStored(sheet, hash, name); } catch (e) { console.error('blobs: ' + e.message); } }
+        // onStored throwing = the upload cannot be accepted (guestfiles.js: a guest's file whose record cannot be written):
+        // 500, and a file this upload put there is not kept
+        if (onStored) {
+          try { onStored(sheet, hash, name); } catch (e) {
+            console.error('blobs: ' + e.message);
+            if (have < 0) { try { fs.rmSync(file, { force: true }); } catch (e2) { console.error('blobs: ' + e2.message); } }
+            json(res, 500, { error: 'could not store' });
+            return;
+          }
+        }
         json(res, 200, { hash, size }); // only after the whole blob is on disk
       });
     });

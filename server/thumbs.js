@@ -112,7 +112,17 @@ function create(opts) {
   }
   function kill(pid) { return new Promise((ok) => execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 8000 }, () => ok())); }
 
+  // never throws: any error is a failed job (marked, so it is not tried again)
   async function runJob(job) {
+    let ok = false;
+    try { ok = await makeThumb(job); } catch (e) { console.error('thumbs: ' + e.message); ok = false; }
+    if (!ok) { // do not try this content again (until the marker is removed)
+      try { fs.mkdirSync(thumbDir, { recursive: true }); fs.writeFileSync(failMarker(job.hash), job.kind); } catch (e) { /* ignore */ }
+    }
+    return ok;
+  }
+
+  async function makeThumb(job) {
     if (stub) { // test: never start a program; a 1x1 PNG
       stubRuns.push(job.hash);
       fs.mkdirSync(thumbDir, { recursive: true });
@@ -158,22 +168,22 @@ function create(opts) {
     } finally {
       for (let i = 0; i < 5; i++) { try { fs.rmSync(tmp, { recursive: true, force: true }); break; } catch (e) { await new Promise((r) => setTimeout(r, 400)); } }
     }
-    if (!ok) { // do not try this content again (until the marker is removed)
-      try { fs.mkdirSync(thumbDir, { recursive: true }); fs.writeFileSync(failMarker(job.hash), job.kind); } catch (e) { /* ignore */ }
-    }
     return ok;
   }
 
+  // one job at a time; a job that fails in any way is 'failed' and the queue goes on (busy is always given back)
   async function pump() {
     if (busy) return;
     busy = true;
-    while (queue.length) {
-      const job = queue.shift();
-      state.set(job.hash, 'running');
-      const ok = await runJob(job);
-      if (ok) state.delete(job.hash); else state.set(job.hash, 'failed');
-    }
-    busy = false;
+    try {
+      while (queue.length) {
+        const job = queue.shift();
+        state.set(job.hash, 'running');
+        let ok = false;
+        try { ok = await runJob(job); } catch (e) { console.error('thumbs: ' + e.message); }
+        if (ok) state.delete(job.hash); else state.set(job.hash, 'failed');
+      }
+    } finally { busy = false; }
   }
 
   function enqueue(job) {
