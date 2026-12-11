@@ -17,16 +17,18 @@ const { execFile } = require('child_process');
 const { WebSocketServer } = require('ws');
 
 // websocket close codes the guest page understands
-const CLOSE = { kicked: 4401, expired: 4402, ended: 4403, revoked: 4404, moved: 4405, full: 4406 }; // 4400-4499: y-websocket stops reconnecting
+const CLOSE = { kicked: 4401, expired: 4402, ended: 4403, revoked: 4404, moved: 4405, full: 4406, unbound: 4403 }; // 4400-4499: y-websocket stops reconnecting
 const REASON_TEXT = {
   kicked: 'ホストによりこのセッションから外されました。',
   expired: '共有の期限が切れました。ホストに新しいリンクを頼んでください。',
   ended: 'ホストが共有を終了しました。',
   revoked: 'このリンクは無効になりました。ホストに新しいリンクを頼んでください。',
   moved: 'ホストの接続先が変わりました。新しいリンクを受け取ってください。',
+  unbound: 'ホストの接続先が変わり、共有を開き直せませんでした。ホストに新しいリンクを頼んでください。',
   full: '参加人数の上限に達しています。'
 };
 const DROP_GRACE_MS = 1000; // a connection told to close is cut for good after this, answered or not
+const MOVE_TRIES = 3;       // the new listener after an address change: this many failed openings in a row end the share
 
 function classify(addr) {
   const p = addr.split('.').map(Number);
@@ -71,6 +73,7 @@ function create(env) {
   let share = null;      // the open share, or null
   let lastEnded = null;  // {reason, at} of the last closed share (shown once to the host)
   let simAddress = null; // test mode: pretend the interface now has this address
+  let simFailOpen = 0;   // test mode: this many next listener openings fail
   let graceTimer = null;
   const hostConns = new Set();
   const hits = new Map(); // /j/ rate limit: remote -> {n, t}
@@ -156,7 +159,7 @@ function create(env) {
       Object.assign(st, {
         sheet: share.sheet, startedAt: share.startedAt, expiresAt: share.expiresAt, address: share.address,
         iface: share.iface, port: share.port, maxPeople: share.maxPeople, urls: share.urls,
-        people: participants(), count: activeCount(), ipChange: share.ipChange,
+        people: participants(), count: activeCount(), ipChange: share.ipChange, moveFails: share.moveFails,
         diag: { selfTest: share.selfTest, fw: share.fw, external: share.external, warnings: warnings() }
       });
     }
@@ -353,6 +356,7 @@ function create(env) {
 
   function openListener(sh, address) {
     return new Promise((resolve, reject) => {
+      if (simFailOpen > 0) { simFailOpen--; reject(Object.assign(new Error('could not listen (test)'), { code: 'ETEST' })); return; }
       const server = http.createServer(shareHandler(sh));
       const wss = new WebSocketServer({ noServer: true });
       server.on('upgrade', (req, socket, head) => {
@@ -374,7 +378,7 @@ function create(env) {
         });
       });
       server.once('error', reject);
-      server.listen(0, address, () => { sh.server = server; sh.wss = wss; sh.port = server.address().port; resolve(); });
+      server.listen(0, address, () => resolve({ server, wss, port: server.address().port }));
     });
   }
 
@@ -385,10 +389,14 @@ function create(env) {
     setTimeout(() => { try { sh.server.closeAllConnections(); } catch (e) { /* ignore */ } }, 1200).unref();
   }
 
+  function useListener(sh, l) { sh.server = l.server; sh.wss = l.wss; sh.port = l.port; }
+  function dropListener(l) { try { l.server.close(); l.server.closeAllConnections(); } catch (e) { /* ignore */ } }
+
   function endShare(reason) {
     if (!share) return;
     const sh = share;
     share = null;
+    sh.state = 'closed';
     clearInterval(sh.watch);
     clearTimeout(sh.expireTimer);
     clearTimeout(graceTimer); graceTimer = null;
@@ -404,12 +412,12 @@ function create(env) {
 
   function armWatch(sh) {
     sh.watch = setInterval(() => {
-      if (share !== sh || sh.moving) return;
+      if (share !== sh || sh.state !== 'open') return;
       const cur = listInterfaces();
       if (cur.some((c) => c.address === sh.address)) { sh.ipChange = null; return; }
       const same = cur.find((c) => c.name === sh.iface);
       sh.ipChange = { from: sh.address, to: same ? same.address : null, at: Date.now() };
-      if (same) rebind(same.address).catch(() => {});
+      if (same) rebind(same.address).catch(() => {}); // a failure keeps the old address, so the next round tries again
     }, watchMs);
     sh.watch.unref();
   }
@@ -429,12 +437,16 @@ function create(env) {
     const sh = {
       sheet, token: rid(), oldTokens: new Set(), address: c.address, iface: c.name, cls: c.cls, port: 0,
       startedAt: Date.now(), expiresAt: ttl > 0 ? Date.now() + ttl * 1000 : null, maxPeople,
-      sessions: new Map(), selfTest: null, fw: null, external: { hits: 0, lastFrom: null, lastAt: null }, ipChange: null, urls: null, hostName: null
+      sessions: new Map(), selfTest: null, fw: null, external: { hits: 0, lastFrom: null, lastAt: null }, ipChange: null, urls: null, hostName: null,
+      state: 'opening', moveFails: 0 // state: opening -> open <-> moving -> closed
     };
     share = sh; lastEnded = null;
-    try { await openListener(sh, c.address); }
-    catch (e) { share = null; throw httpErr(500, 'could not open the listener: ' + (e.code || e.message)); }
-    if (share !== sh) { try { sh.server.close(); sh.server.closeAllConnections(); } catch (e) { /* ignore */ } throw httpErr(409, 'stopped while opening'); } // stop during the await: never leave a listener behind
+    let l;
+    try { l = await openListener(sh, c.address); }
+    catch (e) { if (share === sh) share = null; sh.state = 'closed'; throw httpErr(500, 'could not open the listener: ' + (e.code || e.message)); }
+    if (share !== sh) { dropListener(l); throw httpErr(409, 'stopped while opening'); } // stop during the await: never leave a listener behind
+    useListener(sh, l);
+    sh.state = 'open';
     buildUrls(sh);
     armExpiry(sh); armWatch(sh);
     selfTest(sh); firewallCheck(sh); nameUrl(sh);
@@ -442,23 +454,33 @@ function create(env) {
     return stateForHost();
   }
 
+  // Moves the share to another address: the NEW listener is opened first; only when it is open does the share switch to it and the
+  // old one close (its guests are told to take the new link). If it cannot be opened, nothing changes - the old listener stays,
+  // the address stays the old one so the watch tries again - and after MOVE_TRIES failures in a row the share ends, with the reason.
   async function rebind(address) {
     const sh = share;
     if (!sh) throw httpErr(409, 'not open');
+    if (sh.state !== 'open') throw httpErr(409, 'busy (' + sh.state + ')');
     const c = listInterfaces().find((x) => x.address === (address || '')) ;
     if (!c) throw httpErr(400, 'no such interface address');
-    sh.moving = true;
+    sh.state = 'moving';
+    let l;
+    try { l = await openListener(sh, c.address); }
+    catch (e) {
+      if (share !== sh) throw httpErr(409, 'stopped while reopening');
+      sh.state = 'open';
+      if (++sh.moveFails >= MOVE_TRIES) { endShare('unbound'); throw httpErr(500, 'could not reopen, sharing ended: ' + (e.code || e.message)); }
+      throw httpErr(500, 'could not reopen: ' + (e.code || e.message));
+    }
+    if (share !== sh) { dropListener(l); throw httpErr(409, 'stopped while reopening'); }
     const old = { server: sh.server, sessions: sh.sessions };
-    // guests of the old listener are told to take the new link; their sessions do not count
-    closeListener({ server: sh.server, sessions: sh.sessions }, 'moved');
-    sh.sessions = new Map();
+    useListener(sh, l);
+    sh.sessions = new Map(); // guests of the old listener need the new link; their sessions do not count
     sh.address = c.address; sh.iface = c.name; sh.cls = c.cls; sh.hostName = null; sh.selfTest = null;
     sh.external = { hits: 0, lastFrom: null, lastAt: null };
-    try { await openListener(sh, c.address); }
-    catch (e) { sh.moving = false; throw httpErr(500, 'could not reopen: ' + (e.code || e.message)); }
-    if (share !== sh) { try { sh.server.close(); sh.server.closeAllConnections(); } catch (e) { /* ignore */ } throw httpErr(409, 'stopped while reopening'); }
+    sh.state = 'open'; sh.moveFails = 0;
     buildUrls(sh);
-    sh.moving = false;
+    closeListener(old, 'moved');
     selfTest(sh); nameUrl(sh);
     return stateForHost();
   }
@@ -541,6 +563,7 @@ function create(env) {
         case '/api/share/_sim':
           if (!opts.shareTest) throw httpErr(404, 'not found');
           simAddress = body.address || null;
+          if (body.failOpen != null) simFailOpen = Math.max(0, parseInt(body.failOpen, 10) || 0);
           return stateForHost();
         default: throw httpErr(404, 'not found');
       }
