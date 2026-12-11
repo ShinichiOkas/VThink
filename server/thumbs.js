@@ -23,7 +23,7 @@ const os = require('os');
 const path = require('path');
 const { execFile, spawn } = require('child_process');
 
-const { json, HASH_RE } = require('./lib/http'); // JSON answers, a blob's name
+const { json, readBody, HASH_RE } = require('./lib/http'); // JSON answers, request bodies, a blob's name
 const KIND_OF_EXT = {
   pptx: 'ppt', ppt: 'ppt', pptm: 'ppt', ppsx: 'ppt', pps: 'ppt', potx: 'ppt',
   docx: 'word', doc: 'word', docm: 'word', dotx: 'word', rtf: 'word',
@@ -231,11 +231,7 @@ function create(opts) {
       if (req.method === 'GET') { json(res, 200, caps()); return true; }
       if (req.method === 'POST') {
         if (req.headers['x-vthink'] !== '1') { json(res, 403, { error: 'missing header' }); return true; }
-        let body = '';
-        req.on('data', (c) => { if (body.length < 4096) body += c; });
-        req.on('end', () => {
-          let j = null;
-          try { j = JSON.parse(body); } catch (e) { /* bad */ }
+        readBody(req, 4096).then((b) => JSON.parse(b.toString('utf8'))).catch(() => null).then((j) => { // null: not JSON, too long or broke off
           if (!j || typeof j.enabled !== 'boolean') { json(res, 400, { error: 'enabled: true|false' }); return; }
           settings.thumbsEnabled = j.enabled;
           saveSettings();
