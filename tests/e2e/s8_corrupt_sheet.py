@@ -29,6 +29,7 @@ for _s in (sys.stdout, sys.stderr):
         pass
 
 from host import Host, join, reload, restart_noise
+from lib import quiet, wait_saved
 from stage1_smoke import OUT, check, step
 from stage3_groups import errors, make_box, watch_errors
 
@@ -102,8 +103,13 @@ def run():
                 time.sleep(0.6)
             time.sleep(1.3)
             make_box(pa, 300, 550, "four")
-            time.sleep(1.0)
-            snaps = sorted(p.name for p in (sd / "broken.history").glob("*.yjs"))
+            wait_saved(host, page=pa)  # the host has written it (a kill does not save)
+            deadline = time.time() + 30
+            while True:  # the automatic snapshot (--snapshot-ms 1000) follows a save
+                snaps = sorted(p.name for p in (sd / "broken.history").glob("*.yjs"))
+                if any("_n3.yjs" in n or "_n4.yjs" in n for n in snaps) or time.time() > deadline:
+                    break
+                quiet(pa, 200)
             check(any("_n3.yjs" in n or "_n4.yjs" in n for n in snaps), f"snapshots: {snaps}")
             pa.close()
             host.stop()

@@ -18,6 +18,7 @@ import time
 from playwright.sync_api import sync_playwright
 
 from host import Host, join, reload, restart_noise
+from lib import wait_saved
 from stage1_smoke import OUT, check, edges, handle_center, step, wait_editor
 from stage3_edges import check_label_at_midpoint, edge_on_screen, label_info, model_edge, wait_label
 from stage3_groups import click_empty, make_box, wait_js, watch_errors, errors
@@ -317,7 +318,7 @@ def run():
 
             step("restart the server -> the styles are still there")
             want = {i: {k: model_edge(pa, i).get(k) for k in ("style", "width", "dir")} for i in (e1, e2, e3)}
-            time.sleep(1.2)  # let the host's debounced save run
+            wait_saved(host, page=pa)  # the host has written it (a kill does not save)
             port = host.port
             host.stop()
             # while the server is down the page must not poll it (a refused fetch = a browser console.error)

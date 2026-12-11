@@ -26,6 +26,7 @@ for _s in (sys.stdout, sys.stderr):
         pass
 
 from host import Host, join
+from lib import wait_saved
 from s6_invite import http_get, raw_get, start_via_ui, url_port
 from stage1_smoke import OUT, check, step
 from stage2_sync import wait_text
@@ -82,7 +83,7 @@ def run():
             st, body = http_get(f"http://127.0.0.1:{host.port}/api/sheets")
             ids = [s["id"] for s in json.loads(body)["sheets"]]
             check([i for i in ids if i.lower() == SHEET] == [SHEET], f"one entry: {ids}")
-            time.sleep(1.0)  # the 200 ms save
+            wait_saved(host, page=pb)  # the host has written it (a kill does not save)
             pa.close(); pb.close()
             host.stop(); host.start()
             pc = ctx.new_page(); watch_errors(pc, "tab3")

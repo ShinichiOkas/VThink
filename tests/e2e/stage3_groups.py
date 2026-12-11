@@ -18,6 +18,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 from host import Host, console_text, join, restart_noise
+from lib import page_state, wait_saved
 from stage1_smoke import OUT, check, edges, nodes, step, wait_editor
 
 errors = []
@@ -376,9 +377,10 @@ def run():
             final = pa.evaluate("""() => { const m = VT.app.model; const r = {};
                 for (const id in m.doc.nodes) { const n = m.doc.nodes[id]; r[id] = {parent: n.parent, type: n.type, text: m.textOf(id), contentId: n.contentId}; }
                 return r; }""")
+            want = page_state(pa)
             ca.close()
             cb.close()
-            time.sleep(0.8)  # > save debounce
+            wait_saved(host, want)  # the host has written it (a kill does not save)
             host.stop()
             host.start()
             cc = browser.new_context(viewport={"width": 1280, "height": 800})

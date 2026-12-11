@@ -22,7 +22,8 @@ import time
 
 from playwright.sync_api import sync_playwright
 
-from host import Host, join, reload
+from host import Host, join, reload, restart_noise
+from lib import wait_saved
 from stage1_smoke import OUT, check, handle_center, step, wait_editor
 from stage3_groups import box, drag, wait_js, watch_errors, errors
 
@@ -516,7 +517,7 @@ def run():
             shot(pa, "6_after_reload")
 
             step("restart the host: everything is read back from disk")
-            time.sleep(0.8)
+            wait_saved(host, page=pa)  # the host has written it (a kill does not save)
             host.stop()
             host.start()
             pc = browser.new_context(viewport={"width": 1400, "height": 850}).new_page()
@@ -527,7 +528,7 @@ def run():
             check(len(node_ids(pc, "chevron")) == 4 and pc.locator(".chev-shape").count() == 4, "after restart: the chevrons are drawn")
             shot(pc, "7_after_restart")
 
-            errs = [e for e in errors if "WebSocket" not in e and "ERR_CONNECTION_REFUSED" not in e]
+            errs = [e for e in errors if not restart_noise(e)]  # reconnect noise around the host restart (pages stay open)
             check(not errs, f"no page errors: {errs}")
             print("\nALL STEPS PASSED")
             return 0

@@ -5,6 +5,7 @@
 - an error on a second page of the context (opened by the page itself) fails it
 - inside `with s.errors.restart()` the browser's lost-connection lines are not counted; outside they are
 - `s.errors.allow(regex, why)` drops only the named line
+- wait_saved(): once it returns, a killed host has the last change; it fails when the file never gets there
 - a session whose body raises still stops its server and removes its temp folder
 
 Run: .venv\\Scripts\\python tests/e2e/selftest_lib.py
@@ -14,7 +15,7 @@ import sys
 import time
 
 from host import join
-from lib import check, quiet, session, step
+from lib import check, page_state, quiet, session, step, wait_saved
 
 
 def fails(body):
@@ -78,6 +79,32 @@ def run():
     step("a clean session passes, and check_errors() prints the usual line")
     e, s = fails(lambda s: (open_page(s), s.check_errors()))
     check(e is None, f"clean session passes: {e}")
+
+    step("wait_saved(): after it returns, a killed host still has the page's last change")
+    def saved(s):
+        page = open_page(s)
+        page.mouse.dblclick(300, 300)
+        page.wait_for_function("document.activeElement && document.activeElement.id === 'editor'")
+        page.keyboard.type("saved before the kill")
+        page.keyboard.press("Enter")
+        wait_saved(s.host, page=page)
+        want = page_state(page)
+        with s.errors.restart():
+            s.host.stop()
+            s.host.start()
+            page.reload()
+            page.wait_for_function("window.VT && VT.app && VT.app.synced === true", timeout=30000)
+        check(page_state(page) == want, "the reopened sheet equals the page before the kill")
+        late = dict(want, maps=dict(want["maps"], s8_never=[1]))  # a state the host never had
+        try:
+            wait_saved(s.host, late, timeout=2)
+        except AssertionError as e:
+            check("did not save" in str(e), "wait_saved fails when the file never gets there")
+        else:
+            check(False, "wait_saved should have failed")
+        s.check_errors()
+    e, _ = fails(saved)
+    check(e is None, f"the save round trip passes: {e}")
 
     step("a body that raises: the server is stopped and the temp folder removed")
     seen = {}
