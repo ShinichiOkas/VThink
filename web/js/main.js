@@ -56,11 +56,15 @@ var VT = window.VT || (window.VT = {});
 
   var view = new VT.View(svg);
   app.view = view; // clipimage.js draws the selection once more (zoom 1, nothing selected) to make its picture
-  var raf = 0;
+  var raf = 0, afterRender = [];
+  // a part that follows what is drawn (the style bar, the button over a picture) registers here: it runs right after
+  // every draw, in the order registered, in the same call (no frame later)
+  app.afterRender = function (fn) { afterRender.push(fn); };
   app.requestRender = function () {
     view.render(app);
     app.editor.position();
     if (app.layoutBar) app.layoutBar.update();
+    for (var i = 0; i < afterRender.length; i++) afterRender[i]();
   };
   // presence (cursors of others) can change at a high rate: coalesce into one frame
   app.requestRenderSoon = function () {
