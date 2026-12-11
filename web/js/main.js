@@ -138,6 +138,7 @@ var VT = window.VT || (window.VT = {});
   app.editor = new VT.Editor(app, document.getElementById('editor'));
   app.interaction = new VT.Interaction(app);
   VT.installFrames(app); // manual-size groups "枠" (G1, web/js/frames.js): create / draw / size mode
+  VT.installCommands(app); // what menu items, keys and toolbars do (web/js/commands.js)
   VT.installMenus(app); // right-click menus (web/js/menus.js, contextmenu.js)
   VT.installStyleOps(app); // 書式コピー・スタイル・色見本帳・スタイルバー・複製 (web/js/styleops.js)
 

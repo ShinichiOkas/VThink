@@ -10,7 +10,7 @@
 //   line         : edit label / line style / width / arrowheads / delete (applies to all selected lines)
 // Items that would change something somebody else holds are greyed with the reason as tooltip.
 //
-// Also here (the new, cheap commands the menus call): app.alignSelection, app.distributeSelection,
+// The commands the items call are in web/js/commands.js (align / distribute ...); some are still here:
 // app.selectAll, app.fitAll, app.zoomReset.
 var VT = window.VT || (window.VT = {});
 
@@ -27,31 +27,10 @@ VT.installMenus = function (app) {
     ids.forEach(function (i) { if (nodes()[i]) app.sel.add('node', i); });
   }
 
-  // ---------- locks (silent versions of what interaction does with a toast) ----------
-  // Why `ids` (and what is inside them / what contains them) cannot be changed right now, or null.
-  // includeInside: true (delete) = everything inside a group and the cells of a table count too; 'boxes' (align) = the
-  // boxes inside a group count, the cells being typed in do not (presence.holderOf).
-  function lockReason(ids, includeInside) {
-    var N = nodes(), seen = {};
-    for (var i = 0; i < ids.length; i++) {
-      var id = ids[i];
-      var l = includeInside ? app.presence.holderOf(id, { inside: true, parts: includeInside !== 'boxes' }) : app.presence.lockedByOther(id);
-      if (l) return l.name + ' さんが操作中です';
-      var anc = G.ancestors(N, id);
-      for (var k = 0; k < anc.length; k++) {
-        var la = app.presence.lockedByOther(anc[k]);
-        if (la && la.kind === 'move') return la.name + ' さんがグループを動かしています';
-      }
-      seen[id] = true;
-    }
-    return null;
-  }
-  function gate(reason, item) { // disable `item` when `reason`
-    if (reason) { item.disabled = true; item.reason = reason; }
-    return item;
-  }
 
-  // ---------- commands ----------
+  var lockReason = app.lockReason, gate = VT.gate; // web/js/commands.js
+
+  // ---------- commands (the ones not yet in commands.js) ----------
   app.selectAll = function () {
     app.editor.commit();
     app.sel.clear();
@@ -78,68 +57,6 @@ VT.installMenus = function (app) {
     c.x = r.width / 2 - (x1 + w / 2) * k;
     c.y = top + (r.height - top - m) / 2 - (y1 + h / 2) * k;
     app.saveCamera(); app.requestRender();
-  };
-
-  // The selected boxes/groups that move by themselves (not those that travel inside a selected group).
-  function movers() {
-    var N = nodes(), ids = app.selectedNodeIds();
-    return ids.filter(function (id) { return !G.ancestors(N, id).some(function (a) { return ids.indexOf(a) >= 0; }); });
-  }
-  function moveReason(ids, min) {
-    var N = nodes();
-    if (ids.length < min) return min + ' 個以上を選んでください';
-    if (ids.some(function (id) { return G.isLive(N[N[id].parent]); })) return 'レイアウトが自動のグループの中の箱は、自由配置に戻すまで並べ替えられません';
-    return lockReason(ids, 'boxes');
-  }
-  // deltas: [{id, dx, dy}] -> every box (a group: with everything inside it) moves by its own delta
-  function moveByDeltas(deltas) {
-    var N = nodes(), ops = [];
-    deltas.forEach(function (d) {
-      if (!d.dx && !d.dy) return;
-      var all = [d.id].concat(N[d.id].type === 'group' ? G.descendants(N, d.id) : []);
-      all.forEach(function (m) { ops.push({ type: 'updateNode', id: m, patch: { x: N[m].sx + d.dx, y: N[m].sy + d.dy } }); });
-    });
-    if (ops.length) app.model.apply({ type: 'batch', ops: ops });
-    app.requestRender();
-  }
-
-  // kind: 'left' | 'right' | 'top' | 'bottom' | 'centerH' (same horizontal center) | 'centerV' (same vertical center)
-  app.alignSelection = function (kind) {
-    var N = nodes(), ids = movers(), why = moveReason(ids, 2);
-    if (why) { app.toast(why); return false; }
-    var x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
-    ids.forEach(function (id) { var n = N[id]; x1 = Math.min(x1, n.x); y1 = Math.min(y1, n.y); x2 = Math.max(x2, n.x + n.w); y2 = Math.max(y2, n.y + n.h); });
-    var deltas = ids.map(function (id) {
-      var n = N[id], dx = 0, dy = 0;
-      if (kind === 'left') dx = x1 - n.x;
-      else if (kind === 'right') dx = x2 - n.w - n.x;
-      else if (kind === 'top') dy = y1 - n.y;
-      else if (kind === 'bottom') dy = y2 - n.h - n.y;
-      else if (kind === 'centerH') dx = (x1 + x2) / 2 - (n.x + n.w / 2);
-      else if (kind === 'centerV') dy = (y1 + y2) / 2 - (n.y + n.h / 2);
-      return { id: id, dx: dx, dy: dy };
-    });
-    moveByDeltas(deltas);
-    return true;
-  };
-
-  // axis: 'h' (equal gaps left to right) | 'v' (top to bottom); the outermost two stay, the others spread between
-  app.distributeSelection = function (axis) {
-    var N = nodes(), ids = movers(), why = moveReason(ids, 3);
-    if (why) { app.toast(why); return false; }
-    var h = axis === 'h', pos = h ? 'x' : 'y', size = h ? 'w' : 'h';
-    var order = ids.slice().sort(function (a, b) { return N[a][pos] - N[b][pos] || (a < b ? -1 : 1); });
-    var lo = N[order[0]][pos], hi = -Infinity, sum = 0;
-    order.forEach(function (id) { hi = Math.max(hi, N[id][pos] + N[id][size]); sum += N[id][size]; });
-    var gap = (hi - lo - sum) / (order.length - 1), cur = lo, deltas = [];
-    order.forEach(function (id) {
-      var d = { id: id, dx: 0, dy: 0 };
-      d[h ? 'dx' : 'dy'] = cur - N[id][pos];
-      deltas.push(d);
-      cur += N[id][size] + gap;
-    });
-    moveByDeltas(deltas);
-    return true;
   };
 
   app.setGroupColor = function (gid, color) {
@@ -265,7 +182,7 @@ VT.installMenus = function (app) {
   }
 
   function alignItems() {
-    var ids = movers(), why = moveReason(ids, 2), why3 = moveReason(ids, 3);
+    var ids = app.movers(), why = app.moveReason(ids, 2), why3 = app.moveReason(ids, 3);
     var mk = function (key, label, kind) { return gate(why, { key: key, label: label, action: function () { app.alignSelection(kind); } }); };
     return {
       align: [mk('align-left', '左揃え', 'left'), mk('align-right', '右揃え', 'right'), mk('align-top', '上揃え', 'top'),
