@@ -56,9 +56,19 @@ def count(page):
     return page.evaluate("() => Object.keys(VT.app.model.doc.nodes).length")
 
 
+def taken_at(name):
+    """The time in a snapshot name: '...Z_' is UTC (the server writes these), without Z the PC's local time (older names)."""
+    stamp = name.split("_", 1)[0]
+    t = datetime.datetime.strptime(stamp.rstrip("Z"), "%Y%m%d-%H%M%S-%f")
+    if stamp.endswith("Z"):
+        return t.replace(tzinfo=datetime.timezone.utc).timestamp()
+    return t.timestamp()
+
+
 def history(host):
+    """Snapshot names, newest first (by the time in the name, as the server orders them)."""
     d = host.data_dir / "sheets" / (SHEET + ".history")
-    return sorted((p.name for p in d.glob("*.yjs")), reverse=True) if d.exists() else []
+    return sorted((p.name for p in d.glob("*.yjs")), key=taken_at, reverse=True) if d.exists() else []
 
 
 def wait_for(fn, what, timeout=30):
