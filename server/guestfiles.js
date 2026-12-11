@@ -67,9 +67,18 @@ function create(opts) {
 
   // ---- origin records ----
   const recFile = (hash) => path.join(originDir, hash + '.json');
+  // `saved` (sheet -> the saved copy) is looked up by a sheet's name: a table with only the names put into it
+  function savedTable(v) {
+    const t = Object.create(null);
+    if (v && typeof v === 'object') for (const k of Object.keys(v)) if (typeof v[k] === 'string') t[k] = v[k];
+    return t;
+  }
   function read(hash) {
     if (!HASH_RE.test(hash)) return null;
-    try { return JSON.parse(fs.readFileSync(recFile(hash), 'utf8')); } catch (e) { return null; }
+    let r;
+    try { r = JSON.parse(fs.readFileSync(recFile(hash), 'utf8')); } catch (e) { return null; }
+    if (r && typeof r === 'object' && r.saved) r.saved = savedTable(r.saved);
+    return r;
   }
   // a record that is there but cannot be read (null = no record at all)
   function unreadable(hash) {
@@ -143,7 +152,7 @@ function create(opts) {
       try { await fs.promises.writeFile(file + ':Zone.Identifier', MOTW); } // Mark-of-the-Web (NTFS alternate data stream)
       catch (e) { console.error('guestfiles: could not mark ' + file + ' as from the internet: ' + e.message); }
       const now = read(hash) || rec; // read again: another sheet's copy of the same blob may have been noted meanwhile
-      now.saved = now.saved || {};
+      now.saved = savedTable(now.saved);
       now.saved[sheet] = file;
       try { // as write(), off the event loop
         await fs.promises.mkdir(originDir, { recursive: true });
