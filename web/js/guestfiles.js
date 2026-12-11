@@ -10,7 +10,7 @@
 var VT = window.VT || (window.VT = {});
 
 VT.GuestFiles = (function () {
-  var G = { cache: {} }; // hash -> {state:'pending'|'ok', data}
+  var G = { cache: Object.create(null) }; // (own names only) hash -> {state:'pending'|'ok', data}
 
   function hostPage() { return !!(VT.Thumbs && VT.Thumbs.hostPage); }
 

@@ -21,7 +21,7 @@ VT.Route = {
   BEND: 28,    // cost of one corner, in world units of length
   REACH: 200,  // boxes farther than this from the two ends' bounding box are ignored
   DIRS: [{ x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }, { x: 0, y: -1 }], // e s w n
-  cache: {},   // edge id -> { sig, chain }: the automatic route is recomputed only when something near it changed
+  cache: Object.create(null),   // (own names only: the ids come from the sheet) edge id -> { sig, chain }: the automatic route is recomputed only when something near it changed
 
   // ---------- ends ----------
 
@@ -239,7 +239,7 @@ VT.Route = {
     var key = sig.join(','), c = this.cache[e.id];
     if (c && c.sig === key) return c.chain;
     var chain = this.search(sa, ea.d, sb, eb.d, obs) || this.orthoize([sa, sb], ea.d, eb.d);
-    if (Object.keys(this.cache).length > 3000) this.cache = {};
+    if (Object.keys(this.cache).length > 3000) this.cache = Object.create(null);
     this.cache[e.id] = { sig: key, chain: chain };
     return chain;
   },

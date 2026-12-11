@@ -255,20 +255,32 @@ def wait_profiles_removed(base, timeout=120):
         time.sleep(0.5)
 
 
+# The hosts of this test get their own temp folder (TEMP/TMP below): the browser profiles they make are found there, and a
+# browser of ours is one whose command line names that folder. Other runs on the machine (another e2e, the real VThink) use
+# the same "vthink-link-" names in the real %TEMP%; they are not ours and must not count.
+LINK_TMP = None
+
+
 def browsers_left():
-    q = "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*vthink-link-*' -and $_.ProcessId -ne $PID } | ForEach-Object { $_.ProcessId }"
-    out = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", q], capture_output=True, encoding="mbcs", errors="replace").stdout or ""
+    q = ("$t = $env:VT_LINK_TMP; Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($t) "
+         "-and $_.CommandLine -like '*vthink-link-*' -and $_.ProcessId -ne $PID } | ForEach-Object { $_.ProcessId }")
+    env = dict(os.environ, VT_LINK_TMP=LINK_TMP)
+    out = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", q], capture_output=True, encoding="mbcs", errors="replace", env=env).stdout or ""
     return [int(x) for x in out.split() if x.isdigit()]
 
 
 def profile_dirs():
-    return glob.glob(os.path.join(tempfile.gettempdir(), "vthink-link-*"))
+    return glob.glob(os.path.join(LINK_TMP, "vthink-link-*"))
 
 
 # ---------------------------------------------------------------------------------------------------- the run
 def run():
     os.environ.setdefault("VTHINK_LINK_TIMEOUT_MS", "70000")  # a loaded PC starts a fresh Edge profile slowly
+    global LINK_TMP
     tmp = tempfile.mkdtemp(prefix="vthink-s7l-")
+    LINK_TMP = os.path.join(tmp, "ostmp")
+    os.makedirs(LINK_TMP)
+    os.environ["TEMP"] = os.environ["TMP"] = LINK_TMP  # the hosts started below (and their browsers) use it as os.tmpdir()
     srv, sport = start_site()
     SITE = f"http://127.0.0.1:{sport}"
     before_dirs = set(profile_dirs())
@@ -686,7 +698,7 @@ def run():
     left = browsers_left()
     dirs = [d for d in profile_dirs() if d not in before_dirs]
     check(not left, f"no browser process of ours is left running ({left})")
-    check(not dirs, f"no profile folder of ours is left in %TEMP% ({dirs})")
+    check(not dirs, f"no profile folder of ours is left in the hosts' temp folder ({dirs})")
     # allowed: the hosts here are stopped with pages still open (the lost connection), and the guest Gina is refused on
     # purpose (404: the picture of a private page, the settings API on the invitation listener); nothing else
     gina_refused = re.compile(r"^Gina console\.error: .*status of 404 .*\[[^\]]*/(linkthumb/[0-9a-f]+\.png\?sheet=links|api/linkthumbs)\]$")
