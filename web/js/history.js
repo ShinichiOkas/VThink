@@ -26,6 +26,16 @@ VT.History = function (model) {
 
 VT.History.prototype.mark = function () { this.um.stopCapturing(); };
 
+// A drag stopped without finishing (Esc, pointercancel, a lost lock; interaction.js cancel) has put back what it wrote:
+// depth() taken when it started, drop(that) takes the steps written since off the undo stack (they change nothing now)
+// and starts a new step, so the next change does not merge into the step below. drop(null) only starts a new step.
+VT.History.prototype.depth = function () { return this.um.undoStack.length; };
+VT.History.prototype.drop = function (depth) {
+  var stack = this.um.undoStack;
+  if (depth != null && stack.length > depth) stack.splice(depth);
+  this.um.stopCapturing();
+};
+
 VT.History.prototype.canUndo = function () { return this.um.undoStack.length > 0; };
 VT.History.prototype.canRedo = function () { return this.um.redoStack.length > 0; };
 VT.History.prototype.undo = function () { return this.step('undo'); };
