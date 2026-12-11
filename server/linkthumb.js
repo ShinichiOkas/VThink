@@ -37,17 +37,12 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFile, execFileSync, spawn } = require('child_process');
 
-const HASH_RE = /^[0-9a-f]{64}$/;
+const { json, HASH_RE } = require('./lib/http'); // JSON answers, a blob's name
 const MAX_URL = 2000;
 const FETCH_MS = parseInt(process.env.VTHINK_LINK_FETCH_MS || '', 10) || 10000;
 const SHOT_MS = parseInt(process.env.VTHINK_LINK_TIMEOUT_MS || '', 10) || 40000;
 const FAIL_RETRY_MS = 10 * 60 * 1000;   // a failed page is tried again after this
 const MAX_QUEUE = 20;
-
-function json(res, code, obj) {
-  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(JSON.stringify(obj));
-}
 
 // ---------------------------------------------------------------- addresses
 function parseV6(ip) { // -> 8 x 16 bit, or null
