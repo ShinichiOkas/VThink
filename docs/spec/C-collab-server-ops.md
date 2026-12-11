@@ -272,7 +272,7 @@ data/
 | Y.Doc `styles` | 名前 → 見た目 | 空（標準 6 種は本体に同梱） | 全員 |
 | ブラウザ `localStorage` | `vthink.user.v1`（名前・色）、`vthink.camera.v2.<シート>`、`vthink.myicons`、`vthink.saveas.mode` | — | その人 |
 | 起動の引数 | `[sheet] --port 5170 --data-dir --no-open --no-office`。試験用 `--share-bind --share-grace-ms --share-watch-ms --share-live-ms --share-test --snapshot-ms`（控えの間隔。既定 5 分） | — | 起動する人 |
-| 環境変数 | `VTHINK_MAX_BLOB_BYTES` `VTHINK_GUEST_DOWNLOADS_DIR` `VTHINK_THUMB_TIMEOUT_MS` `VTHINK_LINK_FETCH_MS` `VTHINK_LINK_TIMEOUT_MS` `VTHINK_LINK_BROWSER` `VTHINK_LINK_DEBUG`。試験用 `VTHINK_THUMB_STUB=1`（Office があることにするが何も起動せず、決まった PNG を書いて hash を `/api/thumbs` の `stubRuns` に出す）`VTHINK_NO_REVEAL=1`（「ダウンロードフォルダで開く」でエクスプローラーを起動せず、パスだけ返す） | — | 起動する人 |
+| 環境変数 | `VTHINK_MAX_BLOB_BYTES` `VTHINK_GUEST_DOWNLOADS_DIR` `VTHINK_THUMB_TIMEOUT_MS` `VTHINK_LINK_FETCH_MS` `VTHINK_LINK_TIMEOUT_MS` `VTHINK_LINK_BROWSER` `VTHINK_LINK_DEBUG`。試験用 `VTHINK_THUMB_STUB=1`（Office があることにするが何も起動せず、決まった PNG を書いて hash を `/api/thumbs` の `stubRuns` に出す）`VTHINK_NO_REVEAL=1`（「ダウンロードフォルダで開く」でエクスプローラーを起動せず、パスだけ返す）`VTHINK_CODE_ROOT=<フォルダ>`（版の帯の「コードの時刻」を、そのフォルダの `server/`・`web/` から読む。`version_badge.py` が写しで使う） | — | 起動する人 |
 
 `settings.json` は 2 つのモジュールが「読んで足して書く」で共有する（`thumbs.js:57-64`、`linkthumb.js:282-287`）。`server/guestfiles.js` は `guestDownloadsDir` を読むだけで書かない。
 
@@ -575,6 +575,7 @@ data/
 - 根拠: 試験の途中で `web/app.css` の更新時刻を 120 秒先にし、最後に戻す（`version_badge.py:23,77-78,105`）。
 - 影響: 同じ作業ツリーで本体を動かしている人の画面に、試験中「サーバーが古いコード」の帯が出る。
 - 推奨: 試験用に `web/` の写しを使う、またはサーバに「見るフォルダ」の引数を足す。
+- 2026-12-12 直した: `server/buildinfo.js` が `VTHINK_CODE_ROOT` のフォルダから時刻を読む。`version_badge.py` は `web/`・`server/` の写しを一時フォルダに作り、その時刻だけを動かす（本物の `web/app.css` に触らないことも試験で確かめる）。
 
 #### C-20 大きな図で保存がサーバを止める（設計上のリスク／低／推定）
 
