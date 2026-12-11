@@ -188,14 +188,6 @@ VT.Interaction.prototype.onDown = function (e) {
     app.tableInsert(h.tableId, h.axis, h.idx);
     return;
   }
-  if (h.kind === 'tres') { // boundary strip: drag to resize the column on its left / the row above
-    if (!h.rid) { try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ } return; }
-    var tn = app.model.node(h.tableId), gg2 = tn && tn._g, ix = gg2 && (h.axis === 'col' ? gg2.ci[h.rid] : gg2.ri[h.rid]);
-    if (ix === undefined) return;
-    this.mode = 'tres';
-    this.drag = { axis: h.axis, tableId: h.tableId, rid: h.rid, startWorld: wp, start: h.axis === 'col' ? gg2.cw[ix] : gg2.rh[ix], moved: false };
-    return;
-  }
   var hm = VT.Interaction.modeForHit(h.kind); // a mode of the table (e.g. 'trz': a size handle of a selected table, tableresize.js)
   if (hm) { hm.start.call(this, e, h, wp); return; }
   if (h.kind === 'tpart') { // a cell, row header or column header: a click selects it (Shift: add / remove)
@@ -391,12 +383,6 @@ VT.Interaction.prototype.onMove = function (e) {
     d.dist = Math.round(d.horiz ? wp.y - d.startWorld.y : wp.x - d.startWorld.x); // the segment only moves sideways
     app.ui.bend = { edgeId: d.edgeId, waypoints: VT.Route.dragSegment(d.chain, d.seg, d.dist) };
     app.requestRender();
-  } else if (this.mode === 'tres') {
-    var T = VT.Table, v = d.axis === 'col' ? wp.x - d.startWorld.x : wp.y - d.startWorld.y;
-    if (!d.moved && Math.abs(v) < 1) return;
-    d.moved = true;
-    if (d.axis === 'col') app.model.apply({ type: 'setColW', tableId: d.tableId, colId: d.rid, w: Math.max(T.MIN_W, d.start + v) });
-    else app.model.apply({ type: 'setRowH', tableId: d.tableId, rowId: d.rid, h: Math.max(T.MIN_H, d.start + v) });
   } else if (this.mode === 'marquee') {
     if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
     d.moved = true;
@@ -830,4 +816,24 @@ VT.Interaction.defineMode('pan', {
     app.saveCamera();
     if (d.right && !d.moved && app.menus) app.menus.openFor(e, d.hit); // right click without movement
   }
+});
+
+// tres: a boundary strip of a table: drag to resize the column on its left / the row above
+VT.Interaction.defineMode('tres', {
+  hit: 'tres',
+  start: function (e, h, wp) {
+    if (!h.rid) { try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ } return; }
+    var tn = this.app.model.node(h.tableId), gg2 = tn && tn._g, ix = gg2 && (h.axis === 'col' ? gg2.ci[h.rid] : gg2.ri[h.rid]);
+    if (ix === undefined) return;
+    this.mode = 'tres';
+    this.drag = { axis: h.axis, tableId: h.tableId, rid: h.rid, startWorld: wp, start: h.axis === 'col' ? gg2.cw[ix] : gg2.rh[ix], moved: false };
+  },
+  move: function (e, sp, wp, d) {
+    var T = VT.Table, v = d.axis === 'col' ? wp.x - d.startWorld.x : wp.y - d.startWorld.y;
+    if (!d.moved && Math.abs(v) < 1) return;
+    d.moved = true;
+    if (d.axis === 'col') this.app.model.apply({ type: 'setColW', tableId: d.tableId, colId: d.rid, w: Math.max(T.MIN_W, d.start + v) });
+    else this.app.model.apply({ type: 'setRowH', tableId: d.tableId, rowId: d.rid, h: Math.max(T.MIN_H, d.start + v) });
+  },
+  end: function () {}
 });
