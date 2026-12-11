@@ -156,6 +156,7 @@ VT.DocView = (function () {
     return null;
   }
   D.sanitizeHtml = sanitizeHtml; // (for the test)
+  D._cleanCss = cleanCss;         // (for tests/unit/docview_css.test.js: no DOM needed)
 
   // ---------- drawing (called by attachments.js renderFace) ----------
   // Builds the face of a file node that is a document view; returns a handle for resize(). entry.state must be 'ok'.
