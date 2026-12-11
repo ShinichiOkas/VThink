@@ -315,6 +315,9 @@ VT.installGroups = function (app) {
         x: minX - G.PAD, y: minY - G.PAD - G.TITLE_H, w: maxX - minX + G.PAD * 2, h: maxY - minY + G.PAD * 2 + G.TITLE_H } }
     ];
     ids.forEach(function (id) { ops.push({ type: 'updateNode', id: id, patch: { parentId: gid } }); });
+    // a group whose boxes all went into the new one is now empty: it goes in the same step (review A-4)
+    var keep = {}; keep[common] = true;
+    ops = ops.concat(pruneOps(ids, keep));
     app.model.apply({ type: 'batch', ops: ops });
     sel([gid]);
     app.requestRender();
@@ -326,14 +329,26 @@ VT.installGroups = function (app) {
     var N = nodes(), groups = app.selectedNodeIds().filter(function (id) { return N[id].type === 'group'; });
     if (!groups.length) { app.toast('解くグループを選んでください'); return; }
     for (var i = 0; i < groups.length; i++) if (!app.movableByMe(groups[i])) return;
-    var ops = [], freed = [];
+    var ops = [], freed = [], dissolved = {}, keep = {};
+    groups.forEach(function (g) { dissolved[g] = true; });
+    // nested groups dissolved together: a child goes to the first ancestor that stays (review A-5)
+    function stays(g) {
+      var p = N[g].parent, guard = 0;
+      while (p && p !== 'root' && dissolved[p] && guard++ < 64) p = N[p] ? N[p].parent : 'root';
+      return p || 'root';
+    }
     groups.forEach(function (g) {
+      var target = stays(g);
       G.childrenOf(N, g).forEach(function (c) {
-        ops.push({ type: 'updateNode', id: c, patch: { parentId: N[g].parent } });
+        if (dissolved[c]) return; // dissolved itself: its own children are moved by its own turn
+        ops.push({ type: 'updateNode', id: c, patch: { parentId: target } });
         freed.push(c);
+        keep[target] = true;
       });
-      ops.push({ type: 'removeNode', id: g });
     });
+    groups.forEach(function (g) { ops.push({ type: 'removeNode', id: g }); });
+    // a group left with nothing in it (it held only dissolved, empty frames) goes in the same step
+    ops = ops.concat(pruneOps(groups, keep));
     app.model.apply({ type: 'batch', ops: ops });
     sel(freed);
     app.requestRender();
@@ -450,9 +465,15 @@ VT.installGroups = function (app) {
         restore[m] = { x: o.sx, y: o.sy };
       }
     });
-    app.model.excluded = seen;
-    app.model.relayout();
+    // the exclusion from the layouts starts with the first movement (dragStarted), not on the press:
+    // a click on a box of a grid / mind-map group must not draw it at its stored position (review A-9)
     return { moving: moving, top: top, starts: starts, skip: seen, restore: restore };
+  };
+
+  // The pointer really moved: from now on what moves is left out of the auto-fit and the layouts.
+  app.dragStarted = function (mv) {
+    app.model.excluded = mv.skip;
+    app.model.relayout();
   };
 
   // Move everything by (dx, dy) from where it started (one transaction).
