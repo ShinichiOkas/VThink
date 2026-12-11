@@ -272,18 +272,7 @@ VT.installStyleOps = function (app) {
     for (k in E) add(E[k].color);
     return Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a] || (a < b ? -1 : 1); });
   }
-  // `<input type=color>` = the OS colour dialog (その他の色…)
-  var colorInput = null;
-  function pickColor(initial, cb) {
-    if (colorInput && colorInput.parentNode) colorInput.parentNode.removeChild(colorInput);
-    var i = colorInput = document.createElement('input');
-    i.type = 'color';
-    i.value = S.HEX.test(initial || '') ? initial : '#2b7de9';
-    i.style.cssText = 'position:fixed;left:40%;top:40%;width:1px;height:1px;opacity:0;pointer-events:none';
-    document.body.appendChild(i);
-    i.addEventListener('change', function () { app.history.mark(); cb(i.value); if (i.parentNode) i.parentNode.removeChild(i); });
-    i.click();
-  }
+  var pickColor = app.pickColor; // the OS colour dialog (その他の色…), web/js/commands.js
   // The items of one colour menu. current: the shared value ('' = 標準, undefined = mixed); apply(valueOrNull);
   // extra: [[value, label, keyPart]] rows after 標準 (透明). Keys: <prefix>-<n> palette, -r<n> recent, -s<n> sheet, -0 標準, -custom.
   function colorItems(prefix, current, apply, why, extra) {

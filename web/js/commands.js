@@ -98,4 +98,86 @@ VT.installCommands = function (app) {
     moveByDeltas(deltas);
     return true;
   };
+
+  // ---------- attributes of groups, lines, boxes and text ----------
+  app.setGroupColor = function (gid, color) {
+    if (app.deniedByLock(gid)) return;
+    app.model.apply({ type: 'updateNode', id: gid, patch: { color: color || '' } });
+    app.requestRender();
+  };
+
+  // Change attributes (dir / style / width) of several lines in ONE undo step (one batch).
+  // Refused (toast) when somebody else holds one of them.
+  var EDGE_NOTE = {
+    dir: { none: '矢印: なし', forward: '矢印: →', backward: '矢印: ←', both: '矢印: ↔' },
+    style: { solid: '線種: 実線', dashed: '線種: 破線', dotted: '線種: 点線' },
+    width: { 1: '太さ: 細', 2: '太さ: 標準', 4: '太さ: 太', 6: '太さ: 極太' },
+    route: { straight: '線の形: 直線', ortho: '線の形: 直交（折れ線）', curve: '線の形: 曲線' }
+  };
+  app.setEdgeAttr = function (eids, patch) {
+    eids = eids.filter(function (id) { return app.model.edge(id); });
+    if (!eids.length) return;
+    for (var i = 0; i < eids.length; i++) if (app.deniedByLock(eids[i])) return;
+    app.model.apply({ type: 'batch', ops: eids.map(function (id) { return { type: 'updateEdge', id: id, patch: patch }; }) });
+    var k = Object.keys(patch)[0], note = EDGE_NOTE[k] && EDGE_NOTE[k][patch[k]];
+    if (note) app.toast(note + (eids.length > 1 ? '（' + eids.length + ' 本）' : ''));
+  };
+  app.setEdgeDir = function (eid, dir) { app.setEdgeAttr([eid], { dir: dir }); };
+
+  // ---------- node styling: text styling -> the CONTENT (avatars look alike), frame / background -> the NODE ----------
+  // One undo step per call (a batch). A null value removes the key = back to the original look.
+  var TEXT_SIZE_KEYS = { fsize: 1, font: 1, bold: 1, italic: 1 }; // keys that change the box size
+  app.setNodeAttr = function (ids, patch) {
+    var N = nodes(), why = app.lockReason(ids.filter(function (i) { return N[i]; }), false);
+    if (why) { app.toast(why); return false; }
+    var ops = [];
+    ids.forEach(function (id) {
+      var n = N[id]; if (!n) return;
+      var pt = patch;
+      if (n.type === 'group' && 'bg' in patch) { // a group's background is its tint
+        pt = Object.assign({}, patch); pt.color = patch.bg === 'transparent' ? null : patch.bg; delete pt.bg;
+      }
+      ops.push({ type: 'updateNode', id: id, patch: pt });
+    });
+    if (ops.length) app.model.apply({ type: 'batch', ops: ops });
+    app.requestRender();
+    return true;
+  };
+  app.setTextAttr = function (ids, patch) {
+    var N = nodes(), C = app.model.doc.contents, cids = {};
+    ids = ids.filter(function (i) { return N[i] && VT.Kinds.can(N[i], 'textStyle'); }); // every kind that inherits the text styling (box, memo, doc, class)
+    if (!ids.length) return false;
+    var why = app.lockReason(ids, false);
+    if (why) { app.toast(why); return false; }
+    ids.forEach(function (i) { cids[N[i].contentId] = 1; });
+    var ops = [], resize = Object.keys(patch).some(function (k) { return TEXT_SIZE_KEYS[k]; });
+    Object.keys(cids).forEach(function (cid) {
+      ops.push({ type: 'updateContent', id: cid, patch: patch });
+      if (!resize) return;
+      var merged = Object.assign({}, C[cid]);
+      for (var k in patch) { if (patch[k] === null) delete merged[k]; else merged[k] = patch[k]; }
+      for (var nid in N) { // every avatar of the content follows its size (kind.sizeFor: a box re-measures, doc / class grow to fit)
+        var o = N[nid];
+        if (o.contentId !== cid || !VT.Kinds.can(o, 'textStyle')) continue;
+        var sp = VT.Kinds.sizeFor(o, merged);
+        if (sp) ops.push({ type: 'updateNode', id: nid, patch: sp });
+      }
+    });
+    app.model.apply({ type: 'batch', ops: ops });
+    app.requestRender();
+    return true;
+  };
+
+  // `<input type=color>` popup (色を指定… / その他の色…, menus.js and styleops.js); the choice is one undo step of its own
+  var colorInput = null;
+  app.pickColor = function (initial, cb) {
+    if (colorInput && colorInput.parentNode) colorInput.parentNode.removeChild(colorInput);
+    var i = colorInput = document.createElement('input');
+    i.type = 'color';
+    i.value = /^#[0-9a-f]{6}$/i.test(initial || '') ? initial : '#2b7de9';
+    i.style.cssText = 'position:fixed;left:40%;top:40%;width:1px;height:1px;opacity:0;pointer-events:none';
+    document.body.appendChild(i);
+    i.addEventListener('change', function () { app.history.mark(); cb(i.value); if (i.parentNode) i.parentNode.removeChild(i); });
+    i.click();
+  };
 };
