@@ -304,7 +304,7 @@ data/
 
 起動の引数 `--no-office` で Office のサムネイルを使わない。
 
-## 試験（E2E）
+## 試験（E2E・単体）
 
 `tests/e2e/*.py` は本物のブラウザ（Playwright の Chromium）で、本物のマウス・キー操作で通す。各試験は空きポートと一時フォルダで自分のサーバを立て（`--no-open`）、終わったら止める。利用者の `data/` やブラウザには触らない。画面の写真は `tests/e2e/out/`。
 
@@ -344,6 +344,10 @@ $env:PYTHONUTF8 = "1"
 | マイルストーン | `milestone_aidd` |
 
 `host.py`・`lib_ops.py`・`mm_lib.py`・`office_fixtures.py` は試験の道具。性能の数字は `tests/perf/`。
+
+### 単体（node だけ）
+
+`tests/unit/*.test.js` は `web/js` の純粋な部品（読める部品の一覧は `tests/unit/harness.js` の頭）を node だけで確かめる。ブラウザもサーバも起こさない。`.tools\node\node.exe tests\unit\run.js` で全部を 1 本ずつ別のプロセスで流し、表を出し、1 本でも落ちれば終了コード 1（`run.js table` のように語を渡すと名前にその語を含む物だけ）。1 本だけなら `.tools\node\node.exe tests\unit\<名>.test.js`。新しい試験はこのフォルダに `<名>.test.js` を置くだけで拾われる。
 
 ## 文書
 
