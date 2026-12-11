@@ -451,10 +451,10 @@ VT.installMenus = function (app) {
       L('layout-tree-right', 'ツリー→', 'tree', 'right'), L('layout-tree-down', 'ツリー↓', 'tree', 'down'), L('layout-grid', 'グリッド', 'grid')
     ] }));
     // center / root: the selected box inside this group (else the most connected one)
+    // (only when such a box is selected: right-clicking a box of the group offers 「中心にする」 itself, review A-10)
     var pick = app.selectedNodeIds().filter(function (k) { return N[k] && N[k].parent === gid; }).sort()[0];
-    var centerLabel = pick ? '中心を「' + short(pick) + '」にする' : '中心を選択ノードにする';
-    items.push(gate(why || (pick ? null : 'このグループの中の箱を選んでから右クリックしてください'), {
-      key: 'center', label: centerLabel, action: function () { app.setGroupLayout(gid, act === 'tree' ? 'tree' : 'radial', dir, pick); }
+    if (pick) items.push(gate(why, {
+      key: 'center', label: '中心を「' + short(pick) + '」にする', action: function () { app.setGroupLayout(gid, act === 'tree' ? 'tree' : 'radial', dir, pick); }
     }));
     var cp0 = centerOfParent(gid);
     if (cp0) items.push(cp0);
