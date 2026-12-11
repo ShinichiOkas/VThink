@@ -25,7 +25,7 @@ const path = require('path');
 const { execFile, spawn } = require('child_process');
 const Y = require('yjs');
 
-const { json, HASH_RE } = require('./lib/http'); // JSON answers, a blob's name
+const { json, readBody, HASH_RE } = require('./lib/http'); // JSON answers, request bodies, a blob's name
 const iconHash = (v) => (typeof v === 'string' && /^b:[0-9a-f]{64}$/.test(v) ? v.slice(2) : null); // an imported SVG icon (icons.js)
 const DOWNLOADS_GUID = '{374DE290-123F-4565-9164-39C4925E467B}';
 const MOTW = '[ZoneTransfer]\r\nZoneId=3\r\n';
@@ -218,12 +218,9 @@ function create(opts) {
     catch (e) { return false; }
   }
 
-  function readBody(req) {
-    return new Promise((ok) => {
-      let b = '';
-      req.on('data', (c) => { if (b.length < 4096) b += c; });
-      req.on('end', () => { try { ok(JSON.parse(b)); } catch (e) { ok(null); } });
-    });
+  // the body as JSON; null when it is not JSON, too long or broke off
+  function readJson(req) {
+    return readBody(req, 4096).then((b) => JSON.parse(b.toString('utf8'))).catch(() => null);
   }
 
   // host page only (main.js calls this on the loopback listener; the share listener never routes /api/blob-origin)
@@ -238,7 +235,7 @@ function create(opts) {
     }
     if (req.method !== 'POST') { json(res, 405, { error: 'GET or POST' }); return true; }
     if (req.headers['x-vthink'] !== '1') { json(res, 403, { error: 'missing header' }); return true; }
-    readBody(req).then((j) => {
+    readJson(req).then((j) => {
       const hash = j && String(j.hash || '');
       if (!HASH_RE.test(hash)) { json(res, 400, { error: 'bad hash' }); return; }
       const rec = read(hash);
