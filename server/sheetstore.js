@@ -244,7 +244,7 @@ function create(env) {
   const notes = {
     notice: (id) => { const s = sheets.get(id); return s && s.notice ? { kind: s.notice.kind, at: s.notice.at, keptAs: s.notice.keptAs, file: s.notice.file, noSave: s.notice.noSave, error: s.notice.error } : null; },
     dismiss: (id) => { const s = sheets.get(id); if (s) s.notice = null; },
-    takeNow: (id, reason) => { const st = sheetState(id); return st ? snapshots.take(id, reason, st.state, st.nodes) : null; }
+    takeNow: (id, reason) => { const st = sheetState(id); return st ? snapshots.keep(id, reason, st.state, st.nodes) : null; } // {name[, same]} | null
   };
 
   return { sheets, canonSheet, getSheet, saveSheet, saveAll, saveState, sheetFile, notes };

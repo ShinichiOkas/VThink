@@ -4,7 +4,9 @@ One host on a sheet:
   1. Three boxes; the sheet is saved as JSON (the file keeps the boxes' ids).
   2. Two more boxes are drawn and one of the three is renamed (the edits after saving).
   2b. While the host does not answer the snapshot request, opening the file replaces nothing and the toast says so.
-  3. The saved file is opened (replace, the confirm accepted): the drawing is the file's three boxes again.
+  2c. The same while the host cannot write the snapshot.
+  3. The saved file is opened (replace, the confirm accepted): the drawing is the file's three boxes again. (Just before, a
+     'replace' snapshot of the same drawing was taken by hand: the newest one already holding it is enough, no second one.)
   4. A 'replace' snapshot of the sheet before opening (5 boxes) is in the sheet's history and in the list of 控え; restoring it
      brings the edits back.
 
@@ -70,7 +72,25 @@ def run():
         shot(page, "s8rs_00_refused")
         page.unroute("**/api/sheets/snapshots/take*")
 
-        step("3. open the saved file (replace)")
+        step("2c. when the host cannot write the snapshot, nothing is replaced either")
+        hdir = s.host.data_dir / "sheets" / (SHEET + ".history")
+        moved = hdir.with_name(SHEET + ".history-away")
+        if hdir.exists():
+            hdir.rename(moved)
+        hdir.write_text("not a folder", encoding="utf-8")  # the history folder cannot be made
+        page.evaluate("() => { document.getElementById('toast').textContent = ''; }")
+        ok = page.evaluate("() => VT.saveload.openFile(new File([window.__rsFile], 'monday.vthink.json'))")
+        check(ok is False, f"not opened: {ok}")
+        check(texts(page) == ["mon-b", "mon-c", "week-a", "week-d", "week-e"], f"the drawing is as it was: {texts(page)}")
+        msg = page.evaluate("() => document.getElementById('toast').textContent")
+        check("控えにできなかった" in msg, f"the toast says the snapshot failed: {msg!r}")
+        hdir.unlink()
+        if moved.exists():
+            moved.rename(hdir)
+
+        step("3. open the saved file (replace); the newest 控え already holds the drawing as it is, which is enough")
+        first = page.evaluate("() => VT.snapshots.take('replace')")
+        check(bool(first and first.get("name")), f"a replace snapshot of the drawing as it is: {first}")
         ok = page.evaluate("() => VT.saveload.openFile(new File([window.__rsFile], 'monday.vthink.json'))")
         check(ok is True, f"opened: {ok}")
         quiet(page, 300)

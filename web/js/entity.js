@@ -8,6 +8,7 @@
 //                              id "<old>#..." becomes "<new>#..."). Nothing else changes, also e.id (the caller sets it).
 //   VT.Entity.b64(buf)         bytes (ArrayBuffer / typed array) -> base64 text
 //   VT.Entity.unb64(s)         base64 text -> Uint8Array (throws on bad text, as atob does)
+//   VT.Entity.readBlob(url, room)  an attachment's bytes when the host sends at most `room` of them (saving and copying embed them)
 var VT = window.VT || (window.VT = {});
 
 VT.Entity = (function () {
@@ -55,6 +56,21 @@ VT.Entity = (function () {
     var bin = atob(s), n = bin.length, a = new Uint8Array(n);
     for (var i = 0; i < n; i++) a[i] = bin.charCodeAt(i);
     return a;
+  }
+
+  // Read an attachment's bytes to put them into a file / the clipboard, when they fit in `room` bytes. What decides is the size the
+  // host sends (the answer's Content-Length, then the bytes read), never a size written in a content.
+  // Resolves {buf} | {over: size} (too big: not read when the length is known first) | null (the host has no such file).
+  function readBlob(url, room) {
+    return fetch(url).then(function (r) {
+      if (!r.ok) return null;
+      var h = r.headers && r.headers.get ? r.headers.get('Content-Length') : null, len = h == null || h === '' ? NaN : Number(h);
+      if (isFinite(len) && len >= 0 && len > room) {
+        try { if (r.body && r.body.cancel) r.body.cancel(); } catch (e) { /* nothing to stop */ }
+        return { over: len };
+      }
+      return r.arrayBuffer().then(function (buf) { return buf.byteLength > room ? { over: buf.byteLength } : { buf: buf }; });
+    });
   }
 
   // ---------- Y.Map <-> plain object ----------
@@ -106,5 +122,5 @@ VT.Entity = (function () {
     return m;
   }
 
-  return { REFS: REFS, addRef: addRef, eachRef: eachRef, remap: remap, b64: b64, unb64: unb64, entityOf: entityOf, toYEntity: toYEntity, TABLE_SHAPE: TABLE_SHAPE };
+  return { REFS: REFS, addRef: addRef, eachRef: eachRef, remap: remap, b64: b64, unb64: unb64, readBlob: readBlob, entityOf: entityOf, toYEntity: toYEntity, TABLE_SHAPE: TABLE_SHAPE };
 })();
