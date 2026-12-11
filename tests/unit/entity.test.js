@@ -1,5 +1,5 @@
 // The shared entity helpers (web/js/entity.js, VT.Entity) that saving / loading and copy / paste both use.
-//   remapDeep: ids and table part ids are replaced, free text keys are not, the input is not changed
+//   remap / eachRef: ids are replaced / named in the reference places only (part ids too), the input is not changed
 //   b64 / unb64: bytes go through base64 and back unchanged
 //   entityOf / toYEntity: Y.Map <-> plain object with "$y"; a table always gets Yjs arrays / maps for its parts
 // Runs alone:  .tools/node/node.exe tests/unit/entity.test.js   (exit code 0 = pass, 1 = fail)
@@ -11,37 +11,33 @@ const { loadVT, plain, Y } = require('./harness.js');
 const { VT } = loadVT(['model.js', 'entity.js']);
 const E = VT.Entity;
 
-test('remapDeep replaces ids and part ids, leaves free text', () => {
-  const map = { n_a: 'n_A', n_t: 'n_T', c_1: 'c_9' };
+test('remap replaces ids in the reference places only, part ids too; the input is not changed', () => {
+  const map = { n_a: 'n_A', n_t: 'n_T', c_1: 'c_9', c_2: 'c_8' };
   const node = {
     id: 'n_a', parentId: 'n_t', contentId: 'c_1', type: 'table',
-    text: 'n_a', label: 'n_t', name: 'c_1', title: 'n_a',
-    cells: { 'n_t#r1|k1': 'x' }, list: ['n_a', 'n_t#x:r1|k1', 'other', 3, null, true],
-    deep: { a: { b: ['c_1'] }, text: ['n_a'] }, from: { nodeId: 'n_t#r2|k3', side: 'right' },
-    odd: '#n_a', tail: 'n_a#',
+    text: 'n_a', label: 'n_t', route: 'n_a',
+    cells: { 'n_t#r1|k1': 'c_2', other: 3 }, list: ['n_a', 'n_t#x:r1|k1'],
+    layout: { radial: { centerNodeId: 'n_t' }, tree: { rootNodeId: 'n_a#' }, grid: { cols: 'n_a' } },
   };
   const before = JSON.stringify(node);
-  const out = plain(E.remapDeep(node, map, ''));
+  const out = plain(E.remap(node, map, 'node'));
   assert.strictEqual(JSON.stringify(node), before, 'the input is not changed');
   assert.deepStrictEqual(out, {
-    id: 'n_A', parentId: 'n_T', contentId: 'c_9', type: 'table',
-    text: 'n_a', label: 'n_t', name: 'c_1', title: 'n_a',
-    cells: { 'n_t#r1|k1': 'x' }, list: ['n_A', 'n_T#x:r1|k1', 'other', 3, null, true],
-    deep: { a: { b: ['c_9'] }, text: ['n_a'] }, from: { nodeId: 'n_T#r2|k3', side: 'right' },
-    odd: '#n_a', tail: 'n_A#',
+    id: 'n_a', parentId: 'n_T', contentId: 'c_9', type: 'table',
+    text: 'n_a', label: 'n_t', route: 'n_a',
+    cells: { 'n_t#r1|k1': 'c_8', other: 3 }, list: ['n_a', 'n_t#x:r1|k1'],
+    layout: { radial: { centerNodeId: 'n_T' }, tree: { rootNodeId: 'n_A#' }, grid: { cols: 'n_a' } },
   });
+  const edge = { id: 'n_a', from: { nodeId: 'n_t#r2|k3', side: 'right' }, to: { nodeId: '#n_a' }, label: 'n_a' };
+  assert.deepStrictEqual(plain(E.remap(edge, map, 'edge')), { id: 'n_a', from: { nodeId: 'n_T#r2|k3', side: 'right' }, to: { nodeId: '#n_a' }, label: 'n_a' });
+  assert.deepStrictEqual(plain(E.remap({ id: 'c_1', text: 'c_2' }, map, 'content')), { id: 'c_1', text: 'c_2' });
 });
 
-test('remapDeep keeps values that are not strings, arrays or objects', () => {
-  assert.strictEqual(E.remapDeep(5, { 5: 'x' }, ''), 5);
-  assert.strictEqual(E.remapDeep(null, {}, ''), null);
-  assert.strictEqual(E.remapDeep(undefined, {}, ''), undefined);
-  assert.strictEqual(E.remapDeep('n_a', { n_a: 'n_b' }, 'text'), 'n_a');
-  assert.strictEqual(E.remapDeep('n_a', { n_a: 'n_b' }, 'route'), 'n_b');
-});
-
-test('TEXT_KEYS are the free text keys', () => {
-  assert.deepStrictEqual(Object.keys(E.TEXT_KEYS).sort(), ['label', 'name', 'text', 'title']);
+test('eachRef names the ids an entity refers to (a part id gives its box)', () => {
+  const seen = [];
+  E.eachRef({ parentId: 'g', contentId: 'c', cells: { a: 'c1', b: 'c2' }, label: 'x' }, 'node', (id) => seen.push(id));
+  E.eachRef({ from: { nodeId: 't#x:r|k' }, to: { nodeId: 'n' } }, 'edge', (id) => seen.push(id));
+  assert.deepStrictEqual(seen.sort(), ['c', 'c1', 'c2', 'g', 'n', 't']);
 });
 
 test('b64 / unb64 round trip', () => {

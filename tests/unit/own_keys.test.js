@@ -41,12 +41,15 @@ test('node kinds and edge kinds: an unknown type is the base kind', () => {
   assert.strictEqual(VT.Kinds.get({ type: 'group' }).name, 'group');
 });
 
-test('id remap: a string that is no id stays as it is; under any key that is not free text an id is replaced', () => {
+test('id remap: a string that is no id stays as it is in a reference place', () => {
   const map = { n_a: 'n_b' };
   for (const name of NAMES) {
-    assert.strictEqual(VT.Entity.remapDeep(name, map, 'route'), name, name);
-    assert.strictEqual(VT.Entity.remapDeep('n_a', map, name), 'n_b', name);
-    assert.strictEqual(VT.Entity.remapDeep(name + '#r1|k1', map, 'nodeId'), name + '#r1|k1', name);
+    const e = JSON.parse(JSON.stringify(VT.Entity.remap({ from: { nodeId: name }, to: { nodeId: name + '#r1|k1' } }, map, 'edge')));
+    assert.strictEqual(e.from.nodeId, name, name);
+    assert.strictEqual(e.to.nodeId, name + '#r1|k1', name);
+    const n = JSON.parse(JSON.stringify(VT.Entity.remap({ parentId: 'n_a', cells: { k: name } }, map, 'node')));
+    assert.strictEqual(n.parentId, 'n_b', name);
+    assert.strictEqual(n.cells.k, name, name);
   }
 });
 
