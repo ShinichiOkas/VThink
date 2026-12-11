@@ -24,7 +24,8 @@ for _s in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-from host import Host, join
+from host import Host, join, restart_noise
+from lib import quiet
 from s6_invite import http_get, raw_get, start_via_ui, url_port
 from stage1_smoke import OUT, check, step
 from stage3_groups import errors, watch_errors
@@ -93,7 +94,7 @@ def run():
             pb.wait_for_function("() => document.querySelectorAll('.att-broken').length === 2", timeout=30000)
             txt = pa.evaluate("() => Array.from(document.querySelectorAll('.att-broken .att-name')).map(t => t.textContent)")
             check(all("壊れたファイル" in t for t in txt), f"cards say 壊れたファイル: {txt}")
-            time.sleep(1.5)  # give any (wrong) image / thumbnail request time to go out
+            quiet(pa, 1500)  # give any (wrong) image / thumbnail request time to go out (time.sleep would deliver no request event)
             check(not asked, f"Alice's page never asked for the bad hash: {asked}")
             check(alive(host), "host alive after the guest's edit")
             shot(pa, "broken_cards")
@@ -117,13 +118,13 @@ def run():
             pc.on("request", lambda r: asked2.append(r.url) if ("%E0" in r.url or "/blob/invalid" in r.url) else None)
             join(pc, host.sheet_url(SHEET), "Alice")
             pc.wait_for_function("() => document.querySelectorAll('.att-broken').length === 2", timeout=30000)
-            time.sleep(1.5)
+            quiet(pc, 1500)
             check(not asked2, f"no request for the bad hash after the restart: {asked2}")
             check(alive(host), "host alive after reopening the sheet")
             log = host.log.read_text(errors="replace")
             check("URIError" not in log, "no URIError in the server log")
 
-            errs = [e for e in errors if "WebSocket" not in e and "Failed to load resource" not in e]
+            errs = [e for e in errors if not restart_noise(e)]
             check(not errs, f"no page errors: {errs}")
             print("\nALL STEPS PASSED")
             return 0

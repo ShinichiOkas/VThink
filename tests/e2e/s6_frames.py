@@ -18,6 +18,7 @@ import time
 from playwright.sync_api import sync_playwright
 
 from host import Host, join, reload
+from lib import quiet
 from stage1_smoke import OUT, check, step, wait_editor
 from stage3_groups import box, drag, make_box, parent, title_center, wait_js
 
@@ -381,8 +382,8 @@ def run():
             pa.mouse.click(1500, 950)
             shot(pa, "04_final")
 
-            time.sleep(0.4)
-            errs = [e for e in errors if "WebSocket" not in e]
+            quiet(pa, 400)  # a time.sleep would deliver no page event to the listeners
+            errs = list(errors)
             check(not errs, f"no page errors: {errs}")
             print("\nALL STEPS PASSED")
             return 0

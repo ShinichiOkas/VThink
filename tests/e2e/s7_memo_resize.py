@@ -20,6 +20,7 @@ import time
 from playwright.sync_api import sync_playwright
 
 from host import Host, join, reload
+from lib import quiet
 from s7_inner_node import commit, content, edge_pts, edges, end_on_text_row, hls, make, make_inner, select_keys
 from stage1_smoke import OUT, check, drag as raw_drag, handle_center, step, wait_editor
 from stage3_groups import box, errors, wait_js, watch_errors
@@ -268,8 +269,8 @@ def run():
             check(corner(pa, bx, "se") is None, "a box has no handles")
             check(doc_node(pa, bx)["fixed"] is None, "no fixed flag on a box")
 
-            time.sleep(0.4)
-            errs = [e for e in errors if "WebSocket" not in e]
+            quiet(pa, 400)  # a time.sleep would deliver no page event to the listeners
+            errs = list(errors)
             check(not errs, f"no page errors: {errs}")
             print("\nALL STEPS PASSED")
             return 0

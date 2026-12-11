@@ -25,6 +25,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 from host import Host, join
+from lib import quiet
 from s6_icons import Probe, start_probe
 from stage1_smoke import OUT, check, step
 from stage3_attachments import PNG1, drop_files
@@ -517,11 +518,13 @@ def run():
             check(fb.evaluate("getComputedStyle(document.querySelector('h1')).color") == "rgb(192, 57, 43)", "Bob sees the styled HTML")
             Probe.hits.clear()
             wait_view(pb, "evil.html", 30000)
-            time.sleep(2.0)
+            quiet(pb, 2000)
             check(Probe.hits == [] and pb.evaluate("window.__xss === undefined"), f"the guest's browser runs / loads nothing from the hostile page ({Probe.hits})")
             shot(pb, "08_guest")
 
-            errs = [e for e in errors if "Failed to load resource" not in e and "Content Security Policy" not in e and "Blocked script" not in e and "sandboxed" not in e]  # (the bare-sandbox control page makes the browser log: blocked form, refused refresh)
+            # (the bare-sandbox control page makes the browser log: blocked form, refused refresh; the positive control asks the probe for /control: 404)
+            probe_control = f"[http://127.0.0.1:{pport}/control]"
+            errs = [e for e in errors if "Content Security Policy" not in e and "Blocked script" not in e and "sandboxed" not in e and not e.endswith(probe_control)]
             check(not errs, f"no page errors: {errs}")
         finally:
             if browser:
