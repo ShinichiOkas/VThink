@@ -47,7 +47,9 @@ function shiftOf(e) { return !!e.shiftKey; }
 //   end(e, d)           released (pointerup / pointercancel); this.mode / this.drag are already cleared
 //   cancel(d)           stopped without finishing (Esc where the mode allows it, a lock lost): put things back
 //   holds(d, id)        whether this drag works on `id` (a lock lost on `id` stops it)
-// Modes not in the table yet are the branches of onDown / onMove / onUp / cancel below.
+//   lose(d, id)         instead of holds: let go of `id` only and go on; returns whether `id` was part of the drag (move)
+// The modes are at the end of this file (tresize: tableresize.js). Those without a single hit kind are started by onDown
+// itself (pan, marquee, link, move) or by startLinkFrom (the sticky link of 「線を引く…」).
 VT.Interaction.modes = {};
 VT.Interaction.defineMode = function (name, spec) { VT.Interaction.modes[name] = spec; return spec; };
 VT.Interaction.modeForHit = function (kind) {
@@ -285,32 +287,7 @@ VT.Interaction.prototype.onMove = function (e) {
   app.presence.setCursor(wp); // others see my cursor (world coords, so their own pan/zoom applies)
   if (!this.mode) { this.updateHover(e); return; }
   var M = VT.Interaction.modes[this.mode];
-  if (M) { M.move.call(this, e, sp, wp, d); return; }
-  if (this.mode === 'move') {
-    var n = app.model.node(d.nodeId);
-    if (!n) return;
-    // ignore click wobble so a plain click never nudges/snaps the box
-    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
-    var x = d.ox + (wp.x - d.startWorld.x), y = d.oy + (wp.y - d.startWorld.y);
-    var exclude = {};
-    for (var gi = 0; gi < d.group.length; gi++) exclude[d.group[gi].id] = true;
-    // snap the grabbed box (never to boxes travelling with it); the rest of the group keeps its offsets
-    var snapped = this.snap(n, x, y, exclude);
-    var dx = snapped.x - d.ox, dy = snapped.y - d.oy;
-    if (!d.moved) app.dragStarted(d.mv); // the auto-fit / layouts leave the moving boxes out from here on (groups.js)
-    if (!d.moved && d.mv.restore) { // first movement: a box of a non-free group can only leave it
-      for (var rk in d.mv.restore) {
-        var rp = app.model.node(rk) && app.model.node(app.model.node(rk).parent);
-        if (rp) { app.toast('このグループは ' + rp.layoutName + ' レイアウトです。自由配置に戻すと動かせます'); break; }
-      }
-    }
-    d.moved = true;
-    app.ui.guides = snapped.guides;
-    var ops = d.group.map(function (g) { return { type: 'updateNode', id: g.id, patch: { x: g.ox + dx, y: g.oy + dy } }; });
-    app.model.apply({ type: 'batch', ops: ops }); // one transaction: others see the group move as one
-    var tg = app.dropTarget(d.mv, d.nodeId); // the group a drop here puts it in: highlighted
-    app.ui.dropGroupId = tg !== 'root' ? tg : null;
-  }
+  if (M) M.move.call(this, e, sp, wp, d);
 };
 
 VT.Interaction.prototype.onUp = function (e) {
@@ -323,23 +300,6 @@ VT.Interaction.prototype.onUp = function (e) {
 
   var M = VT.Interaction.modes[mode];
   if (M) M.end.call(this, e, d);
-  else if (mode === 'move') {
-    app.ui.guides = [];
-    app.presence.release(null, 'move');
-    if (!d.moved) {
-      app.abortMove();
-      if (d.altAvatar) { // Alt+click without a drag: no avatar after all
-        app.model.apply({ type: 'removeNode', id: d.nodeId });
-        app.sel.clear();
-      }
-      // a click (no drag): Shift+click on a selected box drops it; a plain click selects only it
-      else if (d.shift && d.wasSelected) app.sel.remove('node', d.nodeId);
-      else if (!d.shift) app.sel.only('node', d.nodeId);
-    } else {
-      // dropped outside its group = leaves it; onto another group = joins it
-      app.endMove(d.mv);
-    }
-  }
   app.requestRender();
 };
 
@@ -438,25 +398,18 @@ VT.Interaction.prototype.cancel = function () {
   this.app.ui.marquee = null;
   this.app.ui.dropAnchor = null;
   this.app.ui.dropInnerId = null;
-  if (mode === 'move' && d) { this.app.presence.release(null, 'move'); this.app.abortMove(); }
   var M = VT.Interaction.modes[mode];
   if (M && M.cancel && d) M.cancel.call(this, d);
   this.app.requestRender();
 };
 
-// Lost the lock on one box of the group being dragged: leave that box to the winner,
-// keep moving the rest. Nothing left -> stop the drag.
+// Lost the lock on nodeId to someone else (main.js onLockLost): the drag lets go of it (move: of that box only) or stops.
 VT.Interaction.prototype.dropFromGroup = function (nodeId) {
-  var d = this.drag;
-  var M = VT.Interaction.modes[this.mode];
-  if (M && M.holds && d && M.holds.call(this, d, nodeId)) { this.cancel(); return true; } // e.g. a table being resized was grabbed by someone else first
-  if (this.mode !== 'move' || !d || !d.group) return false;
-  var before = d.group.length;
-  d.group = d.group.filter(function (g) { return g.id !== nodeId; });
-  if (d.mv) d.mv.top = d.mv.top.filter(function (x) { return x !== nodeId; });
-  if (d.group.length === before) return false;
-  if (!d.group.length) this.cancel();
-  return true;
+  var d = this.drag, M = VT.Interaction.modes[this.mode];
+  if (!M || !d) return false;
+  if (M.lose) return M.lose.call(this, d, nodeId); // the mode lets go of that one and goes on (move)
+  if (M.holds && M.holds.call(this, d, nodeId)) { this.cancel(); return true; } // e.g. a table being resized was grabbed by someone else first
+  return false;
 };
 
 // Marquee: select every box fully inside the world rectangle a-b (plus `base`, the
@@ -875,4 +828,64 @@ VT.Interaction.defineMode('link', {
     app.requestRender();
   },
   end: function (e, d) { this.finishLink(e, d, false); }
+});
+
+// move: boxes / groups dragged (onDown starts it with startMove; Alt drags out a new avatar). A press without movement is
+// a click: it selects. The drop puts the boxes into the group under them, or out of their group (groups.js endMove).
+VT.Interaction.defineMode('move', {
+  move: function (e, sp, wp, d) {
+    var app = this.app, n = app.model.node(d.nodeId);
+    if (!n) return;
+    // ignore click wobble so a plain click never nudges/snaps the box
+    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
+    var x = d.ox + (wp.x - d.startWorld.x), y = d.oy + (wp.y - d.startWorld.y);
+    var exclude = {};
+    for (var gi = 0; gi < d.group.length; gi++) exclude[d.group[gi].id] = true;
+    // snap the grabbed box (never to boxes travelling with it); the rest of the group keeps its offsets
+    var snapped = this.snap(n, x, y, exclude);
+    var dx = snapped.x - d.ox, dy = snapped.y - d.oy;
+    if (!d.moved) app.dragStarted(d.mv); // the auto-fit / layouts leave the moving boxes out from here on (groups.js)
+    if (!d.moved && d.mv.restore) { // first movement: a box of a non-free group can only leave it
+      for (var rk in d.mv.restore) {
+        var rp = app.model.node(rk) && app.model.node(app.model.node(rk).parent);
+        if (rp) { app.toast('このグループは ' + rp.layoutName + ' レイアウトです。自由配置に戻すと動かせます'); break; }
+      }
+    }
+    d.moved = true;
+    app.ui.guides = snapped.guides;
+    var ops = d.group.map(function (g) { return { type: 'updateNode', id: g.id, patch: { x: g.ox + dx, y: g.oy + dy } }; });
+    app.model.apply({ type: 'batch', ops: ops }); // one transaction: others see the group move as one
+    var tg = app.dropTarget(d.mv, d.nodeId); // the group a drop here puts it in: highlighted
+    app.ui.dropGroupId = tg !== 'root' ? tg : null;
+  },
+  end: function (e, d) {
+    var app = this.app;
+    app.ui.guides = [];
+    app.presence.release(null, 'move');
+    if (!d.moved) {
+      app.abortMove();
+      if (d.altAvatar) { // Alt+click without a drag: no avatar after all
+        app.model.apply({ type: 'removeNode', id: d.nodeId });
+        app.sel.clear();
+      }
+      // a click (no drag): Shift+click on a selected box drops it; a plain click selects only it
+      else if (d.shift && d.wasSelected) app.sel.remove('node', d.nodeId);
+      else if (!d.shift) app.sel.only('node', d.nodeId);
+    } else {
+      // dropped outside its group = leaves it; onto another group = joins it
+      app.endMove(d.mv);
+    }
+  },
+  cancel: function () { this.app.presence.release(null, 'move'); this.app.abortMove(); },
+  // Lost the lock on one box of the group being dragged: leave that box to the winner, keep moving the rest.
+  // Nothing left -> stop the drag.
+  lose: function (d, id) {
+    if (!d.group) return false;
+    var before = d.group.length;
+    d.group = d.group.filter(function (g) { return g.id !== id; });
+    if (d.mv) d.mv.top = d.mv.top.filter(function (x) { return x !== id; });
+    if (d.group.length === before) return false;
+    if (!d.group.length) this.cancel();
+    return true;
+  }
 });
