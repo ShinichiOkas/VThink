@@ -17,7 +17,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 描画 | 素の JS と SVG。1 枚の `<svg>` に層を重ねる（グループ → 画像グループの絵 → 線 → ノード → 図形の頂点 → 操作の取っ手）。 |
+| 描画 | 素の JS と SVG。1 枚の `<svg>` に層を重ねる（グループ → 画像グループの絵 → 線 → ノード → 図形の頂点 → 操作の取っ手）。箱 1 つの描画が失敗しても残りの箱は描く。失敗した箱は赤い破線の枠と「描けません」で示し、コンソールに 1 度だけ出す（view.js `renderFailed`。種類の絵 `Kinds.face` は描き終えてから鍵を覚えるので、次の描画でやり直す）。 |
 | データ | Y.Doc の 3 つの表: `nodes`（位置・大きさ・種類・親）、`contents`（文字と中身。化身で共有）、`edges`（線）。ほかに `settings`（`newEdgeRoute`）と `styles`（名前付きスタイル）。 |
 | 書き込みの口 | すべて `Model.apply(op)` の 1 か所（web/js/model.js:172）。1 回 = Yjs の 1 トランザクション（origin `VT.LOCAL`）。 |
 | op の一覧 | `batch` / `addContent` / `addNode` / `updateNode` / `setText` / `updateContent` / `removeNode` / `addEdge` / `updateEdge` / `reconnectEdge` / `removeEdge` / `clear` / `load`。表の op（`addTable` / `insertRow` / `insertCol` / `removeRow` / `removeCol` / `setColW` / `setRowH` / `setCell`）は `Table.applyOp` に回る（web/js/table.js:228）。 |
