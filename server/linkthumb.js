@@ -145,13 +145,32 @@ function decodeBody(buf, contentType) {
   if (!cs) cs = /<meta[^>]+charset\s*=\s*["']?([\w-]+)/i.exec(buf.toString('latin1', 0, Math.min(buf.length, 4096)));
   try { return new TextDecoder(cs ? cs[1] : 'utf-8').decode(buf); } catch (e) { return buf.toString('utf8'); }
 }
+// Same result as html.match(/<meta\b[^>]*>/gi) and /<title[^>]*>([\s\S]*?)<\/title>/i, but every character is looked at a bounded number of
+// times: the page is up to 512 KB of someone else's text and this runs on the server's only thread (time proportional to the length).
 function titleOf(html) {
   const attr = (tag, name) => { const m = new RegExp(name + '\\s*=\\s*("([^"]*)"|\'([^\']*)\')', 'i').exec(tag); return m ? (m[2] != null ? m[2] : m[3]) : null; };
   let og = null;
-  const metas = html.match(/<meta\b[^>]*>/gi) || [];
-  for (const t of metas) { const p = attr(t, 'property') || attr(t, 'name'); if (p && p.toLowerCase() === 'og:title') { og = attr(t, 'content'); break; } }
-  const m = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
-  return tidy(og || (m ? m[1] : ''));
+  const metaRe = /<meta\b/gi;
+  for (let s; (s = metaRe.exec(html));) {
+    const gt = html.indexOf('>', metaRe.lastIndex);
+    if (gt < 0) break; // no '>' after this start, so none after any later start either
+    const t = html.slice(s.index, gt + 1);
+    metaRe.lastIndex = gt + 1;
+    const p = attr(t, 'property') || attr(t, 'name');
+    if (p && p.toLowerCase() === 'og:title') { og = attr(t, 'content'); break; }
+  }
+  let title = '';
+  const open = /<title/i.exec(html); // the first start decides: if it has no '>' or no close after it, no later start has one
+  if (open) {
+    const gt = html.indexOf('>', open.index + open[0].length);
+    if (gt >= 0) {
+      const closeRe = /<\/title>/gi;
+      closeRe.lastIndex = gt + 1;
+      const close = closeRe.exec(html);
+      if (close) title = html.slice(gt + 1, close.index);
+    }
+  }
+  return tidy(og || title);
 }
 
 // -> {ok, why?, title?, finalUrl?, status?}. `why` 'private' / 'dns' / 'bad url' = the policy said no (nothing else is tried).
@@ -542,4 +561,4 @@ function create(opts) {
   return { handle, caps };
 }
 
-module.exports = { create, isPublicIp, cleanUrl, _startProxy: startProxy, _fetchHead: fetchHead }; // (the last two: for tests/e2e/s7_linknode.py)
+module.exports = { create, isPublicIp, cleanUrl, _startProxy: startProxy, _fetchHead: fetchHead, _titleOf: titleOf, _decodeBody: decodeBody }; // (_startProxy, _fetchHead: tests/e2e/s7_linknode.py; _titleOf, _decodeBody: tests/unit/linkthumb_title.test.js)
