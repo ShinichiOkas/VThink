@@ -310,22 +310,6 @@ VT.Interaction.prototype.onMove = function (e) {
     app.model.apply({ type: 'batch', ops: ops }); // one transaction: others see the group move as one
     var tg = app.dropTarget(d.mv, d.nodeId); // the group a drop here puts it in: highlighted
     app.ui.dropGroupId = tg !== 'root' ? tg : null;
-  } else if (this.mode === 'link') {
-    var src = app.model.node(d.sourceId);
-    if (!src) return;
-    if (Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) >= this.LINK_MIN_PX) d.moved = true;
-    var lt = this.linkTarget(e, wp, d.sourceId), target = lt.id;
-    app.ui.dropTargetId = target;
-    app.ui.dropAnchor = lt.anchor;
-    app.ui.dropInnerId = lt.innerId || null; // the range of the target's text under the pointer (inner nodes)
-    var tn = target && app.model.node(target);
-    var ref = tn ? VT.Geo.refPoint(tn, lt.anchor) : wp;
-    var p1 = VT.Geo.endPoint(src, 'auto', ref);
-    var p2 = tn ? VT.Geo.endPoint(tn, lt.anchor, VT.Geo.center(src)) : wp;
-    if (d.sourceInner) p1 = VT.Inner.borderPoint(app.model, src, d.sourceInner, tn || wp) || p1; // a line that starts on a range
-    if (tn && lt.innerId) p2 = VT.Inner.borderPoint(app.model, tn, lt.innerId, src) || p2;
-    app.ui.tempLine = { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y };
-    app.requestRender();
   }
 };
 
@@ -355,8 +339,6 @@ VT.Interaction.prototype.onUp = function (e) {
       // dropped outside its group = leaves it; onto another group = joins it
       app.endMove(d.mv);
     }
-  } else if (mode === 'link') {
-    this.finishLink(e, d, false);
   }
   app.requestRender();
 };
@@ -870,4 +852,27 @@ VT.Interaction.defineMode('reconnect', {
   end: function (e, d) { this.finishReconnect(e, d); },
   cancel: function (d) { this.app.ui.reconnect = null; this.app.presence.release(d.edgeId); },
   holds: function (d, id) { return d.edgeId === id; } // lost the line to someone else
+});
+
+// link: drawing a new line from a box's handle / band / the handle of a range (onDown starts it; startLinkFrom starts the
+// sticky one of 「線を引く…」, which ends with the next click, onDown). finishLink adds the line on release.
+VT.Interaction.defineMode('link', {
+  move: function (e, sp, wp, d) {
+    var app = this.app, src = app.model.node(d.sourceId);
+    if (!src) return;
+    if (Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) >= this.LINK_MIN_PX) d.moved = true;
+    var lt = this.linkTarget(e, wp, d.sourceId), target = lt.id;
+    app.ui.dropTargetId = target;
+    app.ui.dropAnchor = lt.anchor;
+    app.ui.dropInnerId = lt.innerId || null; // the range of the target's text under the pointer (inner nodes)
+    var tn = target && app.model.node(target);
+    var ref = tn ? VT.Geo.refPoint(tn, lt.anchor) : wp;
+    var p1 = VT.Geo.endPoint(src, 'auto', ref);
+    var p2 = tn ? VT.Geo.endPoint(tn, lt.anchor, VT.Geo.center(src)) : wp;
+    if (d.sourceInner) p1 = VT.Inner.borderPoint(app.model, src, d.sourceInner, tn || wp) || p1; // a line that starts on a range
+    if (tn && lt.innerId) p2 = VT.Inner.borderPoint(app.model, tn, lt.innerId, src) || p2;
+    app.ui.tempLine = { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y };
+    app.requestRender();
+  },
+  end: function (e, d) { this.finishLink(e, d, false); }
 });
