@@ -46,7 +46,7 @@ VT.installCommands = function (app) {
 
   app.zoomReset = function () {
     var c = app.camera, r = app.svg.getBoundingClientRect();
-    var wx = (r.width / 2 - c.x) / c.k, wy = (r.height / 2 - c.y) / c.k;
+    var mid = VT.toWorld(c, { x: r.width / 2, y: r.height / 2 }), wx = mid.x, wy = mid.y;
     c.k = 1; c.x = r.width / 2 - wx; c.y = r.height / 2 - wy;
     app.saveCamera(); app.requestRender();
   };

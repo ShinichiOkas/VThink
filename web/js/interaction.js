@@ -40,15 +40,30 @@ VT.Interaction = function (app) {
 
 function shiftOf(e) { return !!e.shiftKey; }
 
+// Drag modes (review plan K4): one entry per mode in VT.Interaction.modes, all called with `this` = the Interaction.
+//   hit                 the kind of hit (this.hit) whose left press starts it
+//   start(e, h, wp)     sets this.mode / this.drag (or refuses and releases the pointer)
+//   move(e, sp, wp, d)  the pointer moved during the drag
+//   end(e, d)           released (pointerup / pointercancel); this.mode / this.drag are already cleared
+//   cancel(d)           stopped without finishing (Esc where the mode allows it, a lock lost): put things back
+//   holds(d, id)        whether this drag works on `id` (a lock lost on `id` stops it)
+//   lose(d, id)         instead of holds: let go of `id` only and go on; returns whether `id` was part of the drag (move)
+// The modes are at the end of this file (tresize: tableresize.js). Those without a single hit kind are started by onDown
+// itself (pan, marquee, link, move) or by startLinkFrom (the sticky link of 「線を引く…」).
+VT.Interaction.modes = {};
+VT.Interaction.defineMode = function (name, spec) { VT.Interaction.modes[name] = spec; return spec; };
+VT.Interaction.modeForHit = function (kind) {
+  var M = VT.Interaction.modes;
+  for (var k in M) if (M[k].hit === kind) return M[k];
+  return null;
+};
+
 VT.Interaction.prototype.screenPt = function (e) {
   var r = this.svg.getBoundingClientRect();
   return { x: e.clientX - r.left, y: e.clientY - r.top };
 };
 
-VT.Interaction.prototype.toWorld = function (p) {
-  var c = this.app.camera;
-  return { x: (p.x - c.x) / c.k, y: (p.y - c.y) / c.k };
-};
+VT.Interaction.prototype.toWorld = function (p) { return VT.toWorld(this.app.camera, p); };
 
 VT.Interaction.prototype.hit = function (target) {
   var t = target && target.closest ? target : null;
@@ -138,49 +153,13 @@ VT.Interaction.prototype.onDown = function (e) {
     return;
   }
   var h = this.hit(e.target);
-  if (h.kind === 'edge-end') { // drag a selected line's end handle onto another box: reconnect that end
-    var ed = app.model.edge(h.edgeId);
-    if (!ed || app.deniedByLock(h.edgeId)) { try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ } return; }
-    app.sel.only('edge', h.edgeId);
-    app.presence.acquire([h.edgeId], 'reconnect'); // others see the line as held (soft lock) until I let go
-    this.mode = 'reconnect';
-    this.drag = { edgeId: h.edgeId, end: h.end, startScreen: sp, moved: false };
-    app.ui.reconnect = { edgeId: h.edgeId, end: h.end };
-    app.requestRender();
-    return;
-  }
-  if (h.kind === 'edge-seg') { // drag a segment handle of a selected orthogonal line: bend its route (stored as waypoints on release)
-    var bd = app.model.edge(h.edgeId), bp = bd && VT.Geo.edgePoints(app.model, bd), bch = bp && bp.ortho && bp.chain;
-    var curved = !!(bp && bp.curve); // a curved line: its round handle (seg = the waypoint's index, -1 = the middle: a first waypoint)
-    if ((!curved && (!bch || !bch[h.seg + 1])) || app.deniedByLock(h.edgeId) || !app.presence.acquire([h.edgeId], 'bend').length) {
-      try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-      return;
-    }
-    app.sel.only('edge', h.edgeId);
-    this.mode = 'bend';
-    if (curved) {
-      this.drag = { edgeId: h.edgeId, seg: h.seg, curve: true, wps: Array.isArray(bd.waypoints) ? bd.waypoints.map(function (q) { return { x: q.x, y: q.y }; }) : [], startWorld: wp, startScreen: sp, dist: 0, moved: false };
-      app.requestRender();
-      return;
-    }
-    this.drag = { edgeId: h.edgeId, seg: h.seg, chain: bch, horiz: Math.abs(bch[h.seg].y - bch[h.seg + 1].y) < 1e-6, startWorld: wp, startScreen: sp, dist: 0, moved: false };
-    app.requestRender();
-    return;
-  }
   if (h.kind === 'tins') { // "+" on a boundary: insert a row / column there (one atomic operation)
     try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     app.tableInsert(h.tableId, h.axis, h.idx);
     return;
   }
-  if (h.kind === 'tres') { // boundary strip: drag to resize the column on its left / the row above
-    if (!h.rid) { try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ } return; }
-    var tn = app.model.node(h.tableId), gg2 = tn && tn._g, ix = gg2 && (h.axis === 'col' ? gg2.ci[h.rid] : gg2.ri[h.rid]);
-    if (ix === undefined) return;
-    this.mode = 'tres';
-    this.drag = { axis: h.axis, tableId: h.tableId, rid: h.rid, startWorld: wp, start: h.axis === 'col' ? gg2.cw[ix] : gg2.rh[ix], moved: false };
-    return;
-  }
-  if (h.kind === 'trz') { this.startTableResize(e, h, wp); return; } // drag a size handle of a selected table: the whole table scales (tableresize.js)
+  var hm = VT.Interaction.modeForHit(h.kind); // a mode of the table (e.g. 'trz': a size handle of a selected table, tableresize.js)
+  if (hm) { hm.start.call(this, e, h, wp); return; }
   if (h.kind === 'tpart') { // a cell, row header or column header: a click selects it (Shift: add / remove)
     if (shiftOf(e)) app.sel.toggle('node', h.nodeId); else app.sel.only('node', h.nodeId);
     app.requestRender();
@@ -191,8 +170,6 @@ VT.Interaction.prototype.onDown = function (e) {
     app.jumpToNextAvatar(h.nodeId);
     return;
   }
-  if (h.kind === 'resize') { this.startResize(e, h, wp); return; }
-  if (h.kind === 'rotate') { this.startRotate(e, h, wp); return; }
   // someone else is dragging/editing this box (or moving a group it is in): it is visible
   // but cannot be grabbed (spec 6)
   var grab = h.kind === 'node' || h.kind === 'group';
@@ -306,130 +283,8 @@ VT.Interaction.prototype.onMove = function (e) {
   var app = this.app, sp = this.screenPt(e), wp = this.toWorld(sp), d = this.drag;
   app.presence.setCursor(wp); // others see my cursor (world coords, so their own pan/zoom applies)
   if (!this.mode) { this.updateHover(e); return; }
-  if (this.mode === 'pan') {
-    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) >= this.MOVE_MIN_PX) d.moved = true;
-    app.camera.x = d.cx + (sp.x - d.startScreen.x);
-    app.camera.y = d.cy + (sp.y - d.startScreen.y);
-    app.requestRender();
-  } else if (this.mode === 'move') {
-    var n = app.model.node(d.nodeId);
-    if (!n) return;
-    // ignore click wobble so a plain click never nudges/snaps the box
-    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
-    var x = d.ox + (wp.x - d.startWorld.x), y = d.oy + (wp.y - d.startWorld.y);
-    var exclude = {};
-    for (var gi = 0; gi < d.group.length; gi++) exclude[d.group[gi].id] = true;
-    // snap the grabbed box (never to boxes travelling with it); the rest of the group keeps its offsets
-    var snapped = this.snap(n, x, y, exclude);
-    var dx = snapped.x - d.ox, dy = snapped.y - d.oy;
-    if (!d.moved) app.dragStarted(d.mv); // the auto-fit / layouts leave the moving boxes out from here on (groups.js)
-    if (!d.moved && d.mv.restore) { // first movement: a box of a non-free group can only leave it
-      for (var rk in d.mv.restore) {
-        var rp = app.model.node(rk) && app.model.node(app.model.node(rk).parent);
-        if (rp) { app.toast('このグループは ' + rp.layoutName + ' レイアウトです。自由配置に戻すと動かせます'); break; }
-      }
-    }
-    d.moved = true;
-    app.ui.guides = snapped.guides;
-    var ops = d.group.map(function (g) { return { type: 'updateNode', id: g.id, patch: { x: g.ox + dx, y: g.oy + dy } }; });
-    app.model.apply({ type: 'batch', ops: ops }); // one transaction: others see the group move as one
-    var tg = app.dropTarget(d.mv, d.nodeId); // the group a drop here puts it in: highlighted
-    app.ui.dropGroupId = tg !== 'root' ? tg : null;
-  } else if (this.mode === 'resize') {
-    var rn = app.model.node(d.nodeId);
-    if (!rn) { this.cancel(); return; }
-    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
-    d.moved = true;
-    var rk = VT.Kinds.get(rn), aspect = VT.Resize.aspectOf(rn, rk), keeps = aspect === true, keep = VT.Resize.keepsNow(rn, rk, shiftOf(e));
-    var r = VT.Resize.rect(d.start, d.corner, { x: wp.x + d.off.x, y: wp.y + d.off.y }, VT.Resize.limits(rn, app.model.doc.contents[rn.contentId]), keep);
-    var rpatch = { x: r.x - d.sdelta.x, y: r.y - d.sdelta.y, w: r.w, h: r.h };
-    if (d.autoFix) rpatch.fixed = true; // an auto-size frame becomes a manual-size one at the first move
-    if (d.fixFlag) rpatch.fixed = true; // so does an auto-size memo
-    var rop = { type: 'updateNode', id: d.nodeId, patch: rpatch }, fops = d.kids ? VT.ImageGroup.followOps(app, d, r) : null; // the marks of an image group, in the same transaction
-    app.model.apply(fops && fops.length ? { type: 'batch', ops: [rop].concat(fops) } : rop);
-    var tx = d.corner.charAt(1) === 'e' ? r.x + r.w : r.x, ty = d.corner.charAt(0) === 's' ? r.y + r.h : r.y;
-    app.ui.resizeTip = { x: tx, y: ty, text: r.w + ' × ' + r.h + (keeps ? (shiftOf(e) ? '  縦横比: 自由' : '  縦横比を保つ（Shift で自由）') :
-      aspect === 'shift' ? (shiftOf(e) ? '  縦横比を保つ' : '  （Shift で縦横比を保つ）') : '') };
-    app.requestRender();
-  } else if (this.mode === 'rotate') {
-    var on = app.model.node(d.nodeId);
-    if (!on) { this.cancel(); return; }
-    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
-    d.moved = true;
-    var turn = (Math.atan2(wp.y - d.cy, wp.x - d.cx) - d.a0) * 180 / Math.PI;
-    var ang = VT.Rotate.angle(d.start, turn, shiftOf(e));
-    if (VT.Rotate.of(on) !== ang) app.model.apply({ type: 'updateNode', id: d.nodeId, patch: VT.Rotate.patch(on, d.rect, d.start, ang) });
-    app.ui.resizeTip = { x: wp.x, y: wp.y, text: ang + '°' + (shiftOf(e) ? '' : '  （Shift で 15° 刻み）') };
-    app.requestRender();
-  } else if (this.mode === 'bend') {
-    var be = app.model.edge(d.edgeId);
-    if (!be) { this.cancel(); return; } // the line was deleted by someone else meanwhile
-    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
-    d.moved = true;
-    if (d.curve) { // a curved line: the curve is pulled through the pointer (the round handle = one waypoint)
-      var cw = d.wps.slice(), cp = { x: Math.round(wp.x), y: Math.round(wp.y) };
-      if (d.seg < 0) cw = [cp]; else cw[d.seg] = cp;
-      d.dist = 1;
-      app.ui.bend = { edgeId: d.edgeId, waypoints: cw };
-      app.requestRender();
-      return;
-    }
-    d.dist = Math.round(d.horiz ? wp.y - d.startWorld.y : wp.x - d.startWorld.x); // the segment only moves sideways
-    app.ui.bend = { edgeId: d.edgeId, waypoints: VT.Route.dragSegment(d.chain, d.seg, d.dist) };
-    app.requestRender();
-  } else if (this.mode === 'tresize') {
-    this.moveTableResize(e, sp, wp);
-  } else if (this.mode === 'tres') {
-    var T = VT.Table, v = d.axis === 'col' ? wp.x - d.startWorld.x : wp.y - d.startWorld.y;
-    if (!d.moved && Math.abs(v) < 1) return;
-    d.moved = true;
-    if (d.axis === 'col') app.model.apply({ type: 'setColW', tableId: d.tableId, colId: d.rid, w: Math.max(T.MIN_W, d.start + v) });
-    else app.model.apply({ type: 'setRowH', tableId: d.tableId, rowId: d.rid, h: Math.max(T.MIN_H, d.start + v) });
-  } else if (this.mode === 'marquee') {
-    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
-    d.moved = true;
-    app.ui.marquee = {
-      x: Math.min(sp.x, d.startScreen.x), y: Math.min(sp.y, d.startScreen.y),
-      w: Math.abs(sp.x - d.startScreen.x), h: Math.abs(sp.y - d.startScreen.y)
-    };
-    this.selectInRect(d.base, d.startWorld, wp);
-    app.requestRender();
-  } else if (this.mode === 'reconnect') {
-    var re = app.model.edge(d.edgeId);
-    if (!re) { this.cancel(); return; } // the line was deleted by someone else meanwhile
-    if (Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) >= this.LINK_MIN_PX) d.moved = true;
-    if (!d.moved) return;
-    var fixedEnd = d.end === 'from' ? re.to : re.from; // the end that stays
-    var fnode = app.model.node(fixedEnd.nodeId);
-    if (!fnode) return;
-    var rt = this.reconnectTarget(e, wp, fixedEnd.nodeId, re), rtarget = rt.id; // never the fixed end's own box (no loops)
-    app.ui.dropTargetId = rtarget;
-    app.ui.dropInnerId = rt.innerId || null; // the range of that node's text under the pointer (inner nodes)
-    app.ui.dropAnchor = rt.t != null ? null : rt.anchor; // a position along an edge (t) is not one of the 4 midpoint handles
-    var rtn = rtarget && app.model.node(rtarget);
-    var fixedPt = VT.Geo.endPoint(fnode, fixedEnd.anchor, rtn ? VT.Geo.refPoint(rtn, rt.anchor, rt.t) : wp, fixedEnd.t);
-    var freePt = rtn ? VT.Geo.endPoint(rtn, rt.anchor, VT.Geo.refPoint(fnode, fixedEnd.anchor, fixedEnd.t), rt.t) : wp;
-    if (rtn && rt.innerId) freePt = VT.Inner.borderPoint(app.model, rtn, rt.innerId, fnode) || freePt;
-    if (fixedEnd.anchorId) fixedPt = VT.Inner.borderPoint(app.model, fnode, fixedEnd.anchorId, rtn || wp) || fixedPt;
-    app.ui.tempLine = { x1: fixedPt.x, y1: fixedPt.y, x2: freePt.x, y2: freePt.y };
-    app.requestRender();
-  } else if (this.mode === 'link') {
-    var src = app.model.node(d.sourceId);
-    if (!src) return;
-    if (Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) >= this.LINK_MIN_PX) d.moved = true;
-    var lt = this.linkTarget(e, wp, d.sourceId), target = lt.id;
-    app.ui.dropTargetId = target;
-    app.ui.dropAnchor = lt.anchor;
-    app.ui.dropInnerId = lt.innerId || null; // the range of the target's text under the pointer (inner nodes)
-    var tn = target && app.model.node(target);
-    var ref = tn ? VT.Geo.refPoint(tn, lt.anchor) : wp;
-    var p1 = VT.Geo.endPoint(src, 'auto', ref);
-    var p2 = tn ? VT.Geo.endPoint(tn, lt.anchor, VT.Geo.center(src)) : wp;
-    if (d.sourceInner) p1 = VT.Inner.borderPoint(app.model, src, d.sourceInner, tn || wp) || p1; // a line that starts on a range
-    if (tn && lt.innerId) p2 = VT.Inner.borderPoint(app.model, tn, lt.innerId, src) || p2;
-    app.ui.tempLine = { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y };
-    app.requestRender();
-  }
+  var M = VT.Interaction.modes[this.mode];
+  if (M) M.move.call(this, e, sp, wp, d);
 };
 
 VT.Interaction.prototype.onUp = function (e) {
@@ -440,44 +295,8 @@ VT.Interaction.prototype.onUp = function (e) {
   this.svg.classList.remove('panning');
   try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
 
-  if (mode === 'pan') {
-    app.saveCamera();
-    if (d.right && !d.moved && app.menus) app.menus.openFor(e, d.hit); // right click without movement
-  } else if (mode === 'move') {
-    app.ui.guides = [];
-    app.presence.release(null, 'move');
-    if (!d.moved) {
-      app.abortMove();
-      if (d.altAvatar) { // Alt+click without a drag: no avatar after all
-        app.model.apply({ type: 'removeNode', id: d.nodeId });
-        app.sel.clear();
-      }
-      // a click (no drag): Shift+click on a selected box drops it; a plain click selects only it
-      else if (d.shift && d.wasSelected) app.sel.remove('node', d.nodeId);
-      else if (!d.shift) app.sel.only('node', d.nodeId);
-    } else {
-      // dropped outside its group = leaves it; onto another group = joins it
-      app.endMove(d.mv);
-    }
-  } else if (mode === 'resize') {
-    app.presence.release(null, 'resize');
-    app.ui.resizeTip = null;
-    if (d && d.autoFix && d.moved) app.toast('枠を手動サイズにしました（「枠を自動サイズに戻す」で戻せます）');
-    if (d && d.fixFlag && d.moved) app.toast('メモを手動サイズにしました（右クリック「自動サイズに戻す」で戻せます）');
-  } else if (mode === 'rotate') {
-    app.presence.release(null, 'rotate');
-    app.ui.resizeTip = null;
-  } else if (mode === 'tresize') {
-    this.endTableResize();
-  } else if (mode === 'marquee') {
-    app.ui.marquee = null;
-  } else if (mode === 'link') {
-    this.finishLink(e, d, false);
-  } else if (mode === 'reconnect') {
-    this.finishReconnect(e, d);
-  } else if (mode === 'bend') {
-    this.finishBend(d);
-  }
+  var M = VT.Interaction.modes[mode];
+  if (M) M.end.call(this, e, d);
   app.requestRender();
 };
 
@@ -576,44 +395,18 @@ VT.Interaction.prototype.cancel = function () {
   this.app.ui.marquee = null;
   this.app.ui.dropAnchor = null;
   this.app.ui.dropInnerId = null;
-  if (mode === 'reconnect' && d) { this.app.ui.reconnect = null; this.app.presence.release(d.edgeId); }
-  if (mode === 'bend' && d) { this.app.ui.bend = null; this.app.presence.release(d.edgeId); } // nothing was written yet
-  if (mode === 'move' && d) { this.app.presence.release(null, 'move'); this.app.abortMove(); }
-  if (mode === 'tresize' && d) this.cancelTableResize(d);
-  if (mode === 'rotate' && d) { // lost the lock to someone else: put the angle back
-    this.app.presence.release(null, 'rotate');
-    this.app.ui.resizeTip = null;
-    var rn0 = this.app.model.node(d.nodeId);
-    if (d.moved && rn0) this.app.model.apply({ type: 'updateNode', id: d.nodeId, patch: VT.Rotate.patch(rn0, d.rect, d.start, d.start) });
-  }
-  if (mode === 'resize' && d) { // lost the lock to someone else (or the picture is gone): put the size back
-    this.app.presence.release(null, 'resize');
-    this.app.ui.resizeTip = null;
-    if (d.moved && this.app.model.node(d.nodeId)) {
-      var back = { x: d.start.x - d.sdelta.x, y: d.start.y - d.sdelta.y, w: d.start.w, h: d.start.h };
-      if (d.autoFix) back.fixed = null; // an auto-size frame goes back to auto-size
-      if (d.fixFlag) back.fixed = null;
-      var backOps = [{ type: 'updateNode', id: d.nodeId, patch: back }].concat(d.kids ? VT.ImageGroup.restoreOps(this.app, d) : []); // the marks of an image group too
-      this.app.model.apply(backOps.length > 1 ? { type: 'batch', ops: backOps } : backOps[0]);
-    }
-  }
+  var M = VT.Interaction.modes[mode];
+  if (M && M.cancel && d) M.cancel.call(this, d);
   this.app.requestRender();
 };
 
-// Lost the lock on one box of the group being dragged: leave that box to the winner,
-// keep moving the rest. Nothing left -> stop the drag.
+// Lost the lock on nodeId to someone else (main.js onLockLost): the drag lets go of it (move: of that box only) or stops.
 VT.Interaction.prototype.dropFromGroup = function (nodeId) {
-  var d = this.drag;
-  if ((this.mode === 'reconnect' || this.mode === 'bend') && d && d.edgeId === nodeId) { this.cancel(); return true; } // lost the line to someone else
-  if (this.mode === 'tresize' && d && d.tableId === nodeId) { this.cancel(); return true; } // a table being resized was grabbed by someone else first
-  if ((this.mode === 'resize' || this.mode === 'rotate') && d && d.nodeId === nodeId) { this.cancel(); return true; } // a picture being resized was grabbed by someone else first
-  if (this.mode !== 'move' || !d || !d.group) return false;
-  var before = d.group.length;
-  d.group = d.group.filter(function (g) { return g.id !== nodeId; });
-  if (d.mv) d.mv.top = d.mv.top.filter(function (x) { return x !== nodeId; });
-  if (d.group.length === before) return false;
-  if (!d.group.length) this.cancel();
-  return true;
+  var d = this.drag, M = VT.Interaction.modes[this.mode];
+  if (!M || !d) return false;
+  if (M.lose) return M.lose.call(this, d, nodeId); // the mode lets go of that one and goes on (move)
+  if (M.holds && M.holds.call(this, d, nodeId)) { this.cancel(); return true; } // e.g. a table being resized was grabbed by someone else first
+  return false;
 };
 
 // Marquee: select every box fully inside the world rectangle a-b (plus `base`, the
@@ -714,7 +507,8 @@ VT.Interaction.prototype.onKeyDown = function (e) {
   if (mod && z && !e.shiftKey) { e.preventDefault(); app.undo(); return; }
   if (mod && ((z && e.shiftKey) || y)) { e.preventDefault(); app.redo(); return; }
   if (e.key === 'Escape' && this.mode === 'link' && this.drag && this.drag.sticky) { e.preventDefault(); this.cancel(); return; }
-  if (e.key === 'Escape' && (this.mode === 'reconnect' || this.mode === 'bend')) { e.preventDefault(); this.cancel(); return; } // put the end / the route back
+  var EM = VT.Interaction.modes[this.mode];
+  if (e.key === 'Escape' && EM && EM.escCancels) { e.preventDefault(); this.cancel(); return; } // e.g. put the end / the route back
   app.history.mark(); // one key press = one undo step
   if (mod && e.code === 'KeyA') { e.preventDefault(); app.selectAll(); return; }
   // groups and avatars (stage 3); e.code so Shift does not change the key
@@ -803,3 +597,292 @@ VT.Interaction.prototype.updateHover = function (e) {
   else if (h.kind === 'handle' && VT.Table.isPart(h.nodeId)) id = h.nodeId;
   if (id !== (app.ui.hoverPart || null)) { app.ui.hoverPart = id; app.requestRender(); }
 };
+
+// ---------- drag modes (VT.Interaction.modes: the rules are at the top of this file) ----------
+
+// pan: right / middle button, or Space + left (onDown starts it with startPan). A right click without movement opens the menu.
+VT.Interaction.defineMode('pan', {
+  move: function (e, sp, wp, d) {
+    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) >= this.MOVE_MIN_PX) d.moved = true;
+    this.app.camera.x = d.cx + (sp.x - d.startScreen.x);
+    this.app.camera.y = d.cy + (sp.y - d.startScreen.y);
+    this.app.requestRender();
+  },
+  end: function (e, d) {
+    var app = this.app;
+    app.saveCamera();
+    if (d.right && !d.moved && app.menus) app.menus.openFor(e, d.hit); // right click without movement
+  }
+});
+
+// tres: a boundary strip of a table: drag to resize the column on its left / the row above
+VT.Interaction.defineMode('tres', {
+  hit: 'tres',
+  start: function (e, h, wp) {
+    if (!h.rid) { try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ } return; }
+    var tn = this.app.model.node(h.tableId), gg2 = tn && tn._g, ix = gg2 && (h.axis === 'col' ? gg2.ci[h.rid] : gg2.ri[h.rid]);
+    if (ix === undefined) return;
+    this.mode = 'tres';
+    this.drag = { axis: h.axis, tableId: h.tableId, rid: h.rid, startWorld: wp, start: h.axis === 'col' ? gg2.cw[ix] : gg2.rh[ix], moved: false };
+  },
+  move: function (e, sp, wp, d) {
+    var T = VT.Table, v = d.axis === 'col' ? wp.x - d.startWorld.x : wp.y - d.startWorld.y;
+    if (!d.moved && Math.abs(v) < 1) return;
+    d.moved = true;
+    if (d.axis === 'col') this.app.model.apply({ type: 'setColW', tableId: d.tableId, colId: d.rid, w: Math.max(T.MIN_W, d.start + v) });
+    else this.app.model.apply({ type: 'setRowH', tableId: d.tableId, rowId: d.rid, h: Math.max(T.MIN_H, d.start + v) });
+  },
+  end: function () {}
+});
+
+// marquee: a left drag on empty space selects what is inside the rectangle (onDown starts it; Shift keeps the selection)
+VT.Interaction.defineMode('marquee', {
+  move: function (e, sp, wp, d) {
+    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
+    d.moved = true;
+    this.app.ui.marquee = {
+      x: Math.min(sp.x, d.startScreen.x), y: Math.min(sp.y, d.startScreen.y),
+      w: Math.abs(sp.x - d.startScreen.x), h: Math.abs(sp.y - d.startScreen.y)
+    };
+    this.selectInRect(d.base, d.startWorld, wp);
+    this.app.requestRender();
+  },
+  end: function () { this.app.ui.marquee = null; }
+});
+
+// rotate: the rotation handle of a selected icon (startRotate)
+VT.Interaction.defineMode('rotate', {
+  hit: 'rotate',
+  start: function (e, h, wp) { this.startRotate(e, h, wp); },
+  move: function (e, sp, wp, d) {
+    var app = this.app, on = app.model.node(d.nodeId);
+    if (!on) { this.cancel(); return; }
+    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
+    d.moved = true;
+    var turn = (Math.atan2(wp.y - d.cy, wp.x - d.cx) - d.a0) * 180 / Math.PI;
+    var ang = VT.Rotate.angle(d.start, turn, shiftOf(e));
+    if (VT.Rotate.of(on) !== ang) app.model.apply({ type: 'updateNode', id: d.nodeId, patch: VT.Rotate.patch(on, d.rect, d.start, ang) });
+    app.ui.resizeTip = { x: wp.x, y: wp.y, text: ang + '°' + (shiftOf(e) ? '' : '  （Shift で 15° 刻み）') };
+    app.requestRender();
+  },
+  end: function () {
+    this.app.presence.release(null, 'rotate');
+    this.app.ui.resizeTip = null;
+  },
+  cancel: function (d) { // lost the lock to someone else: put the angle back
+    this.app.presence.release(null, 'rotate');
+    this.app.ui.resizeTip = null;
+    var rn0 = this.app.model.node(d.nodeId);
+    if (d.moved && rn0) this.app.model.apply({ type: 'updateNode', id: d.nodeId, patch: VT.Rotate.patch(rn0, d.rect, d.start, d.start) });
+  },
+  holds: function (d, id) { return d.nodeId === id; } // an icon being turned was grabbed by someone else first
+});
+
+// resize: a corner handle of a selected resizable node (startResize: picture, doc, class, memo, frame)
+VT.Interaction.defineMode('resize', {
+  hit: 'resize',
+  start: function (e, h, wp) { this.startResize(e, h, wp); },
+  move: function (e, sp, wp, d) {
+    var app = this.app, rn = app.model.node(d.nodeId);
+    if (!rn) { this.cancel(); return; }
+    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
+    d.moved = true;
+    var rk = VT.Kinds.get(rn), aspect = VT.Resize.aspectOf(rn, rk), keeps = aspect === true, keep = VT.Resize.keepsNow(rn, rk, shiftOf(e));
+    var r = VT.Resize.rect(d.start, d.corner, { x: wp.x + d.off.x, y: wp.y + d.off.y }, VT.Resize.limits(rn, app.model.doc.contents[rn.contentId]), keep);
+    var rpatch = { x: r.x - d.sdelta.x, y: r.y - d.sdelta.y, w: r.w, h: r.h };
+    if (d.autoFix) rpatch.fixed = true; // an auto-size frame becomes a manual-size one at the first move
+    if (d.fixFlag) rpatch.fixed = true; // so does an auto-size memo
+    var rop = { type: 'updateNode', id: d.nodeId, patch: rpatch }, fops = d.kids ? VT.ImageGroup.followOps(app, d, r) : null; // the marks of an image group, in the same transaction
+    app.model.apply(fops && fops.length ? { type: 'batch', ops: [rop].concat(fops) } : rop);
+    var tx = d.corner.charAt(1) === 'e' ? r.x + r.w : r.x, ty = d.corner.charAt(0) === 's' ? r.y + r.h : r.y;
+    app.ui.resizeTip = { x: tx, y: ty, text: r.w + ' × ' + r.h + (keeps ? (shiftOf(e) ? '  縦横比: 自由' : '  縦横比を保つ（Shift で自由）') :
+      aspect === 'shift' ? (shiftOf(e) ? '  縦横比を保つ' : '  （Shift で縦横比を保つ）') : '') };
+    app.requestRender();
+  },
+  end: function (e, d) {
+    var app = this.app;
+    app.presence.release(null, 'resize');
+    app.ui.resizeTip = null;
+    if (d && d.autoFix && d.moved) app.toast('枠を手動サイズにしました（「枠を自動サイズに戻す」で戻せます）');
+    if (d && d.fixFlag && d.moved) app.toast('メモを手動サイズにしました（右クリック「自動サイズに戻す」で戻せます）');
+  },
+  cancel: function (d) { // lost the lock to someone else (or the picture is gone): put the size back
+    this.app.presence.release(null, 'resize');
+    this.app.ui.resizeTip = null;
+    if (d.moved && this.app.model.node(d.nodeId)) {
+      var back = { x: d.start.x - d.sdelta.x, y: d.start.y - d.sdelta.y, w: d.start.w, h: d.start.h };
+      if (d.autoFix) back.fixed = null; // an auto-size frame goes back to auto-size
+      if (d.fixFlag) back.fixed = null;
+      var backOps = [{ type: 'updateNode', id: d.nodeId, patch: back }].concat(d.kids ? VT.ImageGroup.restoreOps(this.app, d) : []); // the marks of an image group too
+      this.app.model.apply(backOps.length > 1 ? { type: 'batch', ops: backOps } : backOps[0]);
+    }
+  },
+  holds: function (d, id) { return d.nodeId === id; } // a picture being resized was grabbed by someone else first
+});
+
+// bend: a segment handle of a selected orthogonal line (or the round handle of a curved one): the route is drawn as it is
+// dragged (app.ui.bend) and stored as waypoints on release (finishBend). Esc puts it back.
+VT.Interaction.defineMode('bend', {
+  hit: 'edge-seg',
+  escCancels: true,
+  start: function (e, h, wp) {
+    var app = this.app, sp = this.screenPt(e);
+    var bd = app.model.edge(h.edgeId), bp = bd && VT.Geo.edgePoints(app.model, bd), bch = bp && bp.ortho && bp.chain;
+    var curved = !!(bp && bp.curve); // a curved line: its round handle (seg = the waypoint's index, -1 = the middle: a first waypoint)
+    if ((!curved && (!bch || !bch[h.seg + 1])) || app.deniedByLock(h.edgeId) || !app.presence.acquire([h.edgeId], 'bend').length) {
+      try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      return;
+    }
+    app.sel.only('edge', h.edgeId);
+    this.mode = 'bend';
+    if (curved) {
+      this.drag = { edgeId: h.edgeId, seg: h.seg, curve: true, wps: Array.isArray(bd.waypoints) ? bd.waypoints.map(function (q) { return { x: q.x, y: q.y }; }) : [], startWorld: wp, startScreen: sp, dist: 0, moved: false };
+      app.requestRender();
+      return;
+    }
+    this.drag = { edgeId: h.edgeId, seg: h.seg, chain: bch, horiz: Math.abs(bch[h.seg].y - bch[h.seg + 1].y) < 1e-6, startWorld: wp, startScreen: sp, dist: 0, moved: false };
+    app.requestRender();
+  },
+  move: function (e, sp, wp, d) {
+    var app = this.app, be = app.model.edge(d.edgeId);
+    if (!be) { this.cancel(); return; } // the line was deleted by someone else meanwhile
+    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
+    d.moved = true;
+    if (d.curve) { // a curved line: the curve is pulled through the pointer (the round handle = one waypoint)
+      var cw = d.wps.slice(), cp = { x: Math.round(wp.x), y: Math.round(wp.y) };
+      if (d.seg < 0) cw = [cp]; else cw[d.seg] = cp;
+      d.dist = 1;
+      app.ui.bend = { edgeId: d.edgeId, waypoints: cw };
+      app.requestRender();
+      return;
+    }
+    d.dist = Math.round(d.horiz ? wp.y - d.startWorld.y : wp.x - d.startWorld.x); // the segment only moves sideways
+    app.ui.bend = { edgeId: d.edgeId, waypoints: VT.Route.dragSegment(d.chain, d.seg, d.dist) };
+    app.requestRender();
+  },
+  end: function (e, d) { this.finishBend(d); },
+  cancel: function (d) { this.app.ui.bend = null; this.app.presence.release(d.edgeId); }, // nothing was written yet
+  holds: function (d, id) { return d.edgeId === id; } // lost the line to someone else
+});
+
+// reconnect: an end handle of a selected line dragged onto another box (finishReconnect on release). Esc puts it back.
+VT.Interaction.defineMode('reconnect', {
+  hit: 'edge-end',
+  escCancels: true,
+  start: function (e, h) {
+    var app = this.app, ed = app.model.edge(h.edgeId);
+    if (!ed || app.deniedByLock(h.edgeId)) { try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ } return; }
+    app.sel.only('edge', h.edgeId);
+    app.presence.acquire([h.edgeId], 'reconnect'); // others see the line as held (soft lock) until I let go
+    this.mode = 'reconnect';
+    this.drag = { edgeId: h.edgeId, end: h.end, startScreen: this.screenPt(e), moved: false };
+    app.ui.reconnect = { edgeId: h.edgeId, end: h.end };
+    app.requestRender();
+  },
+  move: function (e, sp, wp, d) {
+    var app = this.app, re = app.model.edge(d.edgeId);
+    if (!re) { this.cancel(); return; } // the line was deleted by someone else meanwhile
+    if (Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) >= this.LINK_MIN_PX) d.moved = true;
+    if (!d.moved) return;
+    var fixedEnd = d.end === 'from' ? re.to : re.from; // the end that stays
+    var fnode = app.model.node(fixedEnd.nodeId);
+    if (!fnode) return;
+    var rt = this.reconnectTarget(e, wp, fixedEnd.nodeId, re), rtarget = rt.id; // never the fixed end's own box (no loops)
+    app.ui.dropTargetId = rtarget;
+    app.ui.dropInnerId = rt.innerId || null; // the range of that node's text under the pointer (inner nodes)
+    app.ui.dropAnchor = rt.t != null ? null : rt.anchor; // a position along an edge (t) is not one of the 4 midpoint handles
+    var rtn = rtarget && app.model.node(rtarget);
+    var fixedPt = VT.Geo.endPoint(fnode, fixedEnd.anchor, rtn ? VT.Geo.refPoint(rtn, rt.anchor, rt.t) : wp, fixedEnd.t);
+    var freePt = rtn ? VT.Geo.endPoint(rtn, rt.anchor, VT.Geo.refPoint(fnode, fixedEnd.anchor, fixedEnd.t), rt.t) : wp;
+    if (rtn && rt.innerId) freePt = VT.Inner.borderPoint(app.model, rtn, rt.innerId, fnode) || freePt;
+    if (fixedEnd.anchorId) fixedPt = VT.Inner.borderPoint(app.model, fnode, fixedEnd.anchorId, rtn || wp) || fixedPt;
+    app.ui.tempLine = { x1: fixedPt.x, y1: fixedPt.y, x2: freePt.x, y2: freePt.y };
+    app.requestRender();
+  },
+  end: function (e, d) { this.finishReconnect(e, d); },
+  cancel: function (d) { this.app.ui.reconnect = null; this.app.presence.release(d.edgeId); },
+  holds: function (d, id) { return d.edgeId === id; } // lost the line to someone else
+});
+
+// link: drawing a new line from a box's handle / band / the handle of a range (onDown starts it; startLinkFrom starts the
+// sticky one of 「線を引く…」, which ends with the next click, onDown). finishLink adds the line on release.
+VT.Interaction.defineMode('link', {
+  move: function (e, sp, wp, d) {
+    var app = this.app, src = app.model.node(d.sourceId);
+    if (!src) return;
+    if (Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) >= this.LINK_MIN_PX) d.moved = true;
+    var lt = this.linkTarget(e, wp, d.sourceId), target = lt.id;
+    app.ui.dropTargetId = target;
+    app.ui.dropAnchor = lt.anchor;
+    app.ui.dropInnerId = lt.innerId || null; // the range of the target's text under the pointer (inner nodes)
+    var tn = target && app.model.node(target);
+    var ref = tn ? VT.Geo.refPoint(tn, lt.anchor) : wp;
+    var p1 = VT.Geo.endPoint(src, 'auto', ref);
+    var p2 = tn ? VT.Geo.endPoint(tn, lt.anchor, VT.Geo.center(src)) : wp;
+    if (d.sourceInner) p1 = VT.Inner.borderPoint(app.model, src, d.sourceInner, tn || wp) || p1; // a line that starts on a range
+    if (tn && lt.innerId) p2 = VT.Inner.borderPoint(app.model, tn, lt.innerId, src) || p2;
+    app.ui.tempLine = { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y };
+    app.requestRender();
+  },
+  end: function (e, d) { this.finishLink(e, d, false); }
+});
+
+// move: boxes / groups dragged (onDown starts it with startMove; Alt drags out a new avatar). A press without movement is
+// a click: it selects. The drop puts the boxes into the group under them, or out of their group (groups.js endMove).
+VT.Interaction.defineMode('move', {
+  move: function (e, sp, wp, d) {
+    var app = this.app, n = app.model.node(d.nodeId);
+    if (!n) return;
+    // ignore click wobble so a plain click never nudges/snaps the box
+    if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
+    var x = d.ox + (wp.x - d.startWorld.x), y = d.oy + (wp.y - d.startWorld.y);
+    var exclude = {};
+    for (var gi = 0; gi < d.group.length; gi++) exclude[d.group[gi].id] = true;
+    // snap the grabbed box (never to boxes travelling with it); the rest of the group keeps its offsets
+    var snapped = this.snap(n, x, y, exclude);
+    var dx = snapped.x - d.ox, dy = snapped.y - d.oy;
+    if (!d.moved) app.dragStarted(d.mv); // the auto-fit / layouts leave the moving boxes out from here on (groups.js)
+    if (!d.moved && d.mv.restore) { // first movement: a box of a non-free group can only leave it
+      for (var rk in d.mv.restore) {
+        var rp = app.model.node(rk) && app.model.node(app.model.node(rk).parent);
+        if (rp) { app.toast('このグループは ' + rp.layoutName + ' レイアウトです。自由配置に戻すと動かせます'); break; }
+      }
+    }
+    d.moved = true;
+    app.ui.guides = snapped.guides;
+    var ops = d.group.map(function (g) { return { type: 'updateNode', id: g.id, patch: { x: g.ox + dx, y: g.oy + dy } }; });
+    app.model.apply({ type: 'batch', ops: ops }); // one transaction: others see the group move as one
+    var tg = app.dropTarget(d.mv, d.nodeId); // the group a drop here puts it in: highlighted
+    app.ui.dropGroupId = tg !== 'root' ? tg : null;
+  },
+  end: function (e, d) {
+    var app = this.app;
+    app.ui.guides = [];
+    app.presence.release(null, 'move');
+    if (!d.moved) {
+      app.abortMove();
+      if (d.altAvatar) { // Alt+click without a drag: no avatar after all
+        app.model.apply({ type: 'removeNode', id: d.nodeId });
+        app.sel.clear();
+      }
+      // a click (no drag): Shift+click on a selected box drops it; a plain click selects only it
+      else if (d.shift && d.wasSelected) app.sel.remove('node', d.nodeId);
+      else if (!d.shift) app.sel.only('node', d.nodeId);
+    } else {
+      // dropped outside its group = leaves it; onto another group = joins it
+      app.endMove(d.mv);
+    }
+  },
+  cancel: function () { this.app.presence.release(null, 'move'); this.app.abortMove(); },
+  // Lost the lock on one box of the group being dragged: leave that box to the winner, keep moving the rest.
+  // Nothing left -> stop the drag.
+  lose: function (d, id) {
+    if (!d.group) return false;
+    var before = d.group.length;
+    d.group = d.group.filter(function (g) { return g.id !== id; });
+    if (d.mv) d.mv.top = d.mv.top.filter(function (x) { return x !== id; });
+    if (d.group.length === before) return false;
+    if (!d.group.length) this.cancel();
+    return true;
+  }
+});

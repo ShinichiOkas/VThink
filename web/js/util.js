@@ -9,3 +9,8 @@ VT.injectCss = function (id, css) {
   s.id = id; s.textContent = css;
   document.head.appendChild(s);
 };
+
+// Screen <-> world coordinates of the drawing. cam = app.camera {x, y, k}: a world point p is drawn at p * k + (x, y), in
+// pixels from the top left of the drawing (not of the page: subtract its getBoundingClientRect first).
+VT.toWorld = function (cam, p) { return { x: (p.x - cam.x) / cam.k, y: (p.y - cam.y) / cam.k }; };
+VT.toScreen = function (cam, p) { return { x: p.x * cam.k + cam.x, y: p.y * cam.k + cam.y }; };

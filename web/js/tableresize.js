@@ -62,3 +62,13 @@ VT.Interaction.prototype.cancelTableResize = function (d) {
   this.endTableResize();
   if (d.moved && d.cur && this.app.model.node(d.tableId)) this.writeTablePlan(d, d.start);
 };
+
+// the drag mode (interaction.js VT.Interaction.modes): a press on a size handle ('trz') of a selected table
+VT.Interaction.defineMode('tresize', {
+  hit: 'trz',
+  start: function (e, h, wp) { this.startTableResize(e, h, wp); },
+  move: function (e, sp, wp) { this.moveTableResize(e, sp, wp); },
+  end: function () { this.endTableResize(); },
+  cancel: function (d) { this.cancelTableResize(d); },
+  holds: function (d, id) { return d.tableId === id; }
+});

@@ -183,7 +183,7 @@ VT.Attach = {
   clientToWorld: function (pt) {
     var app = VT.app, r = app.svg.getBoundingClientRect(), cam = app.camera;
     if (!pt) pt = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    return { x: (pt.x - r.left - cam.x) / cam.k, y: (pt.y - r.top - cam.y) / cam.k };
+    return VT.toWorld(cam, { x: pt.x - r.left, y: pt.y - r.top });
   },
 
   imageSize: function (file) {

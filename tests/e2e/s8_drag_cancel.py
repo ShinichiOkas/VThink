@@ -9,7 +9,7 @@ One person (Alice):
   2. reconnect (a line end dragged onto another box): Esc -> the end goes back; lock lost -> the same.
   3. bend (a segment handle of an orthogonal line): Esc -> no waypoints written; lock lost -> the same.
   4. table resize (a size handle): lock lost -> the old size comes back.
-  5. picture resize (a corner handle): lock lost -> the old size comes back.
+  5. picture resize (a corner handle), icon rotation (its handle): lock lost -> the old size / angle comes back.
   6. rectangle selection: pointercancel ends it like a release (what was inside stays selected).
   7. After every case Alice holds no lock and no gesture is open. No page errors.
 
@@ -207,6 +207,29 @@ def run():
         check(g1 == g0, f"the old size is back: {g0} / {g1}")
         idle(page, "after the lost picture resize")
         shot(page, "s8dc_05_resize")
+
+        step("5b. icon rotation, lock lost: the old angle comes back")
+        click_empty(page)
+        page.click("#btn-icons")
+        page.click('#icon-panel .ip-tab[data-cat="arrow"]')
+        page.click('#icon-panel .ip-item[data-icon="arrow_right"]')
+        page.click("#icon-panel .ip-close")
+        ic = page.evaluate("Object.values(VT.app.model.doc.nodes).find(n => n.type === 'icon').id")
+        page.evaluate("id => { VT.app.sel.only('node', id); VT.app.requestRender(); }", ic)
+        rot0 = page.evaluate("id => VT.app.model.doc.nodes[id].rot || 0", ic)
+        h = center_of(page, f'.node[data-node-id="{ic}"] .rot-handle')
+        check(h is not None, "the rotation handle is there")
+        bi = box(page, ic)
+        page.mouse.move(h["x"], h["y"])
+        page.mouse.down()
+        page.mouse.move(bi["cx"] + 120, bi["cy"], steps=10)
+        check(page.evaluate("() => VT.app.interaction.mode") == "rotate", "a rotation is under way")
+        check(page.evaluate("id => VT.app.model.doc.nodes[id].rot || 0", ic) != rot0, "the icon turned while dragging")
+        lose_lock(page, ic)
+        page.mouse.up()
+        quiet(page, 150)
+        check(page.evaluate("id => VT.app.model.doc.nodes[id].rot || 0", ic) == rot0, "the old angle is back")
+        idle(page, "after the lost rotation")
 
         step("6. rectangle selection, pointercancel: ends like a release")
         click_empty(page)
