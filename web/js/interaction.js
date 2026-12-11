@@ -138,6 +138,7 @@ VT.Interaction.prototype.onDown = function (e) {
   }
   e.preventDefault();
   app.history.mark(); // one pointer gesture = one undo step
+  this.undoBase = app.history.depth(); // a drag stopped without finishing takes its step off again (cancel)
   var sp = this.screenPt(e), wp = this.toWorld(sp);
   this.svg.setPointerCapture(e.pointerId);
 
@@ -381,6 +382,8 @@ VT.Interaction.prototype.startLinkFrom = function (id, clientX, clientY) {
   var app = this.app;
   if (this.mode) return;
   if (app.deniedByLock(id)) return;
+  app.history.mark();
+  this.undoBase = app.history.depth();
   this.mode = 'link';
   this.drag = { sourceId: id, startScreen: this.screenPt({ clientX: clientX, clientY: clientY }), moved: true, sticky: true };
   app.sel.only('node', id);
@@ -389,7 +392,10 @@ VT.Interaction.prototype.startLinkFrom = function (id, clientX, clientY) {
 };
 
 // Stop the current gesture without finishing it (Esc, pointercancel, lost a lock race): the mode's cancel puts back what
-// the drag changed. The pointer stays captured until it is released; onUp then sees no mode and does nothing.
+// the drag changed, and the undo step of the drag (its writes and their putting back) is taken off the undo stack, so the
+// next Ctrl+Z goes to the step before the drag. Not when the drag left something changed (d.leftBehind: a box of a move
+// lost to someone else stays where it was): that step stays. The pointer stays captured until it is released; onUp then
+// sees no mode and does nothing.
 VT.Interaction.prototype.cancel = function () {
   var d = this.drag, mode = this.mode;
   this.mode = null;
@@ -403,6 +409,8 @@ VT.Interaction.prototype.cancel = function () {
   this.app.ui.dropInnerId = null;
   var M = VT.Interaction.modes[mode];
   if (M && M.cancel && d) M.cancel.call(this, d);
+  if (!(d && d.leftBehind)) this.app.history.drop(this.undoBase);
+  this.undoBase = null;
   this.app.requestRender();
 };
 
@@ -906,6 +914,7 @@ VT.Interaction.defineMode('move', {
     d.group = d.group.filter(function (g) { return g.id !== id; });
     if (d.mv) d.mv.top = d.mv.top.filter(function (x) { return x !== id; });
     if (d.group.length === before) return false;
+    if (d.moved) d.leftBehind = true; // that box stays where the drag had put it: the drag's undo step stays (cancel)
     if (!d.group.length) this.cancel();
     return true;
   }

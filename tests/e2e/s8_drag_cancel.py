@@ -57,6 +57,10 @@ def pointercancel(page, x, y):
     quiet(page, 100)
 
 
+def depth(page):
+    return page.evaluate("() => VT.app.history.um.undoStack.length")
+
+
 def center_of(page, sel):
     return page.evaluate("""s => { const e = document.querySelector(s); if (!e) return null;
         const r = e.getBoundingClientRect(); return {x: r.x + r.width / 2, y: r.y + r.height / 2}; }""", sel)
@@ -224,6 +228,51 @@ def run():
         check(page.evaluate("() => !document.querySelector('.ctx-menu, #ctxmenu, .context-menu')"), "no menu opened")
         idle(page, "after Esc during a pan")
 
+        step("1i. a stopped move leaves no undo step: the first Ctrl+Z after it takes back the move before")
+        click_empty(page)
+        u = make_box(page, 300, 650, "box U")
+        click_empty(page)
+
+        def drag(nid, dx, dy, stop=None):
+            ru = box(page, nid)
+            page.mouse.move(ru["cx"], ru["cy"])
+            page.mouse.down()
+            page.mouse.move(ru["cx"] + dx, ru["cy"] + dy, steps=5)
+            if stop == "esc":
+                page.keyboard.press("Escape")
+                quiet(page, 100)
+            elif stop == "cancel":
+                pointercancel(page, ru["cx"] + dx, ru["cy"] + dy)
+            page.mouse.up()
+            quiet(page, 150)
+
+        u0 = N(page, u)
+        drag(u, 60, 0)
+        u1 = N(page, u)
+        check(u1["x"] > u0["x"] + 30, f"the first move moved it: {u0} -> {u1}")
+        for how in ("esc", "cancel"):
+            n_steps = depth(page)
+            drag(u, 0, 60, how)
+            check(N(page, u) == u1, f"{how}: the box is back after the stopped move: {u1} / {N(page, u)}")
+            check(depth(page) == n_steps, f"{how}: no undo step was added: {n_steps} -> {depth(page)}")
+        page.keyboard.press("Control+z")
+        quiet(page, 150)
+        check(N(page, u) == u0, f"the first Ctrl+Z takes back the move before: {u0} / {N(page, u)}")
+        page.keyboard.press("Control+y")
+        quiet(page, 150)
+        check(N(page, u) == u1, f"Ctrl+Y does it again: {u1} / {N(page, u)}")
+        drag(u, 0, 40, "esc")
+        drag(u, 0, -50)
+        u2 = N(page, u)
+        check(u2["y"] < u1["y"] - 20, f"a new move after the stopped one moved it: {u1} -> {u2}")
+        page.keyboard.press("Control+z")
+        quiet(page, 150)
+        check(N(page, u) == u1, f"Ctrl+Z takes back only the new move: {u1} / {N(page, u)}")
+        page.keyboard.press("Control+z")
+        quiet(page, 150)
+        check(N(page, u) == u0, f"the next Ctrl+Z takes back the first move: {u0} / {N(page, u)}")
+        idle(page, "after the undo of moves around stopped ones")
+
         step("2. reconnect: Esc and lock lost put the end back")
         b = make_box(page, 650, 300, "box B")
         c = make_box(page, 650, 520, "box C")
@@ -274,6 +323,7 @@ def run():
         tid = create_table(page, 250, 520)
         page.evaluate("id => { VT.app.sel.only('node', id); VT.app.requestRender(); }", tid)
         t0 = N(page, tid)
+        n_steps = depth(page)
         h = center_of(page, '.tb-rzh[data-handle="se"]')
         check(h is not None, "the size handle is there")
         page.mouse.move(h["x"], h["y"])
@@ -288,6 +338,7 @@ def run():
         quiet(page, 150)
         t1 = N(page, tid)
         check(t1 == t0, f"the old size is back: {t0} / {t1}")
+        check(depth(page) == n_steps, f"no undo step was added: {n_steps} -> {depth(page)}")
         idle(page, "after the lost table resize")
 
         step("4b. table resize, Esc: the old size comes back")
@@ -307,6 +358,7 @@ def run():
 
         step("4c. column width, Esc: the old width comes back")
         cw0 = page.evaluate("id => JSON.stringify(VT.app.model.doc.nodes[id]._g.cw)", tid)
+        n_steps = depth(page)
         hc = center_of(page, '[data-tb="cres"][data-idx="2"]')
         check(hc is not None, "a column boundary is there")
         page.mouse.move(hc["x"], hc["y"])
@@ -319,6 +371,7 @@ def run():
         page.mouse.up()
         quiet(page, 150)
         check(page.evaluate("id => JSON.stringify(VT.app.model.doc.nodes[id]._g.cw)", tid) == cw0, "the old width is back")
+        check(depth(page) == n_steps, f"no undo step was added: {n_steps} -> {depth(page)}")
         idle(page, "after Esc during a column resize")
 
         step("5. picture resize, lock lost: the old size comes back")
