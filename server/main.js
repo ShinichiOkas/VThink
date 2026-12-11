@@ -250,7 +250,8 @@ function handleHttp(req, res) {
   if (p === '/') { res.writeHead(302, { Location: '/s/' + opts.sheet }); res.end(); return; }
   if (p === '/api/ping') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify(Object.assign(pingBody(), { hostPage: true })));
+    // host page only (the share listener answers pingBody() alone): the saves (changes received, sheets not on disk yet, failing saves)
+    res.end(JSON.stringify(Object.assign(pingBody(), { hostPage: true, save: store.saveState() })));
     return;
   }
   if (p === '/vendor/yjs.js') {
