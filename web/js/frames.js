@@ -91,7 +91,7 @@ VT.installFrames = function (app) {
     app.ui.marquee = null;
   }
   function scr(e) { var r = svg.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
-  function world(p) { var c = app.camera; return { x: (p.x - c.x) / c.k, y: (p.y - c.y) / c.k }; }
+  function world(p) { return VT.toWorld(app.camera, p); }
 
   svg.addEventListener('pointerdown', function (e) {
     if (!armed || e.button !== 0) return;

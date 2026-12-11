@@ -219,11 +219,11 @@ VT.ImageGroup = (function () {
   IG.updateButton = function () {
     var ids = app.sel.nodeIds(), n = ids.length === 1 ? nodes()[ids[0]] : null;
     if (!n || n.type !== 'image' || app.editor.isEditing() || app.presence.lockedByOther(n.id) || (app.interaction && app.interaction.mode === 'resize')) { btn.style.display = 'none'; return; }
-    var cam = app.camera, y = cam.y + n.y * cam.k - 30;
+    var at = VT.toScreen(app.camera, n), y = at.y - 30;
     btn.setAttribute('data-node-id', n.id);
     btn.style.display = 'block';
-    btn.style.left = Math.max(4, cam.x + n.x * cam.k) + 'px';
-    btn.style.top = (y < 50 ? cam.y + n.y * cam.k + 6 : y) + 'px';
+    btn.style.left = Math.max(4, at.x) + 'px';
+    btn.style.top = (y < 50 ? at.y + 6 : y) + 'px';
   };
   app.afterRender(IG.updateButton);
 

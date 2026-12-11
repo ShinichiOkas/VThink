@@ -120,8 +120,9 @@ VT.Editor.prototype.positionEdge = function () {
   var cam = this.app.camera, T = VT.Text, s = this.ta.style;
   var b = VT.Geo.labelBox(p, this.ta.value);
   var w = b.w + 16, h = b.h + 6; // room for the caret and the border
-  s.left = ((b.cx - w / 2) * cam.k + cam.x) + 'px';
-  s.top = ((b.cy - h / 2) * cam.k + cam.y) + 'px';
+  var at = VT.toScreen(cam, { x: b.cx - w / 2, y: b.cy - h / 2 });
+  s.left = at.x + 'px';
+  s.top = at.y + 'px';
   s.width = (w * cam.k) + 'px';
   s.height = (h * cam.k) + 'px';
   s.fontSize = (T.FONT_SIZE * cam.k) + 'px';
@@ -159,8 +160,9 @@ VT.Editor.prototype.position = function () {
   s.overflow = '';
   if (n.type === 'cell') { // a table cell: the textarea covers the cell, text from the top left
     s.textAlign = 'left';
-    s.left = (n.x * cam.k + cam.x) + 'px';
-    s.top = (n.y * cam.k + cam.y) + 'px';
+    var atc = VT.toScreen(cam, n);
+    s.left = atc.x + 'px';
+    s.top = atc.y + 'px';
     s.width = (n.w * cam.k) + 'px';
     s.height = (n.h * cam.k) + 'px';
     s.fontSize = (T.FONT_SIZE * cam.k) + 'px';
@@ -170,8 +172,9 @@ VT.Editor.prototype.position = function () {
   }
   if (n.type === 'table') { // the table's name on its title bar
     s.textAlign = 'left';
-    s.left = ((n.x + 22) * cam.k + cam.x) + 'px';
-    s.top = (n.y * cam.k + cam.y) + 'px';
+    var att = VT.toScreen(cam, { x: n.x + 22, y: n.y });
+    s.left = att.x + 'px';
+    s.top = att.y + 'px';
     s.width = (Math.max(140, Math.min(n.w - 26, 320)) * cam.k) + 'px';
     s.height = (VT.Table.GRIP_H * cam.k) + 'px';
     s.fontSize = (13 * cam.k) + 'px';
@@ -182,8 +185,9 @@ VT.Editor.prototype.position = function () {
   if (n.type === 'group') { // the title strip of a group
     var tw = Math.max(160, Math.min(n.w, 320));
     var gx = n.tpos === 'center' ? n.x + Math.max(0, n.w - tw) / 2 : n.x; // title position of a frame: left (default) or middle
-    s.left = (gx * cam.k + cam.x) + 'px';
-    s.top = (n.y * cam.k + cam.y) + 'px';
+    var atg = VT.toScreen(cam, { x: gx, y: n.y });
+    s.left = atg.x + 'px';
+    s.top = atg.y + 'px';
     s.width = (tw * cam.k) + 'px';
     s.height = (VT.Groups.TITLE_H * cam.k) + 'px';
     s.fontSize = (13 * cam.k) + 'px';
@@ -198,8 +202,9 @@ VT.Editor.prototype.position = function () {
     var kst = T.styleOf(content), r = kind.editor(n, this.field, content, kst);
     T.applyTo(this.ta, kst, cam.k);
     s.textAlign = r.align || '';
-    s.left = (r.x * cam.k + cam.x) + 'px';
-    s.top = (r.y * cam.k + cam.y) + 'px';
+    var atk = VT.toScreen(cam, r);
+    s.left = atk.x + 'px';
+    s.top = atk.y + 'px';
     s.width = (r.w * cam.k) + 'px';
     s.height = (r.h * cam.k) + 'px';
     s.fontSize = (r.size * cam.k) + 'px';
@@ -222,8 +227,9 @@ VT.Editor.prototype.position = function () {
       ey = Math.max(0, rm.h - n.h);
     } else { ex = Math.max(0, rm.w + 8 - n.w); ey = Math.max(0, rm.h - n.h); }
   }
-  s.left = ((n.x - ex / 2) * cam.k + cam.x) + 'px';
-  s.top = ((n.y - ey / 2) * cam.k + cam.y) + 'px';
+  var atn = VT.toScreen(cam, { x: n.x - ex / 2, y: n.y - ey / 2 });
+  s.left = atn.x + 'px';
+  s.top = atn.y + 'px';
   s.width = ((n.w + ex) * cam.k) + 'px';
   s.height = ((n.h + ey) * cam.k) + 'px';
   T.applyTo(this.ta, st, cam.k);

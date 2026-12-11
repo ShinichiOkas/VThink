@@ -63,10 +63,7 @@ VT.Interaction.prototype.screenPt = function (e) {
   return { x: e.clientX - r.left, y: e.clientY - r.top };
 };
 
-VT.Interaction.prototype.toWorld = function (p) {
-  var c = this.app.camera;
-  return { x: (p.x - c.x) / c.k, y: (p.y - c.y) / c.k };
-};
+VT.Interaction.prototype.toWorld = function (p) { return VT.toWorld(this.app.camera, p); };
 
 VT.Interaction.prototype.hit = function (target) {
   var t = target && target.closest ? target : null;

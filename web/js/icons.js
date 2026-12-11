@@ -238,7 +238,7 @@ VT.Icons = (function () {
   I.nextCenter = function () {
     var app = VT.app, r = app.svg.getBoundingClientRect(), cam = app.camera;
     var panel = document.getElementById('icon-panel'), pw = panel && panel.style.display !== 'none' ? panel.getBoundingClientRect().width : 0;
-    var cx = ((r.width - pw) / 2 - cam.x) / cam.k, cy = (r.height / 2 - cam.y) / cam.k, N = VT.app.model.doc.nodes;
+    var mid = VT.toWorld(cam, { x: (r.width - pw) / 2, y: r.height / 2 }), cx = mid.x, cy = mid.y, N = VT.app.model.doc.nodes;
     // slots of a 4-wide grid around the middle, in reading order: the first one no existing node (with its label) sits on
     var D = I.DEFAULT_SIZE, pitchX = D + 96, pitchY = D + 56, pick = null;
     for (var k = 0; k < 64 && !pick; k++) {
