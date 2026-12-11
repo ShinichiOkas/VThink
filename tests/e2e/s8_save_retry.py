@@ -38,6 +38,14 @@ def texts(page):
     return sorted(page.evaluate("() => Object.values(VT.app.model.doc.contents).map(c => c.text).filter(Boolean)"))
 
 
+def read_now(path):
+    """The file's bytes, or None while the server is replacing it (Windows refuses to open it for that moment)."""
+    try:
+        return path.read_bytes()
+    except PermissionError:
+        return None
+
+
 def wait_for(fn, what, timeout=30):
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -82,7 +90,7 @@ def run():
 
             step("the other program lets go: saved by itself (no further edit), the notice goes away")
             held.close(); held = None
-            wait_for(lambda: sheet_file.read_bytes() != before, "the file to be written again", timeout=60)
+            wait_for(lambda: read_now(sheet_file) not in (None, before), "the file to be written again", timeout=60)
             pa.wait_for_selector("#save-notice", state="detached", timeout=30000)
             check(True, "the notice is gone")
             shot(pa, "saved")
