@@ -6,6 +6,14 @@
                marked and the preview goes to its middle. B moved -> the end follows. The line gets a text -> the end sits on the
                border of the text's box; the text is removed -> the middle again. Reload: the same.
   2. FILE      保存（JSON）-> ファイルから開く on an empty sheet: the same lines, drawn at the same places.
+  3. RECONNECT the end handle of a line dragged onto another line / its text box and back onto a box; the line itself and a line that
+               hangs on it are no target (no loop); Esc puts it back; Ctrl+Z once.
+  4. FROM      a line drawn FROM a line: right click「線を引く…」, and the palette's 線 tool.
+  5. DELETE    the line with lines on it: they go too, one Ctrl+Z brings all back; the same for a box at its end.
+  6. COPY      Ctrl+C / Ctrl+V, 複製, the selection rectangle and 「選択部分を保存」 take lines on lines along, the copy hanging on the
+               copy; a part without the target leaves the line out.
+  7. TOGETHER  Bob sees it live; a curve bent by Alice: the line on it follows while she drags.
+  8. PLACES    inside a group, and on an image group (the line is in front of the picture).
 
 Run: .venv\\Scripts\\python tests/e2e/s9_edge_to_edge.py [section ...]     (free port + temp data dir)
 Screenshots: tests/e2e/out/s9edge_*.png
@@ -271,7 +279,241 @@ def sc_file(s):
     p2.context.close()
 
 
-SECTIONS = {"draw": sc_draw, "file": sc_file}
+# ---------- 3. an end of an existing line ----------
+def scene(s, sheet, name="Alice", **kw):
+    """A -> B, and two boxes below: (page, a, b, c, d, ab)"""
+    page = s.page(*VIEW, **kw)
+    join(page, s.host.sheet_url(sheet), name)
+    a, b, c, d = make_box(page, 220, 260, "A"), make_box(page, 820, 260, "B"), make_box(page, 420, 660, "C"), make_box(page, 860, 660, "D")
+    bb = by_id(page, b)
+    ab = link(page, a, bb["cx"], bb["cy"], "e")
+    page.mouse.click(1240, 840)
+    return page, a, b, c, d, ab
+
+
+def grab_end(page, eid, end, x, y, release=True):
+    """Select the line (a click off its middle) and drag its end handle to (x, y)."""
+    page.mouse.click(1240, 840)
+    page.mouse.click(*along(edge(page, eid), 0.4))
+    h = page.evaluate("""([id, end]) => { const c = document.querySelector(`#layer-edge-ends .edge-end[data-edge-id="${id}"][data-end="${end}"]`);
+        if (!c) return null; const r = c.getBoundingClientRect(); return {x: r.x + r.width / 2, y: r.y + r.height / 2}; }""", [eid, end])
+    check(h is not None, "the line's end handle is there")
+    page.mouse.move(h["x"], h["y"], steps=3)
+    page.mouse.down()
+    page.mouse.move((h["x"] + x) / 2, (h["y"] + y) / 2 + 20, steps=5)
+    page.mouse.move(x, y, steps=8)
+    if release:
+        page.mouse.up()
+
+
+def marked(page):
+    return page.evaluate("() => Array.from(document.querySelectorAll('.edge.drop-target')).map(g => g.getAttribute('data-edge-id'))")
+
+
+def sc_reconnect(s):
+    page, a, b, c, d, ab = scene(s, "reconnect")
+    step("3. the end of C -> D is dragged onto the line A -> B")
+    dd = by_id(page, d)
+    cd = link(page, c, dd["cx"], dd["cy"], "e")
+    grab_end(page, cd, "to", *along(edge(page, ab), 0.75), release=False)
+    check(marked(page) == [ab], "A -> B is marked as the target")
+    shot(page, "s9edge_3_reconnect")
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    check(raw(page, cd)["to"]["nodeId"] == d, "Esc: the end stays on D")
+    grab_end(page, cd, "to", *along(edge(page, ab), 0.75))
+    check_on_mid(page, cd, "to", ab, "reconnected")
+    page.keyboard.press("Control+z")
+    check(raw(page, cd)["to"]["nodeId"] == d, "one Ctrl+Z: back on D")
+    page.keyboard.press("Control+y")
+    check(raw(page, cd)["to"]["nodeId"] == ab, "Ctrl+Y: on the line again")
+    step("3. never a loop: A -> B cannot end on itself nor on the line that hangs on it")
+    before = raw(page, ab)
+    for target, f in ((cd, 0.5), (ab, 0.4)):
+        grab_end(page, ab, "to", *along(edge(page, target), f), release=False)
+        check(marked(page) == [], "it is not marked as a target")
+        page.mouse.up()
+        check(raw(page, ab) == before, "A -> B is unchanged")
+    step("3. onto a text box, and back onto a box")
+    set_label(page, ab, "テキスト")
+    check_on_label(page, cd, "to", ab, "the line got a text")
+    grab_end(page, cd, "to", dd["cx"], dd["cy"])
+    check(raw(page, cd)["to"]["nodeId"] == d, "back on D")
+    r = label_rect(page, ab)
+    grab_end(page, cd, "to", r["x"] + 8, r["y"] + 8, release=False)
+    check(marked(page) == [ab], "the text box is a target")
+    shot(page, "s9edge_3_text_target")
+    page.mouse.up()
+    check_on_label(page, cd, "to", ab, "dropped on the text box")
+    page.context.close()
+
+
+# ---------- 4. a line from a line ----------
+def sc_from(s):
+    page, a, b, c, d, ab = scene(s, "from")
+    step("4. right click on the line: 線を引く…, then a click on D")
+    before = set(edge_ids(page))
+    rclick(page, *along(edge(page, ab), 0.7))
+    choose(page, "link")
+    dd = by_id(page, d)
+    page.mouse.move(dd["cx"], dd["cy"], steps=8)
+    shot(page, "s9edge_4_from_line")
+    page.mouse.click(dd["cx"], dd["cy"])
+    new = (set(edge_ids(page)) - before).pop()
+    check(raw(page, new)["from"]["nodeId"] == ab and raw(page, new)["to"]["nodeId"] == d, "the line goes from the line to D")
+    check_on_mid(page, new, "from", ab, "from a line")
+    step("4. the 線 tool: the line is the source, the next click on empty space makes a box")
+    before, n0 = set(edge_ids(page)), len(nodes(page))
+    page.click('[data-tool="link"]')
+    page.mouse.click(*along(edge(page, ab), 0.2))
+    page.mouse.move(700, 480, steps=6)
+    page.mouse.click(620, 480)
+    wait_editor(page)
+    page.keyboard.type("E")
+    page.keyboard.press("Enter")
+    e2 = (set(edge_ids(page)) - before).pop()
+    check(len(nodes(page)) == n0 + 1 and raw(page, e2)["from"]["nodeId"] == ab, "a new box on a line from the line")
+    check_on_mid(page, e2, "from", ab, "from a line, with the tool")
+    page.context.close()
+
+
+# ---------- 5. delete and undo ----------
+def sc_delete(s):
+    page, a, b, c, d, ab = scene(s, "delete")
+    cx = link(page, c, *along(edge(page, ab), 0.3), "n")
+    page.mouse.click(1240, 840)
+    dx = link(page, d, *along(edge(page, cx), 0.3), "w")
+    page.mouse.click(1240, 840)
+    all3 = {k: raw(page, k) for k in (ab, cx, dx)}
+    step("5. Delete on the line A -> B takes the lines on it along; one Ctrl+Z brings all back")
+    page.mouse.click(*along(edge(page, ab), 0.2))
+    check(page.evaluate("VT.app.sel.edgeIds()") == [ab], "the line is selected")
+    page.keyboard.press("Delete")
+    check(edge_ids(page) == [] and len(nodes(page)) == 4, "all three lines are gone, the boxes stay")
+    page.keyboard.press("Control+z")
+    check({k: raw(page, k) for k in edge_ids(page)} == all3, "one Ctrl+Z: all three lines are back as they were")
+    check_on_mid(page, cx, "to", ab, "after the undo")
+    step("5. the same for a box at the end of the line")
+    bb = by_id(page, b)
+    page.mouse.click(bb["cx"], bb["cy"])
+    page.keyboard.press("Delete")
+    check(edge_ids(page) == [] and len(nodes(page)) == 3, "B and all three lines are gone")
+    page.keyboard.press("Control+z")
+    check({k: raw(page, k) for k in edge_ids(page)} == all3 and len(nodes(page)) == 4, "one Ctrl+Z: B and the lines are back")
+    page.context.close()
+
+
+# ---------- 6. copy, duplicate, a part ----------
+def sc_copy(s):
+    page, a, b, c, d, ab = scene(s, "copy", accept_downloads=True)
+    cx = link(page, c, *along(edge(page, ab), 0.3), "n")
+    page.mouse.click(1240, 840)
+    page.evaluate("() => { VT.app.camera.k = 0.5; VT.app.camera.x = 90; VT.app.camera.y = 0; VT.app.requestRender(); }")
+
+    def rect(x1, y1, x2, y2):
+        page.mouse.click(1240, 840)
+        drag(page, x1, y1, x2, y2)
+
+    def new_pair(old):
+        E = page.evaluate("() => JSON.parse(JSON.stringify(VT.app.model.doc.edges))")
+        new = {k: v for k, v in E.items() if k not in old}
+        check(len(new) == 2, f"two new lines ({len(new)})")
+        onto = [v for v in new.values() if v["to"]["nodeId"] in new]
+        check(len(onto) == 1 and onto[0]["from"]["nodeId"] not in (a, b, c, d), "the copied line hangs on the copied line")
+
+    step("6. the selection rectangle takes the line on a line; Ctrl+C / Ctrl+V")
+    rect(110, 70, 620, 380)
+    check(sorted(page.evaluate("VT.app.sel.edgeIds()")) == sorted([ab, cx]), "both lines are in the selection")
+    want = drawn(page)
+    page.keyboard.press("Control+c")
+    page.mouse.move(700, 450)
+    old = edge_ids(page)
+    page.keyboard.press("Control+v")
+    page.wait_for_function("() => Object.keys(VT.app.model.doc.nodes).length === 8")
+    new_pair(old)
+    shot(page, "s9edge_6_pasted")
+    page.keyboard.press("Control+z")
+    check(drawn(page) == want, "one Ctrl+Z: the copy is gone")
+    step("6. 複製")
+    rect(110, 70, 620, 380)
+    page.keyboard.press("Control+Shift+Enter")
+    page.wait_for_function("() => Object.keys(VT.app.model.doc.nodes).length === 8")
+    new_pair(old)
+    page.keyboard.press("Control+z")
+    step("6. a part: without B the line A -> B is not copied, and so not the one on it")
+    cc, aa = by_id(page, c), by_id(page, a)
+    page.mouse.click(1240, 840)
+    page.mouse.click(cc["cx"], cc["cy"])
+    page.keyboard.down("Shift")
+    page.mouse.click(aa["cx"], aa["cy"])
+    page.keyboard.up("Shift")
+    part = page.evaluate("() => VT.SaveLoad.snapshotPart(VT.app)")
+    check(len(part["nodes"]) == 2 and part["edges"] == [], "a part without the target line has no loose line")
+    rect(110, 70, 620, 380)
+    part = page.evaluate("() => { const p = VT.SaveLoad.snapshotPart(VT.app); delete p._hashes; return p; }")
+    check(len(part["edges"]) == 2, "the part with everything has both lines")
+    check(page.evaluate("p => VT.SaveLoad.parse(JSON.stringify(p)).dropped", part) == 0, "and is read back whole")
+    page.context.close()
+
+
+# ---------- 7. two people, a route being bent ----------
+def sc_together(s):
+    page, a, b, c, d, ab = scene(s, "together")
+    bob = s.page(*VIEW)
+    join(bob, s.host.sheet_url("together"), "Bob")
+    step("7. Bob sees the line on the line, moves B, and it follows on both pages")
+    cx = link(page, c, *along(edge(page, ab), 0.3), "n")
+    page.mouse.click(1240, 840)
+    bob.wait_for_function("id => !!VT.app.model.edge(id)", arg=cx)
+    check_on_mid(bob, cx, "to", ab, "Bob's page")
+    move_box(bob, b, 0, 120)
+    page.wait_for_function("([id, y]) => VT.app.model.node(id).y > y", arg=[b, 320])
+    check_on_mid(page, cx, "to", ab, "Alice's page after Bob's move")
+    check(drawn(page) == drawn(bob), "both pages draw the same")
+    step("7. Alice bends the curve: the line on it follows while she drags")
+    set_route(page, ab, "route-curve")
+    page.mouse.click(*along(edge(page, ab), 0.2))
+    e = edge(page, ab)
+    page.mouse.move(e["mx"], e["my"], steps=3)
+    page.mouse.down()
+    page.mouse.move(e["mx"] + 20, e["my"] - 130, steps=8)
+    check(raw(page, ab).get("waypoints") is None, "nothing is written while dragging")
+    check_on_mid(page, cx, "to", ab, "while the curve is bent", tol=1.5)
+    check(edge(page, cx)["y2"] < e["my"] - 60, "the end went along")
+    shot(page, "s9edge_7_bending")
+    page.mouse.up()
+    check_on_mid(page, cx, "to", ab, "after the bend", tol=1.5)
+    page.context.close()
+    bob.context.close()
+
+
+# ---------- 8. in a group, on a picture ----------
+def sc_places(s):
+    page, a, b, c, d, ab = scene(s, "places")
+    step("8. a group around A and B: its own line to the line inside, and C's line from outside")
+    aa, bb = by_id(page, a), by_id(page, b)
+    page.mouse.click(aa["cx"], aa["cy"])
+    page.keyboard.down("Shift")
+    page.mouse.click(bb["cx"], bb["cy"])
+    page.keyboard.up("Shift")
+    page.keyboard.press("Control+g")
+    page.mouse.click(1240, 840)
+    cx = link(page, c, *along(edge(page, ab), 0.3), "n")
+    page.mouse.click(1240, 840)
+    check_on_mid(page, cx, "to", ab, "a line inside a group")
+    shot(page, "s9edge_8_group")
+    step("8. an image group: a line between two boxes on the picture takes a line end (it is in front of the picture)")
+    page.evaluate("""() => { const m = VT.app.model;
+        m.apply({type: 'addNode', node: {id: 'pic', type: 'group', fixed: true, imgg: true, igo: true, parentId: 'root', contentId: 'cpic', x: 520, y: 380, w: 260, h: 220}, content: {id: 'cpic', text: 'pic', kind: 'image'}});
+        for (const [id, x] of [['p1', 530], ['p2', 690]]) m.apply({type: 'addNode', node: {id, parentId: 'pic', contentId: 'c' + id, x, y: 440, w: 80, h: 36}, content: {id: 'c' + id, text: id}});
+        m.apply({type: 'addEdge', edge: {id: 'pp', from: {nodeId: 'p1', anchor: 'auto'}, to: {nodeId: 'p2', anchor: 'auto'}}}); }""")
+    px = link(page, d, *along(edge(page, "pp"), 0.4), "w")
+    check(raw(page, px)["to"]["nodeId"] == "pp", f"the line on the picture took the end ({raw(page, px)['to']})")
+    page.context.close()
+
+
+SECTIONS = {"draw": sc_draw, "file": sc_file, "reconnect": sc_reconnect, "from": sc_from, "delete": sc_delete, "copy": sc_copy,
+            "together": sc_together, "places": sc_places}
 
 
 def run(words):
