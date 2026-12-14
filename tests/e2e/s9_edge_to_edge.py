@@ -14,6 +14,8 @@
                copy; a part without the target leaves the line out.
   7. TOGETHER  Bob sees it live; a curve bent by Alice: the line on it follows while she drags.
   8. PLACES    inside a group, and on an image group (the line is in front of the picture).
+  9. GUEST     Bob joins through the shared link: he sees the line on the line, draws one himself, and the host sees it.
+ 10. UML       UML heads (triangle, diamond, open) at an end on a line's middle / text box; a line end on a cell of a table is unchanged.
 
 Run: .venv\\Scripts\\python tests/e2e/s9_edge_to_edge.py [section ...]     (free port + temp data dir)
 Screenshots: tests/e2e/out/s9edge_*.png
@@ -31,6 +33,7 @@ for _s in (sys.stdout, sys.stderr):  # Japanese messages on a cp932 console
 
 from host import join, reload
 from lib import check, session, shot, step, wait_page_saved
+from s6_invite import start_via_ui
 from stage1_smoke import drag, edges, handle_center, node_by_text, nodes, on_border, wait_editor
 from ux_menu_groups import choose, rclick
 
@@ -512,12 +515,59 @@ def sc_places(s):
     page.context.close()
 
 
+# ---------- 9. a guest through the shared link ----------
+def sc_guest(s):
+    page, a, b, c, d, ab = scene(s, "guest")
+    cx = link(page, c, *along(edge(page, ab), 0.3), "n")
+    page.mouse.click(1240, 840)
+    step("9. Alice shares; Bob, a guest, sees the line on the line and draws one himself")
+    url = start_via_ui(page)
+    page.click("#share-close-on")
+    bob = s.page(*VIEW)
+    join(bob, url, "Bob")
+    check(bob.locator("#guest-badge").is_visible(), "Bob is a guest")
+    bob.wait_for_function("id => !!VT.app.model.edge(id)", arg=cx)
+    bob.evaluate("() => { VT.app.camera.k = 1; VT.app.camera.x = 0; VT.app.camera.y = 0; VT.app.requestRender(); }")
+    check_on_mid(bob, cx, "to", ab, "the guest's page")
+    dx = link(bob, d, *along(edge(bob, ab), 0.7), "n")
+    check_on_mid(bob, dx, "to", ab, "the guest's own line")
+    page.wait_for_function("id => !!VT.app.model.edge(id)", arg=dx)
+    check_on_mid(page, dx, "to", ab, "the guest's line on the host's page")
+    page.context.close()
+    bob.context.close()
+
+
+# ---------- 10. UML heads, a table cell ----------
+def sc_uml(s):
+    page, a, b, c, d, ab = scene(s, "uml")
+    step("10. UML heads at an end on a line: on its middle, then on its text box")
+    cx = link(page, c, *along(edge(page, ab), 0.3), "n")
+    page.mouse.click(1240, 840)
+    dx = link(page, d, *along(edge(page, cx), 0.3), "w")
+    page.mouse.click(1240, 840)
+    page.evaluate("([c, d]) => { VT.app.setEdgeAttr([c], {style: 'dashed', dir: 'forward', toHead: 'triangle'}); VT.app.setEdgeAttr([d], {dir: 'forward', toHead: 'diamondfill', width: 4}); }", [cx, dx])
+    check_on_mid(page, cx, "to", ab, "a triangle on the middle")
+    check_on_mid(page, dx, "to", cx, "a diamond on the middle")
+    check(page.evaluate("id => document.querySelector(`.edge[data-edge-id=\"${id}\"]`).getAttribute('data-to-head')", cx) == "triangle", "the triangle is drawn")
+    shot(page, "s9edge_10_uml_mid")
+    set_label(page, ab, "関連クラス")
+    check_on_label(page, cx, "to", ab, "a triangle on the text box")
+    shot(page, "s9edge_10_uml_label")
+    step("10. a line from a cell of a table ends on the line too")
+    page.evaluate("""() => VT.app.model.apply({type: 'addTable', node: {id: 'tb', contentId: 'ctb', x: 120, y: 420}, content: {id: 'ctb', text: 'T'}, rows: ['r1', 'r2'], cols: ['k1', 'k2']})""")
+    page.evaluate("ab => VT.app.model.apply({type: 'addEdge', edge: {id: 'tx', from: {nodeId: 'tb#x:r1|k2', anchor: 'auto'}, to: {nodeId: ab, anchor: 'auto'}}})", ab)
+    check_on_label(page, "tx", "to", ab, "from a cell")
+    r = page.evaluate("() => { const g = document.querySelector('.edge[data-edge-id=\"tx\"]'); return [g._hit.getAttribute('points').split(' ')[0], g._line.getAttribute('points').split(' ')[0]]; }")
+    check(r[0] == r[1], "the cell's end stays clickable up to the cell")
+    page.context.close()
+
+
 SECTIONS = {"draw": sc_draw, "file": sc_file, "reconnect": sc_reconnect, "from": sc_from, "delete": sc_delete, "copy": sc_copy,
-            "together": sc_together, "places": sc_places}
+            "together": sc_together, "places": sc_places, "guest": sc_guest, "uml": sc_uml}
 
 
 def run(words):
-    with session("s9edge") as s:
+    with session("s9edge", host_args=["--share-bind", "127.0.0.1", "--share-grace-ms", "1500", "--share-watch-ms", "300", "--share-live-ms", "800", "--share-test"]) as s:
         for name, fn in SECTIONS.items():
             if not words or name in words:
                 fn(s)
