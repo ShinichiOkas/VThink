@@ -80,7 +80,7 @@ VT.EdgeHeads = (function () {
   // -> {d, fill: 'paper' | 'ink' | 'line', sw, trim}. A filled / hollow shape is opaque and lies ON the line, so the line only has
   // to stop somewhere under it (trim): the two always meet, whatever the line does behind the shape.
   function shape(name, tip, u, w, scale) {
-    var L = lengthOf(name, w) * scale, sw = outline(w), hw;
+    var L = lengthOf(name, w) * scale, sw = Math.max(1, outline(w) * scale), hw; // a shape made small for want of room gets a thinner outline too, or it would fill up
     function at(back, side) { return (tip.x - u.x * back - u.y * side) + ',' + (tip.y - u.y * back + u.x * side); }
     // how far a mitred corner of half angle atan(tan) sticks out beyond its point
     function miter(tan) { return sw / 2 * Math.sqrt(1 + 1 / (tan * tan)); }
