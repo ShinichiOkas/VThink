@@ -152,7 +152,7 @@ VT.Inner = (function () {
     ['from', 'to'].forEach(function (end) {
       var en = e[end];
       if (!en || !en.anchorId) return;
-      var other = e[end === 'from' ? 'to' : 'from'], a = model.node(en.nodeId), b = other && model.node(other.nodeId);
+      var other = e[end === 'from' ? 'to' : 'from'], a = model.node(en.nodeId), b = other && model.endBox(other.nodeId);
       var at = a && attach(model, a, en.anchorId, b || null);
       out[end] = at ? { nodeId: en.nodeId, anchor: at.anchor, t: at.t, anchorId: en.anchorId } : { nodeId: en.nodeId, anchor: 'auto' };
     });

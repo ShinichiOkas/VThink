@@ -42,7 +42,7 @@ VT.View.prototype.render = function (app) {
   this.svg.style.backgroundPosition = cam.x + 'px ' + cam.y + 'px';
   this.renderGroups(model, ui, cam);
   this.renderTables(model, ui, cam); // stage 5: tableview.js
-  this.renderEdges(model, ui);
+  this.renderEdges(model, ui, cam);
   this.renderNodes(model, ui, cam);
   if (VT.ImageGroup) VT.ImageGroup.render(this, model, ui, cam); // the pictures of image groups (below the groups); after the nodes: it also keeps their pictures at the back
   this.renderEdgeEnds(model, ui, cam);
@@ -339,7 +339,7 @@ VT.View.prototype.layoutLabel = function (label, text, n, st, content) {
   VT.TextRenderers.of(VT.Kinds.get(n)).layout(this, label, text, n, st, content);
 };
 
-VT.View.prototype.renderEdges = function (model, ui) {
+VT.View.prototype.renderEdges = function (model, ui, cam) {
   var edges = model.doc.edges, seen = {};
   for (var id in edges) {
     var e = VT.View.edgeFor(ui, edges[id]);
@@ -368,18 +368,22 @@ VT.View.prototype.renderEdges = function (model, ui) {
     if (lk) cls += ' locked';
     if (ui.editingEdgeId === id) cls += ' editing';
     if (ui.reconnect && ui.reconnect.edgeId === id) cls += ' reconnecting'; // its end is being dragged elsewhere
+    if (ui.dropTargetId === id && !model.node(id)) cls += ' drop-target'; // a line end is being dropped on this line
     g.setAttribute('class', cls);
     var tip = lk ? lk.name + (lk.kind === 'reconnect' ? ' さんが付け替え中（操作できません）' : lk.kind === 'bend' ? ' さんが経路を調整中（操作できません）' : ' さんがラベルを編集中（操作できません）') : '';
     if (g._title.textContent !== tip) g._title.textContent = tip;
     var pa = VT.Geo.pointsAttr(p.pts);
     g._line.setAttribute('points', pa);
-    g._hit.setAttribute('points', pa);
+    // an end on another line leaves the middle of that line clickable (its text is written with a double click there)
+    var onF = !model.node(e.from.nodeId), onT = !model.node(e.to.nodeId);
+    g._hit.setAttribute('points', onF || onT ? VT.Geo.pointsAttr(VT.Geo.trimPath(p.pts, onF ? 10 : 0, onT ? 10 : 0)) : pa);
     var w = VT.View.edgeWidth(e), dir = VT.EdgeKinds.attr(e, 'dir') || 'forward', s = VT.View.arrowSize(w);
     var hasTo = dir === 'forward' || dir === 'both', hasFrom = dir === 'backward' || dir === 'both';
     g._stroke.setAttribute('points', VT.Geo.pointsAttr(VT.Geo.trimPath(p.pts, hasFrom ? s * 0.8 : 0, hasTo ? s * 0.8 : 0)));
     this.renderEdgeStyle(g, e, w, !!ui.selection.edges[id]);
     this.renderArrow(g._arrow, p, dir, w);
     this.renderEdgeLabel(g, p, e.label || '');
+    this.renderEdgeSpot(g, p, cls.indexOf(' drop-target') > 0 && !e.label, cam.k);
     var ek = VT.EdgeKinds.get(e);
     g.setAttribute('data-kind', ek.name);
     if (ek.render) ek.render(this, g, e, p, model); // an edge kind's own extra drawing (none for the base line)
@@ -555,6 +559,14 @@ VT.View.prototype.renderEdgeLabel = function (g, p, text) {
     g._label = text;
   }
   for (var j = 0; j < t.childNodes.length; j++) t.childNodes[j].setAttribute('x', b.w / 2);
+};
+
+// While a line end is dropped on this line: the dot in its middle, where the end will sit (a line with a text has its text's box marked).
+VT.View.prototype.renderEdgeSpot = function (g, p, on, k) {
+  if (!on) { if (g._spot) { g.removeChild(g._spot); g._spot = null; } return; }
+  if (!g._spot) g._spot = this.el('circle', { 'class': 'edge-spot' }, g);
+  g._spot.setAttribute('cx', p.mx); g._spot.setAttribute('cy', p.my);
+  g._spot.setAttribute('r', 8 / k); g._spot.setAttribute('stroke-width', 1.5 / k);
 };
 
 VT.View.prototype.renderGuides = function (ui, cam) {

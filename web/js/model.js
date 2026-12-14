@@ -13,6 +13,9 @@
 //             Avatars (spec 3.3) = several nodes with the same contentId.
 //   contents: Y.Map<id, Y.Map{id, text}>   (shared by avatar nodes in later stages)
 //   edges:    Y.Map<id, Y.Map{id, from:{nodeId, anchor, t?}, to:{nodeId, anchor, t?}, label, dir}>
+//             nodeId: what the end is attached to: a box / group / table, a part of a table (table.js), or ANOTHER LINE (its id in
+//             `edges`; a box wins when both have the id): the end then sits on the middle of that line as drawn, or on the border
+//             of its text's box when it has a text (VT.Geo.edgeBox). Never a loop (a line on itself, A on B on A): see loops().
 //             anchor: 'auto' | 'n' | 'e' | 's' | 'w';  t (0..1, only with n/e/s/w; missing = the midpoint) = the position along that side
 //             route:  'straight' (missing; today's line) | 'ortho' (horizontal / vertical segments only, route.js) | 'curve' (smooth Bezier, route.js);
 //             waypoints: [{x, y}, ...] absolute world points a hand-bent ortho route / a curve goes through (missing = automatic route)
@@ -39,6 +42,28 @@ VT.UNTRACKED = { local: true, untracked: true };
 VT.newId = function (prefix) {
   var r = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
   return (prefix || 'id') + '_' + r;
+};
+
+// The lines that hang on a set of boxes, directly or through other lines of the result. edges: {id: {from, to, ...}};
+// has(end): is this end ({nodeId, ...}) on a box of the set? A line is in when each of its ends is on such a box or on a line
+// that is in. Lines in a loop (A on B on A) hang on nothing: out. Returns the ids, a line always after the lines it hangs on.
+VT.linesWithin = function (edges, has) {
+  var own = Object.prototype.hasOwnProperty, wait = Object.create(null), users = Object.create(null), out = [];
+  Object.keys(edges).forEach(function (id) {
+    var e = edges[id], on = [], ok = !!e && [e.from, e.to].every(function (end) {
+      if (!end || typeof end !== 'object' || typeof end.nodeId !== 'string') return false;
+      if (has(end)) return true;
+      if (!own.call(edges, end.nodeId)) return false;
+      on.push(end.nodeId);
+      return true;
+    });
+    if (!ok) return;
+    if (!on.length) { out.push(id); return; }
+    wait[id] = on.length;
+    on.forEach(function (t) { (users[t] = users[t] || []).push(id); });
+  });
+  for (var i = 0; i < out.length; i++) (users[out[i]] || []).forEach(function (u) { if (--wait[u] === 0) out.push(u); });
+  return out;
 };
 
 VT.emptyDoc = function () {
@@ -109,6 +134,8 @@ VT.Model.prototype.normalize = function () {
 
 // A line whose box (or table row / column / cell) is gone is left out of the mirror (it stays in the document):
 // it is not drawn, selected or laid out. After the tables are derived (a part counts while its row / column exists).
+// The same for a line on a line that is gone or left out, and for lines that ended up in a loop (two people attached two
+// lines to each other at the same moment): every client leaves out the same ones.
 VT.Model.prototype.dropLooseEdges = function () {
   var nodes = this.doc.nodes, edges = this.doc.edges, T = VT.Table, own = Object.prototype.hasOwnProperty;
   function ok(end) {
@@ -121,7 +148,9 @@ VT.Model.prototype.dropLooseEdges = function () {
     if (p.kind === 'col') return own.call(g.ci, p.colId);
     return own.call(g.ri, p.rowId) && own.call(g.ci, p.colId);
   }
-  for (var eid in edges) if (!edges[eid] || !ok(edges[eid].from) || !ok(edges[eid].to)) delete edges[eid];
+  var live = Object.create(null);
+  VT.linesWithin(edges, ok).forEach(function (id) { live[id] = true; });
+  for (var eid in edges) if (!live[eid]) delete edges[eid];
 };
 
 // Smooth switch (stage 4): when a group's layout kind/params change (here or by someone
@@ -173,6 +202,9 @@ VT.Model.prototype.emit = function (op) {
 // A node, or (stage 5) a derived part of a table: row / column / cell (see table.js).
 VT.Model.prototype.node = function (id) { return this.doc.nodes[id] || this.doc.parts[id]; };
 VT.Model.prototype.edge = function (id) { return this.doc.edges[id]; };
+// What a line end is attached to, as a rectangle {x, y, w, h}: a box / table part, or the spot on another line (VT.Geo.edgeBox:
+// its text's box, or a point). undefined / null when there is none. node() itself never answers for a line.
+VT.Model.prototype.endBox = function (id) { return this.node(id) || (this.doc.edges[id] ? VT.Geo.edgeBox(this, id) : null); };
 VT.Model.prototype.textOf = function (nodeId) {
   var n = this.node(nodeId);
   if (!n || !n.contentId) return '';
@@ -201,10 +233,11 @@ VT.toYMap = toYMap;
 //   {type:'updateNode', id, patch}         patch: any of x,y,w,h,parentId
 //   {type:'setText', contentId, text}
 //   {type:'removeNode', id}                also removes its edges and orphaned content
-//   {type:'addEdge', edge}
+//                                         (and the lines on those lines)
+//   {type:'addEdge', edge}                 its ends must exist (a box, a table part, another line)
 //   {type:'updateEdge', id, patch}         patch: any of label, dir, from, to
-//   {type:'reconnectEdge', id, end:'from'|'to', nodeId, anchor}   move one end onto another box / anchor
-//   {type:'removeEdge', id}
+//   {type:'reconnectEdge', id, end:'from'|'to', nodeId, anchor}   move one end onto another box / anchor / line (never a loop)
+//   {type:'removeEdge', id}                also removes the lines on it
 //   {type:'clear'}
 //   {type:'updateContent', id, patch}      text styling of a content (null value = delete the key)
 //   {type:'addContent', content}           (stage 3) a new content, e.g. when an avatar is unlinked
@@ -261,10 +294,7 @@ VT.Model.prototype.applyOne = function (op) {
         if (!N.has(op.id)) return;
         var n = N.get(op.id).toJSON();
         N.delete(op.id);
-        E.forEach(function (ye, eid) { // lines on the node, or (a table) on any row / column / cell of it
-          var f = ye.get('from'), t = ye.get('to');
-          if ((f && VT.Table.baseId(f.nodeId) === op.id) || (t && VT.Table.baseId(t.nodeId) === op.id)) E.delete(eid);
-        });
+        self.removeEdgesOn(function (nid) { return VT.Table.baseId(nid) === op.id; }); // lines on the node, or (a table) on any row / column / cell of it
         if (n && n.type === 'table') { // the cells' contents go with the table
           for (var ck in (n.cells || {})) C.delete(n.cells[ck]);
         }
@@ -276,7 +306,8 @@ VT.Model.prototype.applyOne = function (op) {
         break;
       }
       case 'addEdge':
-        if (!self.hasNode(op.edge.from.nodeId) || !self.hasNode(op.edge.to.nodeId)) return;
+        if (!self.hasTarget(op.edge.from.nodeId) || !self.hasTarget(op.edge.to.nodeId)) return;
+        if (self.loops(op.edge.id, op.edge.from.nodeId) || self.loops(op.edge.id, op.edge.to.nodeId)) return;
         // a derived edge kind (type) supplies its own default direction, so `dir` is not stamped on it
         E.set(op.edge.id, toYMap(Object.assign(op.edge.type ? { label: '' } : { label: '', dir: 'forward' }, op.edge)));
         break;
@@ -295,7 +326,7 @@ VT.Model.prototype.applyOne = function (op) {
         // anchorId (S7 inner nodes, inner.js): the end sits on a RANGE of the node's text (the range's id); then no side / t of its own
         var aid = typeof op.anchorId === 'string' && /^[a-z0-9]{3,12}$/.test(op.anchorId) ? op.anchorId : null;
         if (aid) { anc = 'auto'; tt = null; }
-        if (!op.nodeId || !self.hasNode(op.nodeId)) return;
+        if (!op.nodeId || !self.hasTarget(op.nodeId) || self.loops(op.id, op.nodeId)) return;
         if (other && other.nodeId === op.nodeId) return; // no loop onto the other end's own box
         if (cur && cur.nodeId === op.nodeId && (cur.anchor || 'auto') === anc && (cur.t == null ? null : cur.t) === tt && (cur.anchorId || null) === aid) return; // nothing changes
         var nend = tt === null ? { nodeId: op.nodeId, anchor: anc } : { nodeId: op.nodeId, anchor: anc, t: tt };
@@ -306,6 +337,7 @@ VT.Model.prototype.applyOne = function (op) {
       case 'removeEdge':
         if (!E.has(op.id)) return;
         E.delete(op.id);
+        if (!N.has(op.id)) self.removeEdgesOn(function (nid) { return nid === op.id; }); // the lines on it go with it
         break;
       case 'clear':
         N.forEach(function (_, k) { N.delete(k); });
@@ -334,6 +366,37 @@ VT.Model.prototype.remakeContent = function (cid) {
 // A real node, or a part (row / column / cell) of a table that exists now.
 VT.Model.prototype.hasNode = function (id) {
   return this.ynodes.has(id) || !!this.doc.parts[id];
+};
+// Something a line end can be attached to: a node, a table part, or a line.
+VT.Model.prototype.hasTarget = function (id) { return this.hasNode(id) || this.yedges.has(id); };
+
+// Would line `eid` with an end on `target` hang on itself (target is the line, or a line that hangs on it at any depth)?
+// Reads the document, not the mirror: right inside a batch too.
+VT.Model.prototype.loops = function (eid, target) {
+  var self = this, seen = Object.create(null), todo = [target];
+  while (todo.length) {
+    var id = todo.pop();
+    if (typeof id !== 'string' || seen[id] || this.hasNode(id)) continue;
+    if (id === eid) return true;
+    seen[id] = true;
+    var ye = this.yedges.get(id);
+    if (ye) ['from', 'to'].forEach(function (k) { var en = ye.get(k); if (en) todo.push(en.nodeId); });
+  }
+  return false;
+};
+
+// Remove every line with an end on something that passes test(id), the lines on those lines, and so on (inside a transaction).
+VT.Model.prototype.removeEdgesOn = function (test) {
+  var self = this, E = this.yedges, gone = Object.create(null), more = true;
+  function hit(end) { return !!end && (test(end.nodeId) || (!!gone[end.nodeId] && !self.hasNode(end.nodeId))); }
+  while (more) {
+    more = false;
+    E.forEach(function (ye, eid) {
+      if (gone[eid] || !(hit(ye.get('from')) || hit(ye.get('to')))) return;
+      gone[eid] = more = true;
+    });
+  }
+  Object.keys(gone).forEach(function (eid) { E.delete(eid); });
 };
 
 VT.Model.prototype.toJSON = function () { return this.doc; };

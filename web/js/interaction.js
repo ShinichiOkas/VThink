@@ -107,16 +107,20 @@ VT.Interaction.prototype.hit = function (target) {
   return { kind: 'empty' };
 };
 
-VT.Interaction.prototype.nodeAtClient = function (clientX, clientY, excludeId) {
-  var els = document.elementsFromPoint(clientX, clientY);
+// What a line end can be dropped on at this place: {id, edge: false} a node, else {id, edge: true} a line that passes edgeOk(id),
+// else null. A node wins wherever the two overlap, except the picture of an image group: a line drawn on it is in front of it.
+VT.Interaction.prototype.dropAtClient = function (clientX, clientY, excludeId, edgeOk) {
+  var els = document.elementsFromPoint(clientX, clientY), line = null, N = this.app.model.doc.nodes;
   for (var i = 0; i < els.length; i++) {
+    var eg = !line && els[i].closest && els[i].closest('.edge');
+    if (eg && edgeOk(eg.getAttribute('data-edge-id'))) line = { id: eg.getAttribute('data-edge-id'), edge: true };
     var g = els[i].closest && els[i].closest('.node, .group, [data-pid]'); // groups are nodes: lines can end on their outline; so are a table and its cells / rows / columns
     if (g) {
       var id = g.getAttribute('data-node-id') || g.getAttribute('data-pid');
-      if (id !== excludeId) return id;
+      if (id !== excludeId) return line && N[id] && N[id].imgg ? line : { id: id, edge: false };
     }
   }
-  return null;
+  return line;
 };
 
 VT.Interaction.prototype.onDown = function (e) {
@@ -317,7 +321,7 @@ VT.Interaction.prototype.finishBend = function (d) {
   app.model.apply({ type: 'updateEdge', id: d.edgeId, patch: { waypoints: b.waypoints } });
 };
 
-// End of an end-handle drag: dropped on a box / group / table part (or one of its midpoint handles) = that end moves
+// End of an end-handle drag: dropped on a box / group / table part (or one of its midpoint handles) or on another line = that end moves
 // there (one Model.apply = one undo step); dropped on empty space, or never really dragged = nothing changes.
 VT.Interaction.prototype.finishReconnect = function (e, d) {
   var app = this.app;
@@ -342,8 +346,8 @@ VT.Interaction.prototype.finishReconnect = function (e, d) {
 // drop right on a box's edge (within a few pixels of the border) fixes the end there: { anchor: side, t: 0..1 along
 // that side }. A straight line keeps today's behaviour (the body = 'auto', the handles = the midpoints).
 VT.Interaction.prototype.reconnectTarget = function (e, wp, fixedId, edge) {
-  var lt = this.linkTarget(e, wp, fixedId);
-  if (!lt.id || lt.anchor || lt.innerId || !edge || VT.EdgeKinds.attr(edge, 'route') !== 'ortho') return lt;
+  var lt = this.linkTarget(e, wp, fixedId, edge && edge.id);
+  if (!lt.id || lt.edge || lt.anchor || lt.innerId || !edge || VT.EdgeKinds.attr(edge, 'route') !== 'ortho') return lt;
   var n = this.app.model.doc.nodes[lt.id]; // a table's row / column / cell keeps its own two-ended anchors
   if (!n || VT.Kinds.get(n).noAnchors) return lt;
   var band = Math.min(9 / this.app.camera.k, Math.min(n.w, n.h) * 0.22);
@@ -376,15 +380,15 @@ VT.Interaction.prototype.finishLink = function (e, d, sticky) {
   app.requestRender();
 };
 
-// "線を引く…" (menu): a line follows the pointer from box/group `id`; the next click drops it
-// (on a box or a group outline = connect, on empty space = a new box). Esc cancels.
+// "線を引く…" (menu): a line follows the pointer from box/group/line `id`; the next click drops it
+// (on a box, a group outline or another line = connect, on empty space = a new box). Esc cancels.
 VT.Interaction.prototype.startLinkFrom = function (id, clientX, clientY) {
   var app = this.app;
   if (this.mode) return;
   if (app.deniedByLock(id)) return;
   this.mode = 'link';
   this.drag = { sourceId: id, startScreen: this.screenPt({ clientX: clientX, clientY: clientY }), moved: true, sticky: true };
-  app.sel.only('node', id);
+  app.sel.only(app.model.node(id) ? 'node' : 'edge', id);
   app.toast('つなぐ先をクリックしてください（空白なら新しい箱。Esc でやめる）');
   this.onMove({ clientX: clientX, clientY: clientY });
 };
@@ -425,7 +429,7 @@ VT.Interaction.prototype.dropFromGroup = function (nodeId) {
 };
 
 // Marquee: select every box fully inside the world rectangle a-b (plus `base`, the
-// selection kept with Shift), and every line whose both ends are selected boxes.
+// selection kept with Shift), and every line whose both ends are selected boxes or lines selected this way.
 VT.Interaction.prototype.selectInRect = function (base, a, b) {
   var app = this.app, doc = app.model.doc;
   var x1 = Math.min(a.x, b.x), x2 = Math.max(a.x, b.x), y1 = Math.min(a.y, b.y), y2 = Math.max(a.y, b.y);
@@ -434,10 +438,7 @@ VT.Interaction.prototype.selectInRect = function (base, a, b) {
     var n = doc.nodes[id];
     if (n.x >= x1 && n.y >= y1 && n.x + n.w <= x2 && n.y + n.h <= y2) s.nodes[id] = true;
   }
-  for (var eid in doc.edges) {
-    var e = doc.edges[eid];
-    if (s.nodes[e.from.nodeId] && s.nodes[e.to.nodeId]) s.edges[eid] = true;
-  }
+  VT.linesWithin(doc.edges, function (end) { return !!s.nodes[end.nodeId]; }).forEach(function (eid) { s.edges[eid] = true; });
   app.ui.selection = s;
 };
 
@@ -558,9 +559,13 @@ VT.Interaction.prototype.onEdgeKey = function (e) {
 // While drawing a line: the box under the pointer and, if the pointer is on one of its
 // midpoint handles, that anchor. A handle sticks out of its box, so a pointer just
 // outside the border but on a handle still counts.
-VT.Interaction.prototype.linkTarget = function (e, wp, sourceId) {
-  var id = this.nodeAtClient(e.clientX, e.clientY, sourceId);
-  if (id) {
+// With no box there, a line under the pointer is the target ({id, edge: true}: the end goes to its middle / its text's box,
+// wherever it is dropped). edgeId: the line whose end is dragged (reconnect): never itself nor a line hanging on it (a loop).
+VT.Interaction.prototype.linkTarget = function (e, wp, sourceId, edgeId) {
+  var model = this.app.model;
+  var at = this.dropAtClient(e.clientX, e.clientY, sourceId, function (eid) { return eid !== sourceId && !(edgeId && model.loops(edgeId, eid)); });
+  if (at && !at.edge) {
+    var id = at.id;
     var anc = this.dropAnchor(id, wp);
     // dropped on a marked range of the node's text (inner node): the line attaches to that range (a midpoint handle wins)
     return { id: id, anchor: anc, innerId: anc ? null : VT.Inner.hit(this.app.model, id, wp) };
@@ -577,6 +582,7 @@ VT.Interaction.prototype.linkTarget = function (e, wp, sourceId) {
     var pa = this.dropAnchor(pid, wp);
     if (pa) return { id: pid, anchor: pa };
   }
+  if (at) return { id: at.id, anchor: null, edge: true };
   return { id: null, anchor: null };
 };
 
@@ -802,13 +808,13 @@ VT.Interaction.defineMode('reconnect', {
     if (Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) >= this.LINK_MIN_PX) d.moved = true;
     if (!d.moved) return;
     var fixedEnd = d.end === 'from' ? re.to : re.from; // the end that stays
-    var fnode = app.model.node(fixedEnd.nodeId);
+    var fnode = app.model.endBox(fixedEnd.nodeId);
     if (!fnode) return;
     var rt = this.reconnectTarget(e, wp, fixedEnd.nodeId, re), rtarget = rt.id; // never the fixed end's own box (no loops)
     app.ui.dropTargetId = rtarget;
     app.ui.dropInnerId = rt.innerId || null; // the range of that node's text under the pointer (inner nodes)
     app.ui.dropAnchor = rt.t != null ? null : rt.anchor; // a position along an edge (t) is not one of the 4 midpoint handles
-    var rtn = rtarget && app.model.node(rtarget);
+    var rtn = rtarget && app.model.endBox(rtarget);
     var fixedPt = VT.Geo.endPoint(fnode, fixedEnd.anchor, rtn ? VT.Geo.refPoint(rtn, rt.anchor, rt.t) : wp, fixedEnd.t);
     var freePt = rtn ? VT.Geo.endPoint(rtn, rt.anchor, VT.Geo.refPoint(fnode, fixedEnd.anchor, fixedEnd.t), rt.t) : wp;
     if (rtn && rt.innerId) freePt = VT.Inner.borderPoint(app.model, rtn, rt.innerId, fnode) || freePt;
@@ -825,14 +831,14 @@ VT.Interaction.defineMode('reconnect', {
 // sticky one of 「線を引く…」, which ends with the next click, onDown). finishLink adds the line on release.
 VT.Interaction.defineMode('link', {
   move: function (e, sp, wp, d) {
-    var app = this.app, src = app.model.node(d.sourceId);
+    var app = this.app, src = app.model.endBox(d.sourceId);
     if (!src) return;
     if (Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) >= this.LINK_MIN_PX) d.moved = true;
     var lt = this.linkTarget(e, wp, d.sourceId), target = lt.id;
     app.ui.dropTargetId = target;
     app.ui.dropAnchor = lt.anchor;
     app.ui.dropInnerId = lt.innerId || null; // the range of the target's text under the pointer (inner nodes)
-    var tn = target && app.model.node(target);
+    var tn = target && app.model.endBox(target);
     var ref = tn ? VT.Geo.refPoint(tn, lt.anchor) : wp;
     var p1 = VT.Geo.endPoint(src, 'auto', ref);
     var p2 = tn ? VT.Geo.endPoint(tn, lt.anchor, VT.Geo.center(src)) : wp;

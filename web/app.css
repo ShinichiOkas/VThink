@@ -83,6 +83,11 @@ html, body {
 .edge-seg[data-axis="v"] { cursor: ew-resize; }
 .edge-seg:hover { fill: #2b7de9; }
 .edge.reconnecting .stroke, .edge.reconnecting .arrow, .edge.reconnecting .edge-label { opacity: 0.3; }
+/* a line end is being dropped on this line: marked like a box (.node.drop-target); the dot = where the end will sit */
+.edge.drop-target .stroke { stroke: #2b7de9; stroke-dasharray: 6 4 !important; }
+.edge.drop-target .arrow { fill: #2b7de9; }
+.edge.drop-target .label-bg { stroke: #2b7de9; stroke-width: 2.5; stroke-dasharray: 4 3; }
+.edge-spot { fill: #e5484d; stroke: #fff; pointer-events: none; }
 .temp-line { stroke: #2b7de9; stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
 .marquee { fill: rgba(43, 125, 233, 0.08); stroke: #2b7de9; stroke-width: 1; stroke-dasharray: 4 3; pointer-events: none; }
 .guide { stroke: #e5484d; stroke-width: 1; stroke-dasharray: 4 3; pointer-events: none; }

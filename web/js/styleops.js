@@ -327,10 +327,11 @@ VT.installStyleOps = function (app) {
       ops.push({ type: 'addNode', node: node });
     });
     var E = app.model.yedges, n = 0;
-    E.forEach(function (ye, eid) {
-      var raw = ye.toJSON();
-      if (!raw.from || !raw.to || !inSet[raw.from.nodeId] || !inSet[raw.to.nodeId]) return;
-      ops.push({ type: 'addEdge', edge: Object.assign({}, raw, { id: VT.newId('e'), from: Object.assign({}, raw.from, { nodeId: idMap[raw.from.nodeId] }), to: Object.assign({}, raw.to, { nodeId: idMap[raw.to.nodeId] }) }) });
+    var lines = E.toJSON(), within = VT.linesWithin(lines, function (end) { return !!inSet[end.nodeId]; }); // a line comes after the line it hangs on
+    within.forEach(function (eid) { if (!idMap[eid]) idMap[eid] = VT.newId('e'); });
+    within.forEach(function (eid) {
+      var raw = lines[eid];
+      ops.push({ type: 'addEdge', edge: Object.assign({}, raw, { id: idMap[eid], from: Object.assign({}, raw.from, { nodeId: idMap[raw.from.nodeId] }), to: Object.assign({}, raw.to, { nodeId: idMap[raw.to.nodeId] }) }) });
       n++;
     });
     app.model.apply({ type: 'batch', ops: ops });

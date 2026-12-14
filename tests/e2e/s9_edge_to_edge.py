@@ -118,11 +118,15 @@ def set_label(page, eid, text):
     wait_editor(page)
     page.keyboard.press("Control+a")
     if text:
-        page.keyboard.type(text)
+        for i, line in enumerate(text.split("\n")):
+            if i:
+                page.keyboard.press("Shift+Enter")
+            page.keyboard.type(line)
     else:
         page.keyboard.press("Delete")
     page.keyboard.press("Escape")
     page.wait_for_function("document.getElementById('editor').style.display === 'none'")
+    check(raw(page, eid)["label"] == text, f"the line's text is now {text!r}")
     page.mouse.click(1240, 840)
 
 
@@ -158,10 +162,14 @@ def sc_draw(s):
         step(f"1. {name}: C's line is dropped on the line A -> B")
         a, b, c = make_box(page, 220, 260, "A"), make_box(page, 820, 420, "B"), make_box(page, 420, 660, "C")
         bb = by_id(page, b)
-        ab = link(page, a, bb["cx"], bb["cy"], "e")
+        ab = link(page, a, bb["cx"], bb["cy"] + (bb["h"] / 2 if key != "route-straight" else 0), "e")  # not straight: B's bottom side, so the middle is off the straight line
         page.mouse.click(1240, 840)
         set_route(page, ab, key)
         n0 = len(nodes(page))
+        if key != "route-straight":
+            e0 = edge(page, ab)
+            off = math.hypot(e0["mx"] - (e0["x1"] + e0["x2"]) / 2, e0["my"] - (e0["y1"] + e0["y2"]) / 2)
+            check(off > 15, f"{name}: the middle of the drawn path is not the middle between the ends ({off:.0f} px off)")
         x, y = along(edge(page, ab), 0.28)  # on the line, well away from its middle
 
         def mid_drag():
@@ -191,12 +199,17 @@ def sc_draw(s):
         check_on_label(page, cx, "to", ab, f"{name}, a longer text")
         move_box(page, a, -40, 90)
         check_on_label(page, cx, "to", ab, f"{name}, A moved, with a text")
+        if key != "route-straight":  # the line that hangs on the other one is orthogonal / curved too
+            set_route(page, cx, key)
+            check_on_label(page, cx, "to", ab, f"both {name}, with a text")
+            shot(page, f"s9edge_1_{name}_both_label")
         want = drawn(page)
         reload(page)
         check(drawn(page) == want, f"{name}: the same after a reload")
         check_on_label(page, cx, "to", ab, f"{name}, reloaded")
         set_label(page, ab, "")
         check_on_mid(page, cx, "to", ab, f"{name}, the text removed")
+        shot(page, f"s9edge_1_{name}_both_mid")
         page.context.close()
 
 

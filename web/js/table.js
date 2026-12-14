@@ -262,10 +262,7 @@ VT.Table = {
       if (cols.length === 0) cols.push([T.FILL_COL]);
     }
     function dropEdges(test) {
-      E.forEach(function (ye, eid) {
-        var f = ye.get('from'), t = ye.get('to');
-        if ((f && test(f.nodeId)) || (t && test(t.nodeId))) E.delete(eid);
-      });
+      m.removeEdgesOn(test); // with the lines on those lines (model.js)
     }
     switch (op.type) {
       case 'addTable': {

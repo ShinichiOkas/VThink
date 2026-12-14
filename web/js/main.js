@@ -19,6 +19,7 @@ var VT = window.VT || (window.VT = {});
     user: VT.Storage.loadUser()
   };
   VT.app = app;
+  app.model.bendNow = function () { return app.ui.bend || null; }; // a line whose route is being bent: the lines on it follow the preview (VT.Geo.edgeBox)
   app.history = new VT.History(app.model);
 
   // Selection: any number of boxes and lines (ui.selection = {nodes: {id: true}, edges: {id: true}}).

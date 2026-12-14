@@ -55,6 +55,7 @@ VT.Route = {
 
   // One end of the line: { p: where it meets the box, d: unit direction the stub leaves in, s: the stub's end }.
   // `toward` = the rect the end faces. `inward`: the outer end of a group <-> box inside it leaves toward the inside.
+  // A spot on another line (VT.Geo.edgeBox) offers only the two sides across that line (n.sides).
   // `nested`: this line joins a group and a box inside it: an end that is not fixed has no stub (the two are close).
   end: function (n, en, toward, inward, nested) {
     var Geo = VT.Geo, NV = Geo.NORMALS, anchor = en.anchor, side, p, d, fixed = !!(anchor && NV[anchor]);
@@ -67,7 +68,7 @@ VT.Route = {
       p = Geo.nearestSidePoint(n, { x: toward.x + toward.w / 2, y: toward.y + toward.h / 2 });
       d = { x: -NV[side].x, y: -NV[side].y };
     } else {
-      side = this.facing(n, toward, VT.Table.anchorsOf(n)); p = Geo.anchorPoint(n, side); d = NV[side];
+      side = this.facing(n, toward, n.sides || VT.Table.anchorsOf(n)); p = Geo.anchorPoint(n, side); d = NV[side];
     }
     var len = !fixed && nested ? 0 : Geo.STUB;
     return { p: p, d: d, side: side, s: { x: p.x + d.x * len, y: p.y + d.y * len } };
@@ -99,7 +100,7 @@ VT.Route = {
   // (pts without the two meeting points). Null when an end is missing.
   // Both ends of a line ({ ea, eb }, see end()); null when a box is missing. Shared by the orthogonal and the curved route.
   ends: function (model, e) {
-    var Geo = VT.Geo, a = model.node(e.from.nodeId), b = model.node(e.to.nodeId), ea, eb;
+    var Geo = VT.Geo, a = model.endBox(e.from.nodeId), b = model.endBox(e.to.nodeId), ea, eb;
     if (!a || !b) return null;
     var ia = Geo.isInside(model, e.to.nodeId, e.from.nodeId), ib = Geo.isInside(model, e.from.nodeId, e.to.nodeId);
     if (ia || ib) { // a group and a box inside it: the group's end leaves toward the inside (unless its anchor is fixed)

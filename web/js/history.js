@@ -194,7 +194,7 @@ VT.History.prototype.vet = function (stackItem) {
     }
     return !!rcCache[ck][rc];
   }
-  // a removed node must not leave things behind: lines on it, boxes in it (and, when its text goes, boxes showing
+  // a removed node / line must not leave things behind: lines on it, boxes in it (and, when its text goes, boxes showing
   // that text: see touch). Fine only when they go in this same step, or the key pointing at it gets its old value
   // back in this same step (a box's parentId / contentId, a line's end). Not "written by me": a step dropped
   // earlier (refused) can leave my own later things alive.
@@ -234,7 +234,7 @@ VT.History.prototype.vet = function (stackItem) {
     }
     if (!gone || others) return;
     if (depth === 1) {
-      if (foreignEntry(item.content && item.content.type, me) || (loc.root === 'nodes' && leavesRefs(key))) others = true;
+      if (foreignEntry(item.content && item.content.type, me) || (loc.root !== 'contents' && leavesRefs(key))) others = true;
       if (!others && loc.root === 'contents') {
         var nn = nodesWithContent(key);
         for (var i = 0; i < nn.length; i++) if (stays(model.ynodes.get(nn[i]), ['contentId'])) { others = true; break; }
