@@ -24,6 +24,11 @@
    "label": "事業領域"
   },
   {
+   "id": "emotion",
+   "label": "感情",
+   "bare": true
+  },
+  {
    "id": "life",
    "label": "生活"
   },
@@ -844,6 +849,166 @@
    "name": "virtual-production",
    "file": "domain_virtual-production.svg",
    "ja": "バーチャルプロダクション"
+  },
+  {
+   "id": "emotion_laugh",
+   "category": "emotion",
+   "name": "laugh",
+   "file": "emotion_laugh.svg",
+   "ja": "笑っている",
+   "kw": "笑い 笑う 笑顔 喜び 嬉しい うれしい 楽しい 爆笑"
+  },
+  {
+   "id": "emotion_angry",
+   "category": "emotion",
+   "name": "angry",
+   "file": "emotion_angry.svg",
+   "ja": "怒っている",
+   "kw": "怒り 怒る おこ 激怒 不満 ムカつく"
+  },
+  {
+   "id": "emotion_thumbs-up",
+   "category": "emotion",
+   "name": "thumbs-up",
+   "file": "emotion_thumbs-up.svg",
+   "ja": "いいね",
+   "kw": "イイネ 良い よい 賛成 ok グッド good like 親指"
+  },
+  {
+   "id": "emotion_thumbs-down",
+   "category": "emotion",
+   "name": "thumbs-down",
+   "file": "emotion_thumbs-down.svg",
+   "ja": "ダメだね",
+   "kw": "だめ 駄目 悪い よくない 反対 ng バッド bad dislike 親指"
+  },
+  {
+   "id": "emotion_smile",
+   "category": "emotion",
+   "name": "smile",
+   "file": "emotion_smile.svg",
+   "ja": "にこにこ",
+   "kw": "笑顔 笑い 微笑み ほほえみ 満足 喜び 嬉しい うれしい"
+  },
+  {
+   "id": "emotion_sad",
+   "category": "emotion",
+   "name": "sad",
+   "file": "emotion_sad.svg",
+   "ja": "悲しい",
+   "kw": "かなしい 悲しみ 落ち込む 残念 がっかり"
+  },
+  {
+   "id": "emotion_cry",
+   "category": "emotion",
+   "name": "cry",
+   "file": "emotion_cry.svg",
+   "ja": "泣いている",
+   "kw": "泣く 涙 号泣 悲しい"
+  },
+  {
+   "id": "emotion_surprised",
+   "category": "emotion",
+   "name": "surprised",
+   "file": "emotion_surprised.svg",
+   "ja": "驚き",
+   "kw": "おどろき 驚く びっくり ビックリ"
+  },
+  {
+   "id": "emotion_troubled",
+   "category": "emotion",
+   "name": "troubled",
+   "file": "emotion_troubled.svg",
+   "ja": "困った",
+   "kw": "こまった 困る 焦り 汗 不安 心配"
+  },
+  {
+   "id": "emotion_thinking",
+   "category": "emotion",
+   "name": "thinking",
+   "file": "emotion_thinking.svg",
+   "ja": "考え中",
+   "kw": "考える かんがえ 思考 悩み 悩む 検討"
+  },
+  {
+   "id": "emotion_wink",
+   "category": "emotion",
+   "name": "wink",
+   "file": "emotion_wink.svg",
+   "ja": "ウインク",
+   "kw": "ウィンク 笑顔 よろしく"
+  },
+  {
+   "id": "emotion_love",
+   "category": "emotion",
+   "name": "love",
+   "file": "emotion_love.svg",
+   "ja": "大好き",
+   "kw": "好き 目がハート 気に入った 愛"
+  },
+  {
+   "id": "emotion_cool",
+   "category": "emotion",
+   "name": "cool",
+   "file": "emotion_cool.svg",
+   "ja": "得意げ",
+   "kw": "クール サングラス かっこいい 自信 余裕"
+  },
+  {
+   "id": "emotion_sleepy",
+   "category": "emotion",
+   "name": "sleepy",
+   "file": "emotion_sleepy.svg",
+   "ja": "眠い",
+   "kw": "ねむい 眠っている 寝る 退屈 疲れ"
+  },
+  {
+   "id": "emotion_dizzy",
+   "category": "emotion",
+   "name": "dizzy",
+   "file": "emotion_dizzy.svg",
+   "ja": "お手上げ",
+   "kw": "目が回る 混乱 限界 ショック 疲れ"
+  },
+  {
+   "id": "emotion_neutral",
+   "category": "emotion",
+   "name": "neutral",
+   "file": "emotion_neutral.svg",
+   "ja": "無表情",
+   "kw": "真顔 普通 ふつう どちらでもない 微妙"
+  },
+  {
+   "id": "emotion_heart",
+   "category": "emotion",
+   "name": "heart",
+   "file": "emotion_heart.svg",
+   "ja": "ハート",
+   "kw": "好き 愛 love 気に入った"
+  },
+  {
+   "id": "emotion_broken-heart",
+   "category": "emotion",
+   "name": "broken-heart",
+   "file": "emotion_broken-heart.svg",
+   "ja": "ハートブレイク",
+   "kw": "失恋 がっかり 割れたハート 嫌い 残念"
+  },
+  {
+   "id": "emotion_clap",
+   "category": "emotion",
+   "name": "clap",
+   "file": "emotion_clap.svg",
+   "ja": "拍手",
+   "kw": "はくしゅ 称賛 すごい おめでとう パチパチ"
+  },
+  {
+   "id": "emotion_anger-mark",
+   "category": "emotion",
+   "name": "anger-mark",
+   "file": "emotion_anger-mark.svg",
+   "ja": "怒りマーク",
+   "kw": "怒り 怒る イライラ ムカつく"
   },
   {
    "id": "life_bath",
