@@ -7,7 +7,7 @@
 - generator.py … 生成スクリプト（Python + shapely）。追加・修正はここで行い再生成
 
 ## ファイル命名
-`<カテゴリ>_<名前>.svg`　カテゴリ: people / domain / life / ai / device / biz
+`<カテゴリ>_<名前>.svg`　カテゴリ: people / domain / life / ai / device / biz（VThink が足したもの: arrow / emotion）
 
 ## デザインルール
 - 96×96グリッド、描画域はおおむね6〜90。線要素は5〜7単位、要素間の抜き（ギャップ）は3〜4単位
@@ -23,4 +23,5 @@
 - 取り込み時に、各 SVG の `<metadata>`（C2PA 来歴マニフェスト、1 点あたり約 数KB）と `xmlns:c2pa` を除去（図形は無変更）。元ファイルは元の場所に残っている。
 - `web/icons/catalog.json` は `tools/make-icon-catalog.ps1` で生成（カテゴリ=ファイル名の先頭、人物/事業領域/生活/AI/デバイス/ビジネス）。
 - 生成元 `generator.py` と一覧 `index.html` は `tools/iconlib/` に保管（追加・修正はそこで行い再生成→取り込み）。PNG zip は取り込んでいない。
-- 矢印（`arrow_*.svg` 14 点・2026-12-10）は VThink が描いた PowerPoint 風のブロック矢印（ライブラリ由来ではない）。生成は `tools/iconlib/arrows.py`（同じ規約: 96×96・塗りのみの単一パス・M/L/Z のみ）。カテゴリは `"bare": true`（置くときラベルを付けない）。カタログを作り直すときは `make-icon-catalog.ps1` → `merge_ja.py` → `arrows.py` の順に流す。
+- 矢印（`arrow_*.svg` 14 点・2026-12-10）は VThink が描いた PowerPoint 風のブロック矢印（ライブラリ由来ではない）。生成は `tools/iconlib/arrows.py`（同じ規約: 96×96・塗りのみの単一パス・M/L/Z のみ）。カテゴリは `"bare": true`（置くときラベルを付けない）。カタログを作り直すときは `make-icon-catalog.ps1` → `merge_ja.py` → `arrows.py` → `emotions.py` の順に流す。
+- 感情（`emotion_*.svg` 20 点・2026-12-14）も VThink が描いたもの（ライブラリ由来でも、ほかの絵文字の写しでもない）。生成は `tools/iconlib/emotions.py`（同じ規約。顔は塗りの円に目・口を抜く。線は 6 単位以上＝ 44 px でも読める太さ）。カテゴリは `"bare": true`。検索の別名をカタログの `kw` に持つ（空白区切り。例: 「怒っている」に「怒り 怒る」）。増やすときは `EMOTIONS` に 1 行足して流し直す。

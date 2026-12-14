@@ -110,11 +110,12 @@ VT.IconPalette = (function () {
     if (cat && P.cat !== 'mine') {
       cat.icons.forEach(function (ic) {
         if (P.cat && ic.category !== P.cat) return;
-        if (q && norm([ic.ja, ic.name, ic.id, labels[ic.category]].join(' ')).indexOf(q) < 0) return;
+        // kw: extra search words some icons carry (感情: 怒り, だめ, OK ...)
+        if (q && norm([ic.ja, ic.name, ic.id, ic.kw || '', labels[ic.category]].join(' ')).indexOf(q) < 0) return;
         var img = document.createElement('img');
         img.src = '/icons/svg/' + ic.file; img.loading = 'lazy'; img.draggable = false; img.alt = '';
         var nm = ic.ja || ic.name;
-        // a "bare" category (矢印: PowerPoint-style block arrows) is placed without a label under it
+        // a "bare" category (矢印: PowerPoint-style block arrows, 感情) is placed without a label under it
         item(P.grid, { kind: 'builtin', id: ic.id, name: bare[ic.category] ? '' : nm }, img, nm, nm + '（' + ic.name + '）');
         shown++;
       });

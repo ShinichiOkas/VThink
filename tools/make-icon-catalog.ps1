@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $dir = Join-Path $root 'web\icons\svg'
-$labels = @{ people='人物'; domain='事業領域'; life='生活'; ai='AI'; device='デバイス'; biz='ビジネス'; arrow='矢印' }
+$labels = @{ people='人物'; domain='事業領域'; life='生活'; ai='AI'; device='デバイス'; biz='ビジネス'; arrow='矢印'; emotion='感情' }
 $items = Get-ChildItem $dir -Filter *.svg | Sort-Object Name | ForEach-Object {
   $base = $_.BaseName; $i = $base.IndexOf('_')
   [ordered]@{ id = $base; category = $base.Substring(0, $i); name = $base.Substring($i + 1); file = $_.Name }

@@ -272,15 +272,22 @@
   - 「SVGの図形に関しては回転できるようにしてください」
   - 「矢印は横長に伸ばせるようにしてください」
   - 「SVGアイコンは左右反転が欲しいそうしない円環矢印などの回転方向が変えられない」
+  - 「アイコンに感情表現を追加してください「怒っている、笑っている、いいね、ダメだね、等」」
 - データ: ノード `type:'icon'`。中身（content）に `icon`（同梱の id か `b:<sha256>`。化身で共有）と題 `text`。ノードに `icolor`（色）、`rot`（回転の角度。時計回りの度。0 は持たない）、`flipX` / `flipY`（反転。`true` か無し）。回転と反転はノードの属性なので、化身ごとに別。
 
 **ブロック矢印（カテゴリ「矢印」）**
 
 - PowerPoint 風の塗りの矢印 14 種: 右矢印・左矢印・上矢印・下矢印・左右矢印・上下矢印・四方向矢印・Uターン矢印・屈折矢印・環状矢印・ストライプ矢印・V字形矢印・ホームベース・山形（`web/icons/catalog.json` の `arrow_*`）。
 - パレットの絵は同梱の SVG（`web/icons/svg/arrow_*.svg`。96×96 の格子・1 本の塗りの path。`tools/iconlib/arrows.py` が書き、カタログに足す）。
-- カテゴリに `bare: true` が付いていて、置くと題が空（絵の下に名前を出さない）。ほかのカテゴリは名前が題になる（iconpalette.js）。
+- カテゴリに `bare: true` が付いていて、置くと題が空（絵の下に名前を出さない）。「感情」も同じ。ほかのカテゴリは名前が題になる（iconpalette.js）。
 - 置いた矢印は SVG ファイルからではなく、`web/js/arrowshapes.js` が箱の w×h から形を作って描く。正方形の箱では同梱の SVG と同じ輪郭になる（s7_arrow_stretch 0 が比べる。形を変えるときは arrows.py と arrowshapes.js の両方を直す）。
 - 色は「アイコン色」（`icolor`）。無ければ黒。
+
+**感情（カテゴリ「感情」）**
+
+- 顔・手・しるしの 20 種: 笑っている・怒っている・いいね・ダメだね・にこにこ・悲しい・泣いている・驚き・困った・考え中・ウインク・大好き・得意げ・眠い・お手上げ・無表情・ハート・ハートブレイク・拍手・怒りマーク（`web/icons/catalog.json` の `emotion_*`。絵は `tools/iconlib/emotions.py` が書き、カタログに足す）。
+- 置いたあとは普通のアイコンと同じ（縦横比を保つ伸縮・色・回転・反転）。題は空で置く（`bare: true`）。
+- カタログの `kw`（空白区切りの別名）もパレットの検索に掛かる（「怒り」→怒っている、「だめ」→ダメだね）。`kw` は画面には出さない。
 
 **伸縮（矢印だけ）**
 
@@ -343,6 +350,7 @@
 | バッジ | badges.js | s6_multi_badge, s6_richtext |
 | アイコン | icons.js, iconpalette.js | s6_icons, s7_icon_paths |
 | ブロック矢印 | arrowshapes.js, icons.js（`drawArrow`）, web/icons/svg/arrow_*.svg, tools/iconlib/arrows.py | s7_icon_arrows, s7_arrow_stretch |
+| 感情のアイコン | web/icons/svg/emotion_*.svg, tools/iconlib/emotions.py, iconpalette.js（`kw`） | s7_icon_emotions |
 | アイコンの回転 | kinds.js（`VT.Rotate`）, interaction.js（`startRotate`・mode `rotate`）, icons.js（「回転を戻す」）, view.js | s7_icon_rotate, s7_arrow_stretch |
 | アイコンの反転 | kinds.js（`VT.Rotate.flipTransform` / `flipPatch`）, icons.js（`flip` / `flipItems`）, menus.js（`multiMenu`） | s7_icon_flip |
 | セルとノードの同期 | cellsync.js, model.js（`apply`） | s7_cell_sync, stage5_table |
