@@ -67,7 +67,7 @@ VT.Geo = {
   // under the box when the other end lies on the far side.
   // x1..y2 are the two ends; mx,my the point halfway along the path (label position).
   edgePoints: function (model, e) {
-    var a = model.node(e.from.nodeId), b = model.node(e.to.nodeId);
+    var a = model.endBox(e.from.nodeId), b = model.endBox(e.to.nodeId);
     if (!a || !b) return null;
     var Geo = VT.Geo;
     // an orthogonal line (route: 'ortho', E1) is laid out by route.js through the edge-kind route hook (see VT.EdgeKinds.routed below)
@@ -97,9 +97,28 @@ VT.Geo = {
     return { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, pts: pts, mx: m.x, my: m.y };
   },
 
+  // Where a line attached to line `id` ends, as a rectangle like a box's: the box of its text, or (no text) the point in the
+  // middle of the path as drawn (w = h = 0; a ray is clipped to the point itself). `sides`: the two sides across the line there:
+  // an orthogonal / curved line comes in from those, not along the line. null when the line cannot be drawn.
+  // Kept per mirror (a new one after every change), and per step of a route being bent (model.bendNow, main.js).
+  edgeBox: function (model, id) {
+    var bend = model.bendNow ? model.bendNow() : null, c = model._edgeBoxes;
+    if (!c || c.doc !== model.doc || c.bend !== bend) c = model._edgeBoxes = { doc: model.doc, bend: bend, map: Object.create(null) };
+    if (id in c.map) return c.map[id];
+    c.map[id] = null; // while it is worked out: a loop (the mirror has none) ends here
+    var e = model.edge(id), p = e && VT.Geo.edgePoints(model, bend && bend.edgeId === id ? Object.assign({}, e, { waypoints: bend.waypoints }) : e);
+    if (!p) return null;
+    var lb = e.label ? VT.Geo.labelBox(p, e.label) : { x: p.mx, y: p.my, w: 0, h: 0 }, m = VT.Geo.pathMidpoint(p.pts);
+    return (c.map[id] = { id: id, type: 'edge-spot', x: lb.x, y: lb.y, w: lb.w, h: lb.h, sides: Math.abs(m.dx) >= Math.abs(m.dy) ? ['n', 's'] : ['w', 'e'] });
+  },
+
   // Is node `id` inside group `groupId` (at any depth)? Uses the derived `parent` of the mirror.
   isInside: function (model, id, groupId) {
     var N = model.doc.nodes, n = model.node(id), guard = 0; // a table's row / column / cell: its parent is the table
+    if (!n && model.edge(id)) { // a line: inside when both its ends are (or are the group itself)
+      var e = model.edge(id), on = function (end) { return end.nodeId === groupId || VT.Geo.isInside(model, end.nodeId, groupId); };
+      return on(e.from) && on(e.to);
+    }
     while (n && n.parent && n.parent !== 'root' && guard++ < 64) {
       if (n.parent === groupId) return true;
       n = N[n.parent];
@@ -117,7 +136,7 @@ VT.Geo = {
     return { x: cx, y: r.y + r.h };
   },
 
-  // Point halfway along a polyline's length.
+  // Point halfway along a polyline's length; dx, dy = the direction of the path there (not a unit vector).
   pathMidpoint: function (pts) {
     var total = 0, i, d;
     for (i = 1; i < pts.length; i++) total += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
@@ -126,11 +145,11 @@ VT.Geo = {
       d = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
       if (d >= half && d > 1e-9) {
         var t = half / d;
-        return { x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * t, y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * t };
+        return { x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * t, y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * t, dx: pts[i].x - pts[i - 1].x, dy: pts[i].y - pts[i - 1].y };
       }
       half -= d;
     }
-    return { x: (pts[0].x + pts[pts.length - 1].x) / 2, y: (pts[0].y + pts[pts.length - 1].y) / 2 };
+    return { x: (pts[0].x + pts[pts.length - 1].x) / 2, y: (pts[0].y + pts[pts.length - 1].y) / 2, dx: 0, dy: 0 };
   },
 
   // The path with `a` cut off its start and `b` off its end (arrowheads sit there; a thick line

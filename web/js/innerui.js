@@ -46,7 +46,7 @@ VT.InnerUI = (function () {
     var sel = !!ui.selection.nodes[n.id] && ui.editingId !== n.id && !ownedByOther(ui, n.id), drop = ui.dropTargetId === n.id ? ui.dropInnerId : null;
     var leaders = [], seen = {};
     I.endsOf(model, n.id).forEach(function (en) {
-      var other = model.node(en.edge[en.end === 'from' ? 'to' : 'from'].nodeId), at = I.attach(model, n, en.id, other);
+      var other = model.endBox(en.edge[en.end === 'from' ? 'to' : 'from'].nodeId), at = I.attach(model, n, en.id, other);
       if (!at) return;
       var k = en.id + at.anchor;
       if (seen[k]) return;

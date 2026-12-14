@@ -95,7 +95,7 @@ VT.ToolPalette = (function () {
     out.push({ key: 'table', label: '表', tip: '表（3行×3列）を置く（押してから、置きたい所をクリック。Shift+クリックで続けて置く）', glyph: function () { return extraGlyph('table'); } });
     out.push({ key: 'frame', label: '枠', tip: '枠を描く（押してから、空白をドラッグ。クリックだけなら標準の大きさ）', glyph: function () { return extraGlyph('frame'); } });
     P.custom.forEach(function (c) { out.push(c); });
-    out.push({ key: 'link', label: '線', tip: '線を引く（押してから、元の箱をクリック→つなぐ先をクリック。空白なら新しい箱）', glyph: function () { return extraGlyph('link'); } });
+    out.push({ key: 'link', label: '線', tip: '線を引く（押してから、元の箱か線をクリック→つなぐ先の箱か線をクリック。空白なら新しい箱）', glyph: function () { return extraGlyph('link'); } });
     out.push({ key: 'icons', label: 'アイコン', tip: 'アイコンのパレットを開く／閉じる（クリックで置く・ドラッグで好きな位置へ）', glyph: function () { return extraGlyph('icons'); } });
     return out;
   }
@@ -169,7 +169,7 @@ VT.ToolPalette = (function () {
     if (it.arm) { P.tool = it.key; P.sticky = !!shift; it.arm(a, !!shift); P.sync(); return; }
     P.tool = it.key; P.sticky = !!shift && (it.kind || it.key === 'table') ? true : false;
     if (it.key === 'frame') a.frames.arm(); // frames.js takes the drag
-    else if (it.key === 'link') a.toast('元の箱をクリックしてください（Esc でやめる）');
+    else if (it.key === 'link') a.toast('元の箱か線をクリックしてください（Esc でやめる）');
     else a.toast(it.label + 'を置く場所をクリックしてください（Esc でやめる）');
     P.sync();
   };
@@ -190,8 +190,8 @@ VT.ToolPalette = (function () {
     pending = { tool: P.tool, sticky: P.sticky, kind: null, id: null };
     if (P.tool.indexOf('kind-') === 0) pending.kind = P.tool.slice(5);
     if (P.tool === 'link') {
-      var h = a.interaction.hit(e.target), id = h.nodeId;
-      if (!id || ['node', 'group', 'handle', 'band', 'tpart'].indexOf(h.kind) < 0) { pending = null; a.toast('線の元になる箱をクリックしてください'); return; }
+      var h = a.interaction.hit(e.target), id = h.nodeId || (h.kind === 'edge' ? h.edgeId : null);
+      if (!id || ['node', 'group', 'handle', 'band', 'tpart', 'edge'].indexOf(h.kind) < 0) { pending = null; a.toast('線の元になる箱か線をクリックしてください'); return; }
       pending.id = id;
     }
     if (a.editor.isEditing()) a.editor.commit();

@@ -191,14 +191,9 @@ VT.Clipboard = (function () {
         var nh = VT.SaveLoad.iconHash(e.icon); // old data: the icon on the node
         if (nh) blobs[nh] = blobs[nh] || { name: 'icon.svg', mime: 'image/svg+xml', size: null };
       });
-      var elist = [];
-      YE.forEach(function (ye, eid) {
-        var raw = entityOf(ye);
-        if (!raw.from || !raw.to) return;
-        if (!cl.inSet[VT.Table.baseId(raw.from.nodeId)] || !cl.inSet[VT.Table.baseId(raw.to.nodeId)]) return;
-        if (raw.id === undefined) raw.id = eid;
-        elist.push(raw);
-      });
+      var lines = {}; // the lines between copied boxes, and those on a copied line
+      YE.forEach(function (ye, eid) { var raw = entityOf(ye); if (raw.id === undefined) raw.id = eid; lines[eid] = raw; });
+      var elist = VT.linesWithin(lines, function (end) { return !!cl.inSet[VT.Table.baseId(end.nodeId)]; }).map(function (eid) { return lines[eid]; });
       // where the picture is DRAWN (a mirror rect: a group's outline, a table's size; a box inside a live layout is drawn away from its stored x / y)
       var box = { x: Infinity, y: Infinity }, roots = {}, draw = {};
       cl.order.forEach(function (id) { draw[id] = { x: N[id].x, y: N[id].y }; });
@@ -649,9 +644,11 @@ VT.Clipboard = (function () {
         }
         newNodes.push(o);
       });
+      var eids = Object.create(null);
+      f.edges.forEach(function (e) { eids[e.id] = VT.newId('e'); if (!map[e.id]) map[e.id] = eids[e.id]; }); // an end on a copied line goes to its copy
       f.edges.forEach(function (e) {
         var o = remap(e, map, 'edge');
-        o.id = VT.newId('e');
+        o.id = eids[e.id];
         ['from', 'to'].forEach(function (side) {
           var end = e[side], base = end && VT.Table.baseId(end.nodeId), mk = nodeMarks[base];
           if (o[side] && end && end.anchorId) o[side].anchorId = (mk && mk[end.anchorId]) || null;

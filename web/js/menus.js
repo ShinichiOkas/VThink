@@ -282,7 +282,7 @@ VT.installMenus = function (app) {
   }
 
   // A right click on one of several selected lines changes all of them at once.
-  function edgeMenu(eid) {
+  function edgeMenu(eid, cp) {
     var sel = app.sel.edgeIds(), targets = sel.indexOf(eid) >= 0 ? sel : [eid];
     var held = null;
     targets.forEach(function (t) { var l = app.presence.lockedByOther(t); if (l && !held) held = l.name + ' さんがラベルを編集中です'; });
@@ -326,6 +326,7 @@ VT.installMenus = function (app) {
       gate(held, { key: 'delete', label: '削除', shortcut: 'Delete', danger: true, action: function () { app.deleteWithToast(); } })
     ];
     // edge kinds (kinds.js VT.EdgeKinds): the kind's menu hook may add / change items (base -> derived)
+    if (targets.length === 1) items.splice(1, 0, lineItem(eid, cp)); // a line from this line (its middle / its text's box)
     var ectx = { app: app, gate: gate, held: held };
     VT.EdgeKinds.chain(app.model.edge(eid)).forEach(function (kk) { if (Object.prototype.hasOwnProperty.call(kk, 'menu') && kk.menu) kk.menu(ectx, items, targets); });
     return items;
@@ -344,7 +345,7 @@ VT.installMenus = function (app) {
       items = app.tablePartMenu(h, cp);
     } else if (h && h.kind === 'edge') {
       if (!app.sel.has('edge', h.edgeId)) app.sel.only('edge', h.edgeId);
-      items = edgeMenu(h.edgeId);
+      items = edgeMenu(h.edgeId, cp);
     } else if (id && nodes()[id]) {
       if (!app.sel.has('node', id)) app.sel.only('node', id); // standard: an unselected object is selected first
       var ids = app.selectedNodeIds();

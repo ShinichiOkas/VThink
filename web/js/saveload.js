@@ -104,7 +104,7 @@ VT.SaveLoad = (function () {
 
   // The SELECTED PART of the sheet as a file object (same format; "partial" marks it as a part). Null when no box is selected.
   //   boxes   the selected boxes + everything inside a selected group / frame (a table is one box, all its cells come with it)
-  //   lines   only those whose both ends (a table part "<table>#..." counts as its table) are among the boxes
+  //   lines   only those whose both ends (a table part "<table>#..." counts as its table) are among the boxes, or on a line that is taken too
   //   contents every content a kept box refers to (also a table's cell contents); inner nodes (anchors) live in those texts and in the lines' ends
   //   styles  none: a named style is copied into the boxes when applied, no box refers to it afterwards
   //   x / y   moved so the part's top-left corner is at (80, 120) (the loader places it like any import: new sheet as saved, "取り込む" at the view centre)
@@ -127,8 +127,10 @@ VT.SaveLoad = (function () {
       }
       return o;
     });
-    function base(end) { return end && typeof end.nodeId === 'string' ? end.nodeId.split('#')[0] : ''; }
-    var edges = full.edges.filter(function (e) { return keep[base(e.from)] && keep[base(e.to)]; }).map(plain);
+    var eById = {}, kept = {};
+    full.edges.forEach(function (e) { eById[e.id] = e; });
+    VT.linesWithin(eById, function (end) { return !!keep[end.nodeId.split('#')[0]]; }).forEach(function (id) { kept[id] = true; });
+    var edges = full.edges.filter(function (e) { return kept[e.id]; }).map(plain);
     var need = Object.create(null); // the contents the kept boxes refer to (their reference places: entity.js REFS)
     nodes.forEach(function (n) { Ent.eachRef(n, 'node', function (id) { need[id] = true; }); });
     var contents = full.contents.filter(function (c) { return need[c.id]; }).map(plain);
@@ -307,14 +309,20 @@ VT.SaveLoad = (function () {
         n.$y = ok;
       }
     });
-    var edges = [], eById = Object.create(null);
+    var edges = [], eById = Object.create(null), lineIds = Object.create(null);
+    eIn.forEach(function (e) { if (e && typeof e.id === 'string') lineIds[e.id] = true; });
+    function onNode(x) { return !!nById[x.nodeId.split('#')[0]]; }
+    function ends(x) { return x && typeof x === 'object' && typeof x.nodeId === 'string' && (onNode(x) || lineIds[x.nodeId]); }
     for (i = 0; i < eIn.length; i++) {
       var e = cleanEntity(eIn[i], 'edges', i);
       var f = e.from, t = e.to;
-      function ends(x) { return x && typeof x === 'object' && typeof x.nodeId === 'string' && nById[x.nodeId.split('#')[0]]; }
       if (eById[e.id] || !ends(f) || !ends(t)) { dropped++; continue; }
       eById[e.id] = e; edges.push(e);
     }
+    // an end on another line: that line must be in the file too and hang on boxes in the end (no loop)
+    var hung = Object.create(null);
+    VT.linesWithin(eById, onNode).forEach(function (id) { hung[id] = true; });
+    edges = edges.filter(function (e) { if (hung[e.id]) return true; dropped++; return false; });
     var maxAttach = 0;
     var att = d.attachments && typeof d.attachments === 'object' && !Array.isArray(d.attachments) ? d.attachments : {};
     var attachments = {};
