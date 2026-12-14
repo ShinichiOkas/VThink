@@ -377,11 +377,11 @@ VT.View.prototype.renderEdges = function (model, ui, cam) {
     // an end on another line leaves the middle of that line clickable (its text is written with a double click there)
     var onF = !model.node(e.from.nodeId), onT = !model.node(e.to.nodeId);
     g._hit.setAttribute('points', onF || onT ? VT.Geo.pointsAttr(VT.Geo.trimPath(p.pts, onF ? 10 : 0, onT ? 10 : 0)) : pa);
-    var w = VT.View.edgeWidth(e), dir = VT.EdgeKinds.attr(e, 'dir') || 'forward', s = VT.View.arrowSize(w);
-    var hasTo = dir === 'forward' || dir === 'both', hasFrom = dir === 'backward' || dir === 'both';
-    g._stroke.setAttribute('points', VT.Geo.pointsAttr(VT.Geo.trimPath(p.pts, hasFrom ? s * 0.8 : 0, hasTo ? s * 0.8 : 0)));
+    var w = VT.View.edgeWidth(e), ends = VT.EdgeHeads.of(e), lay = VT.EdgeHeads.layout(p, ends, w); // the shapes at the two ends (edgeheads.js)
+    g._stroke.setAttribute('points', VT.Geo.pointsAttr(VT.Geo.trimPath(p.pts, lay.a, lay.b)));
     this.renderEdgeStyle(g, e, w, !!ui.selection.edges[id]);
-    this.renderArrow(g._arrow, p, dir, w);
+    this.renderArrow(g._arrow, p, lay.plain, w); // the filled arrowheads
+    VT.EdgeHeads.draw(this, g, ends, lay);       // every other shape
     this.renderEdgeLabel(g, p, e.label || '');
     this.renderEdgeSpot(g, p, cls.indexOf(' drop-target') > 0 && !e.label, cam.k);
     var ek = VT.EdgeKinds.get(e);

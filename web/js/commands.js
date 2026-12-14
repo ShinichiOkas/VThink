@@ -136,7 +136,9 @@ VT.installCommands = function (app) {
   };
 
   // Change attributes (dir / style / width) of several lines in ONE undo step (one batch).
-  // Refused (toast) when somebody else holds one of them.
+  // Refused (toast) when somebody else holds one of them. patch: an object, or a function (edge) -> the patch of that line.
+  // A patch with `dir` and no word about the ends' shapes means the plain arrowheads (the A key, menu 矢印, a style saved
+  // before the shapes existed): the shapes (fromHead / toHead, edgeheads.js) are taken off. Returns true when applied.
   var EDGE_NOTE = {
     dir: { none: '矢印: なし', forward: '矢印: →', backward: '矢印: ←', both: '矢印: ↔' },
     style: { solid: '線種: 実線', dashed: '線種: 破線', dotted: '線種: 点線' },
@@ -145,11 +147,15 @@ VT.installCommands = function (app) {
   };
   app.setEdgeAttr = function (eids, patch) {
     eids = eids.filter(function (id) { return app.model.edge(id); });
-    if (!eids.length) return;
-    for (var i = 0; i < eids.length; i++) if (app.deniedByLock(eids[i])) return;
-    app.model.apply({ type: 'batch', ops: eids.map(function (id) { return { type: 'updateEdge', id: id, patch: patch }; }) });
+    if (!eids.length) return false;
+    for (var i = 0; i < eids.length; i++) if (app.deniedByLock(eids[i])) return false;
+    var each = typeof patch === 'function' ? patch : null;
+    if (!each && 'dir' in patch && !('fromHead' in patch) && !('toHead' in patch)) patch = Object.assign({}, patch, { fromHead: null, toHead: null });
+    app.model.apply({ type: 'batch', ops: eids.map(function (id) { return { type: 'updateEdge', id: id, patch: each ? each(app.model.edge(id)) : patch }; }) });
+    if (each) return true;
     var k = Object.keys(patch)[0], note = EDGE_NOTE[k] && EDGE_NOTE[k][patch[k]];
     if (note) app.toast(note + (eids.length > 1 ? '（' + eids.length + ' 本）' : ''));
+    return true;
   };
   app.setEdgeDir = function (eid, dir) { app.setEdgeAttr([eid], { dir: dir }); };
 

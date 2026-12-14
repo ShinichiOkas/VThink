@@ -297,6 +297,7 @@ VT.installMenus = function (app) {
     var ecol = cur('color', ''), rt = cur('route', 'straight');
     var bent = targets.some(function (t) { return Array.isArray(app.model.edge(t).waypoints); }); // a hand-bent route among them
     var V = VT.View, dir = cur('dir', 'forward'), st = cur('style', 'solid'), wd = cur('width', 2);
+    if (targets.some(function (t) { return VT.EdgeHeads.shaped(app.model.edge(t)); })) dir = null; // another shape than the plain arrowhead: no 矢印 row describes it
     if (st !== null && V.EDGE_STYLES.indexOf(st) < 0) st = 'solid';
     if (wd !== null && V.EDGE_WIDTHS.indexOf(Number(wd)) < 0) wd = 2;
     var mk = function (key, label, attr, val, now) {
@@ -308,6 +309,8 @@ VT.installMenus = function (app) {
       gate(held, { key: 'style', label: '線種' + n, submenu: [mk('style-solid', '実線', 'style', 'solid', st), mk('style-dashed', '破線', 'style', 'dashed', st), mk('style-dotted', '点線', 'style', 'dotted', st)] }),
       gate(held, { key: 'width', label: '太さ' + n, submenu: [mk('width-1', '細（1）', 'width', 1, Number(wd)), mk('width-2', '標準（2）', 'width', 2, Number(wd)), mk('width-4', '太（4）', 'width', 4, Number(wd)), mk('width-6', '極太（6）', 'width', 6, Number(wd))] }),
       gate(held, { key: 'arrow', label: '矢印' + n, submenu: [mk('arrow-none', 'なし', 'dir', 'none', dir), mk('arrow-forward', '終点へ →', 'dir', 'forward', dir), mk('arrow-backward', '始点へ ←', 'dir', 'backward', dir), mk('arrow-both', '両方向 ↔', 'dir', 'both', dir)] }),
+      gate(held, { key: 'uml', label: 'UML の関係' + n, submenu: VT.EdgeHeads.umlItems(app, targets, held) }),
+      gate(held, { key: 'ends', label: '端の形' + n, submenu: VT.EdgeHeads.endItems(app, targets, held) }),
       gate(held, { key: 'ecolor', label: '色' + n, submenu: colorItems('ecolor', ecol === null ? undefined : ecol, function (v) { app.setEdgeAttr(targets, { color: v }); }, held) }),
       // the shape of the line (E1): a straight line, an orthogonal one (horizontal / vertical segments only, routed around the boxes;
       // select it and drag the square handles to bend it) or a curve (route.js: a smooth S / arc; select it and drag the round handle
