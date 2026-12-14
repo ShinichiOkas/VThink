@@ -150,10 +150,11 @@ start.bat [シート] [--port 5170] [--data-dir <フォルダ>] [--no-open]
 ### アイコン
 
 - ツールバーの「アイコン…」、ツールパレットの「アイコン」、空白の右クリック「アイコンを置く…」でパレットを開く。クリックで画面の中央に置く、ドラッグで好きな位置に置く
-- 同梱のカテゴリ: AI・矢印・ビジネス・デバイス・事業領域・生活・人物。日本語名・英名で検索できる
+- 同梱のカテゴリ: AI・矢印・ビジネス・デバイス・事業領域・感情・生活・人物。日本語名・英名で検索できる
 - 「SVG を取り込む…」で自分の SVG をマイアイコンに登録する（厳しく無害化してから取り込む。マイアイコンはそのブラウザに残る）。置いた取り込みアイコンは右クリック「マイアイコンに登録」
 - 右クリック「アイコン色」で色を変える
 - **矢印**: 「矢印」カテゴリの PowerPoint 風のブロック矢印（右矢印・左矢印・上矢印・下矢印・左右矢印・上下矢印・四方向矢印・Uターン矢印・屈折矢印・環状矢印・ストライプ矢印・V字形矢印・ホームベース・山形の 14 種）。縦横比を自由に変えられる（Shift で比を保つ）。長くすると軸が伸び、頭の形は保つ（環状矢印は全体が伸びる）。右クリック「元の大きさに戻す」
+- **感情**: 「感情」カテゴリの 20 種（笑っている・怒っている・いいね・ダメだね・にこにこ・悲しい・泣いている・驚き・困った・考え中・ウインク・大好き・得意げ・眠い・お手上げ・無表情・ハート・ハートブレイク・拍手・怒りマーク）。「怒り」「だめ」「OK」などの別の言い方でも検索できる。矢印と同じく名前を付けずに置く（付けたいときはダブルクリック）
 - **回転**: 選んだアイコンの上に出る丸いハンドルをドラッグ（Shift で 15° 刻み）。右クリック「回転を戻す」
 - **反転**: 右クリック「左右反転」「上下反転」。複数選んでまとめて反転できる。回転と組み合わせても画面で見たとおりに反転する
 
@@ -342,7 +343,7 @@ $env:PYTHONUTF8 = "1"
 | 枠・グループ・レイアウト | `stage3_groups` `s6_frames` `s7_frame_resize_curve` `stage4_layouts` `s7_mindmap_radial` `ux_menu_groups` |
 | 図形・画像・ツールパレット | `s7_shapes` `s7_image_group` `s6_image_resize` `s7_toolpalette` |
 | 表 | `stage5_table` `s7_table_resize` `s7_cell_sync` |
-| アイコン | `s6_icons` `s7_icon_arrows` `s7_arrow_stretch` `s7_icon_rotate` `s7_icon_flip` `s7_icon_paths` |
+| アイコン | `s6_icons` `s7_icon_arrows` `s7_icon_emotions` `s7_arrow_stretch` `s7_icon_rotate` `s7_icon_flip` `s7_icon_paths` |
 | 添付・サムネイル・文書・リンク | `stage3_attachments` `s7_file_resize` `s7_svg_thumb` `s7_thumbs` `s7_docview` `s7_linknode` |
 | コピー・貼り付け | `s7_clipboard` `s7_paste_rules` `s7_clip_png` |
 | 保存・シート・控え | `s7_saveload` `s7_sheets` `s8_snapshots` `s8_corrupt_sheet` `s8_sheet_case` |
