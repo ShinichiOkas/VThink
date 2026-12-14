@@ -48,6 +48,7 @@
 ```
 
 - **nodes / contents / edges**: シート（Y.Doc）の同名マップを **そのまま** 1 エントリ 1 オブジェクトで書く（キーは全部。種類ごとの書き分けはしない）。グループ・枠・表・画像・アイコンも `nodes` の中（`type` が `group` / `table` / `image` / `icon` …。グループ用の別配列は無い）。後から増える種類・属性（例: `edge.route = "curve"`）も、知らない値のまま保存・復元される。1 行 1 エントリで、diff が取りやすい。並びは id 順。
+- 線の両端の形: `dir`（`none` / `forward` / `backward` / `both`）がどの端に形があるか、`fromHead` / `toHead` がその端の形（無い＝塗りの矢印。`open`・`triangle`・`diamond`・`diamondfill`・`cross`・`ball`・`socket`）。例: 汎化は `"dir":"forward","toHead":"triangle"`、集約は `"dir":"backward","fromHead":"diamond"`。`fromHead` / `toHead` の無い今までのファイルはそのまま同じ見た目で開く。知らない名前は塗りの矢印で描く（値は残す）。`version` は 1 のまま。
 - 内部ノード（ノード内テキストの一部の範囲。`docs/s7-inner-node-notes.md`）は、範囲の印 `{@id}…{/@id}` が `contents[].text / props / ops` の中に、線の端の `anchorId`（`edges[].from / to`）が edge の中にあり、どちらも他の属性と同じに保存・復元される。`anchorId` は親の文字の中でだけ意味を持つので、取り込みの id 振り直しでも一貫する。
 - **`$y`**: エントリの中の入れ子の Yjs 型（表の `rows` / `cols` は配列、`colW` `rowH` `cells` `cellColor` はマップ）を、読み込み時に同じ Yjs 型で作り直すための目印（`"array"` / `"map"` / `"text"`）。JSON としては普通の配列・オブジェクトで、人が読める。
 - **settings / styles**: シートの共有設定（`newEdgeRoute` など）と名前付きスタイル。**開く**ではファイルの値を重ねる（ファイルに無いキーは残す。取り消し Ctrl+Z の対象外）。**取り込む**では設定は変えず、スタイルはシートに無いものだけ足す。

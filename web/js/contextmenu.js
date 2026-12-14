@@ -2,7 +2,7 @@
 //
 //   var menu = new VT.ContextMenu();
 //   menu.show(clientX, clientY, items);
-//   item = { label, key?, shortcut?, disabled?, reason?, checked?, danger?, action?, submenu?: [item...] }
+//   item = { label, key?, shortcut?, disabled?, reason?, checked?, danger?, action?, submenu?: [item...], icon?: a small element before the label }
 //        | { separator: true }
 //        | { header: 'text' }                       (a small grey caption)
 //        | { swatchRow: [cell...] }                 (a row of colour cells; cell = { key, label, swatch, checked, action, ... })
@@ -134,6 +134,7 @@ VT.ContextMenu.prototype.build = function (items, depth) {
       sw.style.background = it.swatch || '#fff';
       row.appendChild(sw);
     }
+    if (it.icon) row.appendChild(it.icon);
     var label = document.createElement('span');
     label.className = 'ctx-label';
     label.textContent = it.label;

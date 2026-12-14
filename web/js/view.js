@@ -374,11 +374,11 @@ VT.View.prototype.renderEdges = function (model, ui) {
     var pa = VT.Geo.pointsAttr(p.pts);
     g._line.setAttribute('points', pa);
     g._hit.setAttribute('points', pa);
-    var w = VT.View.edgeWidth(e), dir = VT.EdgeKinds.attr(e, 'dir') || 'forward', s = VT.View.arrowSize(w);
-    var hasTo = dir === 'forward' || dir === 'both', hasFrom = dir === 'backward' || dir === 'both';
-    g._stroke.setAttribute('points', VT.Geo.pointsAttr(VT.Geo.trimPath(p.pts, hasFrom ? s * 0.8 : 0, hasTo ? s * 0.8 : 0)));
+    var w = VT.View.edgeWidth(e), ends = VT.EdgeHeads.of(e), lay = VT.EdgeHeads.layout(p, ends, w); // the shapes at the two ends (edgeheads.js)
+    g._stroke.setAttribute('points', VT.Geo.pointsAttr(VT.Geo.trimPath(p.pts, lay.a, lay.b)));
     this.renderEdgeStyle(g, e, w, !!ui.selection.edges[id]);
-    this.renderArrow(g._arrow, p, dir, w);
+    this.renderArrow(g._arrow, p, lay.plain, w); // the filled arrowheads
+    VT.EdgeHeads.draw(this, g, ends, lay);       // every other shape
     this.renderEdgeLabel(g, p, e.label || '');
     var ek = VT.EdgeKinds.get(e);
     g.setAttribute('data-kind', ek.name);

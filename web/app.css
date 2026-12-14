@@ -64,6 +64,12 @@ html, body {
 /* stage 3: edge labels, arrowheads, fixed anchors */
 .edge .arrow { fill: var(--ec, #555); stroke: none; pointer-events: none; }
 .edge.selected .arrow { fill: #2b7de9; }
+/* the other shapes at a line's ends (edgeheads.js): outline only, hollow (opaque white: the line below never shows through), filled */
+.edge .head { fill: none; stroke: var(--ec, #555); stroke-linejoin: miter; stroke-miterlimit: 8; pointer-events: none; }
+.edge .head-paper { fill: #fff; }
+.edge .head-ink { fill: var(--ec, #555); }
+.edge.selected .head { stroke: #2b7de9; }
+.edge.selected .head-ink { fill: #2b7de9; }
 .edge .edge-label { cursor: pointer; }
 .edge .label-bg { fill: #f7f7f4; stroke: #d0d0c8; stroke-width: 0.8; }
 .edge.selected .label-bg { stroke: #2b7de9; }
@@ -82,7 +88,7 @@ html, body {
 .edge-seg[data-axis="h"] { cursor: ns-resize; }
 .edge-seg[data-axis="v"] { cursor: ew-resize; }
 .edge-seg:hover { fill: #2b7de9; }
-.edge.reconnecting .stroke, .edge.reconnecting .arrow, .edge.reconnecting .edge-label { opacity: 0.3; }
+.edge.reconnecting .stroke, .edge.reconnecting .arrow, .edge.reconnecting .head, .edge.reconnecting .edge-label { opacity: 0.3; }
 .temp-line { stroke: #2b7de9; stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
 .marquee { fill: rgba(43, 125, 233, 0.08); stroke: #2b7de9; stroke-width: 1; stroke-dasharray: 4 3; pointer-events: none; }
 .guide { stroke: #e5484d; stroke-width: 1; stroke-dasharray: 4 3; pointer-events: none; }
@@ -271,6 +277,7 @@ body.dv-ctrl .dv-shield, body.dv-drag .dv-shield { pointer-events: auto; }
 .ctx-hint { color: #8a8a8a; font-size: 11px; }
 .ctx-sep { height: 1px; margin: 4px 0; background: #e2e5ea; }
 .ctx-header { padding: 2px 12px; font-size: 11px; color: #8a8a8a; }
+.ctx-line { flex: none; margin-right: 8px; } /* a small picture of a line (edgeheads.js sample) */
 .ctx-swatch { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 3px; border: 1px solid #9aa4b2; vertical-align: -2px; }
 .group.layout-center .group-outline { stroke-width: 3.4px !important; stroke: #1f4f99; }
 

@@ -18,6 +18,8 @@
 //             waypoints: [{x, y}, ...] absolute world points a hand-bent ortho route / a curve goes through (missing = automatic route)
 //             label:  text drawn at the line's midpoint ('' = none)
 //             dir:    'forward' (arrowhead at the 'to' end; missing = forward) | 'none' | 'backward' | 'both'
+//             fromHead / toHead: the shape at an end that `dir` gives one; missing = the filled arrowhead | 'open' | 'triangle' | 'diamond' |
+//                     'diamondfill' | 'cross' | 'ball' | 'socket' (edgeheads.js; the UML relations are presets of style + dir + these)
 //             style:  'solid' (missing) | 'dashed' | 'dotted';  width: 1|2 (missing)|4|6;  color: '#rrggbb' (missing = grey)
 //             type:   the edge KIND (kinds.js VT.EdgeKinds); missing = the base 'line'. A missing style / width / dir / color
 //                     is the kind's default (the base line: solid, 2, forward, grey).

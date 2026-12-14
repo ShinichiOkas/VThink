@@ -10,13 +10,13 @@
 //   色見本帳                      every colour menu shows the colours used last, the colours already used in this sheet, and
 //                                the standard palette as one row of cells: one click, no OS colour dialog ("その他の色…" keeps it).
 //   スタイルバー                  a small floating bar (top right) while something is selected: 背景 / 線・枠 / 文字 colour,
-//                                line kind, width, スタイル — one level, applies to the whole selection.
+//                                line kind, width, UML (lines: the UML relations and the ends' shapes), スタイル — one level, applies to the whole selection.
 //   複製 (Ctrl+Shift+Enter)       an independent copy of the selection (nested frames with everything inside, the lines
 //                                between the copied boxes), shifted a little; the copy is selected so pressing it again cascades.
 //
 // A look is {kind:'node'|'edge', a:{key: value|null}}: null = "back to the original look" (the key is removed), a key that is
 // absent is left alone. Node keys: bg bcolor bstyle bwidth (frame / background; a frame's bg is its tint) and tcolor font fsize
-// bold italic underline strike (text; boxes only). Edge keys: color style width dir.
+// bold italic underline strike (text; boxes only). Edge keys: color style width dir fromHead toHead (the ends' shapes: edgeheads.js).
 // Every command is ONE undo step: the callers (menus: beforeAction, keys, the bar) close the current step first, the several
 // model.apply calls inside merge into it.
 var VT = window.VT || (window.VT = {});
@@ -24,7 +24,7 @@ var VT = window.VT || (window.VT = {});
 VT.StyleOps = {
   NODE_FRAME: ['bg', 'bcolor', 'bstyle', 'bwidth'],
   NODE_TEXT: ['tcolor', 'font', 'fsize', 'bold', 'italic', 'underline', 'strike'],
-  EDGE: ['color', 'style', 'width', 'dir'],
+  EDGE: ['color', 'style', 'width', 'dir', 'fromHead', 'toHead'],
   NODE_WIDTHS: [0, 1, 4, 6],
   EDGE_WIDTHS: [1, 2, 4, 6],
   HEX: /^#[0-9a-f]{6}$/i,
@@ -134,7 +134,7 @@ VT.installStyleOps = function (app) {
     }
     if (eids.length && !S.isEmpty(ep)) {
       var ordered = {};
-      ['color', 'style', 'width', 'dir'].forEach(function (k) { if (k in ep) ordered[k] = ep[k]; }); // color first (no toast note)
+      S.EDGE.forEach(function (k) { if (k in ep) ordered[k] = ep[k]; }); // color first (no toast note)
       app.setEdgeAttr(eids, ordered);
       n += eids.length;
     }
@@ -360,6 +360,7 @@ VT.installStyleOps = function (app) {
   SEP.a = sep();
   mk('sb-solid', '―', '実線'); mk('sb-dashed', '– –', '破線'); mk('sb-dotted', '···', '点線');
   mk('sb-width', '太さ▾', '枠線／線の太さ');
+  mk('sb-uml', 'UML▾', '線を UML の関係にする・両端の形を選ぶ（選んだ線）');
   SEP.b = sep();
   mk('sb-style', 'スタイル▾', '名前付きスタイルの適用・保存、書式のコピーと貼り付け');
   document.body.appendChild(bar);
@@ -390,6 +391,7 @@ VT.installStyleOps = function (app) {
     if (editing || (!c.nids.length && !c.eids.length)) { bar.style.display = 'none'; return; }
     bar.style.display = 'flex';
     BTN['sb-bg'].style.display = c.nids.length ? '' : 'none';
+    BTN['sb-uml'].style.display = c.eids.length ? '' : 'none';
     BTN['sb-text'].style.display = c.texts.length ? '' : 'none';
     setSwatch(BTN['sb-bg'], c.cur.bg); setSwatch(BTN['sb-line'], c.cur.line); setSwatch(BTN['sb-text'], c.cur.text);
     ['solid', 'dashed', 'dotted'].forEach(function (s) { BTN['sb-' + s].classList.toggle('on', c.cur.style === s); });
@@ -436,6 +438,7 @@ VT.installStyleOps = function (app) {
     else if (k === 'sb-dashed') { app.history.mark(); setLineStyle('dashed'); }
     else if (k === 'sb-dotted') { app.history.mark(); setLineStyle('dotted'); }
     else if (k === 'sb-width') popup(b, widthItems());
+    else if (k === 'sb-uml') popup(b, VT.EdgeHeads.umlItems(app, c.eids, null).concat([{ separator: true }], VT.EdgeHeads.endItems(app, c.eids, null)));
     else if (k === 'sb-style') popup(b, styleMenuItems());
     updateBar();
   });
