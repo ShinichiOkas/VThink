@@ -88,6 +88,32 @@ def undo(page):
     page.keyboard.press("Control+z")
 
 
+MAKE = """([mains, kids, grand, arr, x, y]) => { const app = VT.app, O = VT.Mindmap.ops, gid = VT.newId('g'), cid = VT.newId('c');
+    const W = ['電池', '画面の大きさ', '技術', '価格', '筐体の素材', '販売'], ops = [{ type: 'addContent', content: { id: cid, text: mains + ' x ' + kids + (grand ? ' +' : '') } }, null];
+    const mk = (d, text, p, o, col) => { const m = O.topic(gid, { x, y }, d, text); if (p) m.node.tparent = p; m.node.tord = o; if (col != null) m.node.tcol = col;
+        ops.push({ type: 'addNode', content: m.content, node: m.node }); return m.node.id; };
+    const root = mk(0, '新製品', null, 1);
+    ops[1] = { type: 'addNode', node: { id: gid, type: 'group', gkind: 'mindmap', arr, troot: root, parentId: 'root', contentId: cid, x, y, w: 100, h: 60 } };
+    for (let i = 0; i < mains; i++) { const a = mk(1, W[(i + 2) % 6], root, i + 1, i);
+        for (let j = 0; j < kids; j++) { const b = mk(2, W[(i + j) % 6], a, j + 1); if (grand && j === 0) { mk(3, '国内', b, 1); mk(3, '海外の市場', b, 2); } } }
+    app.model.apply({ type: 'batch', ops }); app.requestRender(); return gid; }"""
+
+# per map: {name, turn: the widest angle between "away from the centre" and parent -> child, through: branches running through a
+# topic that is not theirs, cross: branches crossing (two of one parent: away from the parent), lap: topics overlapping}
+SHAPE = """() => { const N = VT.app.model.doc.nodes, mid = n => ({ x: n.x + n.w / 2, y: n.y + n.h / 2 });
+    const side = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x), X = (a, b, c, d) => side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+    return Object.values(N).filter(g => g.gkind).map(g => { const t = VT.Tree.of(N, g.id), o = mid(N[t.root]); let turn = 0, through = 0, cross = 0, lap = 0;
+        t.ids.forEach(k => { const p = t.parent[k]; if (!p || p === t.root) return; const a = mid(N[p]), b = mid(N[k]);
+            let d = Math.abs(Math.atan2(b.y - a.y, b.x - a.x) - Math.atan2(a.y - o.y, a.x - o.x)); turn = Math.max(turn, (d > Math.PI ? 2 * Math.PI - d : d) * 180 / Math.PI); });
+        const bs = [...document.querySelectorAll('.mm-branch')].filter(e => N[e.dataset.topic].parent === g.id).map(e => { const L = e.getTotalLength(), pts = [];
+            for (let i = 0; i <= 30; i++) pts.push(e.getPointAtLength(L * i / 30)); return { k: e.dataset.topic, p: e.dataset.parent, pts }; });
+        bs.forEach(b => t.ids.forEach(k => { const n = N[k]; if (k !== b.k && k !== b.p && b.pts.some(q => q.x > n.x && q.x < n.x + n.w && q.y > n.y && q.y < n.y + n.h)) through++; }));
+        bs.forEach((a, i) => bs.slice(i + 1).forEach(b => { const s = a.p === b.p ? 6 : 1; let hit = false;
+            for (let i = s; i < 31 && !hit; i++) for (let j = s; j < 31 && !hit; j++) hit = X(a.pts[i - 1], a.pts[i], b.pts[j - 1], b.pts[j]); if (hit) cross++; }));
+        t.ids.forEach((a, i) => t.ids.slice(i + 1).forEach(b => { const p = N[a], q = N[b]; if (p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h) lap++; }));
+        return { name: VT.app.model.textOf(g.id) + (g.arr === 'right' ? ' tree' : ''), turn: Math.round(turn), through, cross, lap }; }); }"""
+
+
 # ---------- 1 ----------
 def sec_loop(s):
     page = s.page(*VIEW)
@@ -225,7 +251,41 @@ def sec_keys(s):
     shot(page, "s10mm_2_keys")
 
 
-SECTIONS = {"1": sec_loop, "2": sec_keys}
+# ---------- 3 ----------
+def sec_shape(s):
+    page = s.page(1900, 1000)
+    step("3. parent and child can be told: children beyond their parent, no branch through a topic or across another")
+    for mains in (1, 2, 3, 6):
+        join(page, s.host.sheet_url(f"mm3_{mains}"), "Solo")
+        i = 0
+        for grand in (False, True):
+            for kids in (1, 2, 3, 5):
+                for arr in ("radial", "right"):
+                    page.evaluate(MAKE, [mains, kids, grand, arr, (i % 4) * 1700, (i // 4) * 1500])
+                    i += 1
+        page.evaluate("() => VT.app.fitAll()")
+        page.wait_for_function("() => !VT.app.model.anim")
+        page.wait_for_timeout(500)
+        bad = [r for r in page.evaluate(SHAPE) if r["through"] or r["cross"] or r["lap"] or (r["turn"] > 65 and "tree" not in r["name"])]
+        check(not bad, f"{mains} main branches, 1 to 5 children, with and without grandchildren: {bad}")
+        shot(page, f"s10mm_3_shape_{mains}")
+    step("3. the + buttons of the topmost and the outermost topics are inside the outline, off the title")
+    join(page, s.host.sheet_url("mm3_marks"), "Solo")
+    page.evaluate(MAKE, [6, 2, False, "radial", 900, 500])
+    page.wait_for_timeout(500)
+    for k in page.evaluate("() => { const N = VT.app.model.doc.nodes; return Object.keys(N).filter(i => N[i].type === 'topic'); }"):
+        page.evaluate("k => { VT.app.sel.only('node', k); VT.app.requestRender(); }", k)
+        bad = page.evaluate("""k => { const N = VT.app.model.doc.nodes, g = N[N[k].parent], cam = VT.app.camera, R = e => e.getBoundingClientRect();
+            const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+            const tops = [...document.querySelectorAll('.node')].filter(e => e.dataset.nodeId !== k).map(e => R(e.querySelector('.box')));
+            const ms = [...document.querySelectorAll('.node[data-node-id="' + k + '"] .mm-add')].map(R), y0 = R(document.getElementById('sheet') || document.querySelector('svg')).top;
+            const title = { left: -1e9, right: 1e9, top: -1e9, bottom: y0 + cam.y + (g.y + VT.Groups.TITLE_H) * cam.k };
+            return ms.length ? ms.filter(m => hit(m, title) || tops.some(t => hit(m, t))).length : 'no buttons'; }""", k)
+        check(bad == 0, f"the buttons of {k} touch neither the title nor a topic ({bad})")
+    shot(page, "s10mm_3_marks")
+
+
+SECTIONS = {"1": sec_loop, "2": sec_keys, "3": sec_shape}
 
 
 def run():

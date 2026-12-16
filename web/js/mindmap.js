@@ -344,6 +344,7 @@ VT.Mindmap = (function () {
   }
 
   // ---------- arranging ----------
+  var MARKS = 26;
   var last = {}; // gid -> {sig, a}: the arrangement is worked out again only when the tree or a size changed
   function arrange(N, gid, items) {
     var t = T.of(N, gid), g = N[gid], sz = {}, pos = {}, shown = shownIn(N, t), color = colorsOf(N, t), id;
@@ -356,12 +357,13 @@ VT.Mindmap = (function () {
       x1 = Math.min(x1, a[id].x); y1 = Math.min(y1, a[id].y);
       x2 = Math.max(x2, a[id].x + sz[id].w); y2 = Math.max(y2, a[id].y + sz[id].h);
     }
+    if (radial(g)) { x1 -= MARKS; y1 -= MARKS; x2 += MARKS; y2 += MARKS; } else { x2 += MARKS; y2 += MARKS / 2; } // room for the ＋ buttons inside the outline, off the title
     t.ids.forEach(function (k) {
       var by = a[k] ? null : T.foldedAbove(N, t, k), at = a[by || k];
       if (by) { at = { x: at.x + (sz[by].w - sz[k].w) / 2, y: at.y + (sz[by].h - sz[k].h) / 2 }; N[k].hidden = by; }
       pos[k] = { x: at.x - x1, y: at.y - y1 };
       N[k].face = faceAt(t.depth[k], color[t.main[k]]);
-      N[k].mm = { depth: t.depth[k], color: color[t.main[k]] || '#2f4468', below: t.kids[k].length ? T.below(t, k).length - 1 : 0, root: t.root };
+      N[k].mm = { depth: t.depth[k], color: color[t.main[k]] || '#2f4468', below: t.kids[k].length ? T.below(t, k).length - 1 : 0, root: t.root, parent: t.parent[k] };
     });
     return { pos: pos, w: x2 - x1, h: y2 - y1, ax: -x1, ay: -y1 };
   }
@@ -370,16 +372,24 @@ VT.Mindmap = (function () {
   var WIDTH = [0, 4, 2.5, 1.5];
   // from the parent's side that looks at the child (the root: the point of its edge) into the child's side that looks at the parent
   function branchPath(c, t, pid, kid) { // kid: a topic, or a place {x, y, w, h} (where a dragged one would land)
-    var p = c.N[pid], pc = mid(p), kc = mid(kid), v = { x: kc.x - pc.x, y: kc.y - pc.y }, a, b, far, reach;
+    var p = c.N[pid], pc = mid(p), kc = mid(kid), v = { x: kc.x - pc.x, y: kc.y - pc.y }, a, b, o, far, reach;
     if (pid === t.root && radial(c.g)) {
       a = VT.Geo.clipToBox(p, kc); far = Math.hypot(v.x, v.y) || 1;
       a.nx = v.x / far; a.ny = v.y / far;
     } else {
       a = port(p, outward(c, t, pid));
-      if ((kc.x - a.x) * a.nx + (kc.y - a.y) * a.ny <= 0) a = port(p, v); // the child is not on that side (a wide fan)
+      far = (kc.x - a.x) * a.nx + (kc.y - a.y) * a.ny;
+      if (far <= 0 || (radial(c.g) && Math.abs((kc.x - a.x) * a.ny + (kc.y - a.y) * a.nx) > far * 1.6)) a = port(p, v); // the child is not on that side, or far aside (a wide fan)
     }
-    b = port(kid, radial(c.g) ? { x: a.x - kc.x, y: a.y - kc.y } : { x: -1, y: 0 });
+    if (!radial(c.g)) b = port(kid, { x: -1, y: 0 });
+    else { // straight into the side that faces the parent; when the child lies too far aside for that, into the side that is nearest
+      o = pid === t.root ? v : { x: a.nx, y: a.ny };
+      b = port(kid, { x: -o.x, y: -o.y });
+      if ((b.x - a.x) * -b.nx + (b.y - a.y) * -b.ny < 12) b = port(kid, { x: a.x - kc.x, y: a.y - kc.y });
+    }
     reach = Math.max(8, Math.min(60, Math.hypot(b.x - a.x, b.y - a.y) * 0.4));
+    far = (b.x - a.x) * a.nx + (b.y - a.y) * a.ny;
+    if (a.nx * b.nx + a.ny * b.ny < -0.99) reach = Math.max(4, Math.min(reach, far * 0.6)); // facing sides: never past the gap between them
     return 'M' + a.x + ',' + a.y + ' C' + (a.x + a.nx * reach) + ',' + (a.y + a.ny * reach) + ' ' + (b.x + b.nx * reach) + ',' + (b.y + b.ny * reach) + ' ' + b.x + ',' + b.y;
   }
   function draw(view, layer, c, ui) {
@@ -414,8 +424,10 @@ VT.Mindmap = (function () {
       if (one) {
         p = n.mm.below && n.mm.depth ? 30 : 18;
         parts.push({ act: 'child', cls: 'mm-add', x: o.x + o.nx * p, y: o.y + o.ny * p, text: '＋', tip: '子のトピックを足す（Tab）' });
-        if (n.mm.depth) parts.push(o.ny > 0 ? { act: 'sibling', cls: 'mm-add', x: -18, y: n.h / 2, text: '＋', tip: '兄弟のトピックを足す（Enter）' }
-          : { act: 'sibling', cls: 'mm-add', x: n.w / 2, y: n.h + 18, text: '＋', tip: '兄弟のトピックを足す（Enter）' });
+        if (n.mm.depth) { // at the side of the branch, on the side its own line does not come from
+          var up = mid(N[n.mm.parent]), me = mid(n), flat = o.nx !== 0, s = (flat ? up.y - me.y : up.x - me.x) > 1 ? -1 : 1;
+          parts.push({ act: 'sibling', cls: 'mm-add', x: flat ? n.w / 2 : s > 0 ? n.w + 18 : -18, y: flat ? (s > 0 ? n.h + 18 : -18) : n.h / 2, text: '＋', tip: '兄弟のトピックを足す（Enter）' });
+        }
       }
     }
     if (!parts.length) { if (box) { g.removeChild(box); g._mmBox = null; } return; }
