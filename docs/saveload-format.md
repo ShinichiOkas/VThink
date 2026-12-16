@@ -51,6 +51,7 @@
 - 線の端（`edges[].from / to` の `nodeId`）は、箱・表の部品 `<表>#…` のほかに、**別の線の id** でもよい（その線の中点か、文字のボックスに付く。2026-12-14。`version` は 1 のまま）。位置は書かない。相手の線はファイルのどの順にあってもよい。これより前の版の VThink は、そういう線を「端が存在しない線」として除外して開く（ほかは同じに読める）
 - 線の両端の形: `dir`（`none` / `forward` / `backward` / `both`）がどの端に形があるか、`fromHead` / `toHead` がその端の形（無い＝塗りの矢印。`open`・`triangle`・`diamond`・`diamondfill`・`cross`・`ball`・`socket`）。例: 汎化は `"dir":"forward","toHead":"triangle"`、集約は `"dir":"backward","fromHead":"diamond"`。`fromHead` / `toHead` の無い今までのファイルはそのまま同じ見た目で開く。知らない名前は塗りの矢印で描く（値は残す）。`version` は 1 のまま。
 - 内部ノード（ノード内テキストの一部の範囲。`docs/s7-inner-node-notes.md`）は、範囲の印 `{@id}…{/@id}` が `contents[].text / props / ops` の中に、線の端の `anchorId`（`edges[].from / to`）が edge の中にあり、どちらも他の属性と同じに保存・復元される。`anchorId` は親の文字の中でだけ意味を持つので、取り込みの id 振り直しでも一貫する。
+- マインドマップ（2026-12-16。`version` は 1 のまま）: グループのノード（`"type":"group"`）に `"gkind":"mindmap"`・中心の箱の id `troot`・配置 `arr`（`right` は右向きツリー。無いとき・`radial` は放射状）。中の箱には、親の id `tparent`・兄弟の中の順 `tord`（数。小さい方が先）・たたんであれば `"tfold":true`・主枝の色の番号 `tcol`。キーで足した箱の種類は `"type":"topic"`。親子の枝は `edges` には無い（`tparent` から描く）。中の箱の位置は計算で決まり、`x` / `y` は最後に置いた値。壊れた形（親がいない・輪）は読む側が全員同じに直して描く。これより前の版の VThink は、普通のグループと箱として開く（枝は描かない）。値は残るので、新しい版で開き直すと元の図になる
 - **`$y`**: エントリの中の入れ子の Yjs 型（表の `rows` / `cols` は配列、`colW` `rowH` `cells` `cellColor` はマップ）を、読み込み時に同じ Yjs 型で作り直すための目印（`"array"` / `"map"` / `"text"`）。JSON としては普通の配列・オブジェクトで、人が読める。
 - **settings / styles**: シートの共有設定（`newEdgeRoute` など）と名前付きスタイル。**開く**ではファイルの値を重ねる（ファイルに無いキーは残す。取り消し Ctrl+Z の対象外）。**取り込む**では設定は変えず、スタイルはシートに無いものだけ足す。
 - **maps**: 上記以外のトップレベルのマップ（将来の機能）。開くときだけ戻す。
@@ -70,7 +71,7 @@
 
 - 読み手は **知らないキーを無視／素通し** する。`version` を上げるのは、古い読み手が読めなくなる変更だけ。新しい版のファイルは「新しい版」と日本語で断る。
 - 検証・補正: id の無いエントリ・配列でない `nodes` 等は拒否。存在しない親は root へ、座標・大きさの欠けは既定値へ、中身の無い箱には空の内容を足し（補正）、端が存在しない線（外した線につながる線、線どうしで輪になる線も）・重複 id は除外する。件数はトーストに出る。`__proto__` 等のキーは捨てる。描画は同期経由のデータと同じ経路（SVG は許可リスト再構築）。
-- 取り込みの id 振り直し: 箱・内容・線の id を全部新しくし、参照の場所（箱の `parentId`・`contentId`・表の `cells` の値・`layout.radial.centerNodeId`・`layout.tree.rootNodeId`、線の `from.nodeId`・`to.nodeId`。表の部品 id `<表>#...` と線の id を含む）だけを張り替える（`web/js/entity.js` の `REFS`）。id と同じ綴りのほかの値（種類・線の形・ラベルなど）はそのまま。部分保存で入れる内容も、この参照の場所から決める。
+- 取り込みの id 振り直し: 箱・内容・線の id を全部新しくし、参照の場所（箱の `parentId`・`contentId`・表の `cells` の値・`layout.radial.centerNodeId`・`layout.tree.rootNodeId`・マインドマップの `troot`・`tparent`、線の `from.nodeId`・`to.nodeId`。表の部品 id `<表>#...` と線の id を含む）だけを張り替える（`web/js/entity.js` の `REFS`）。id と同じ綴りのほかの値（種類・線の形・ラベルなど）はそのまま。部分保存で入れる内容も、この参照の場所から決める。
 
 ## 未対応・注意
 

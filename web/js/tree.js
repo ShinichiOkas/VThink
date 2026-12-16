@@ -48,6 +48,30 @@ VT.Tree = {
     return x === y ? (a < b ? -1 : a > b ? 1 : 0) : x - y;
   },
 
+  // ---------- an indented list -> [{text, kids}] ----------
+  // One line = one topic. How deep: the leading tabs / blanks; Markdown headings (#, ##) stand above the lines that follow. Bullets and numbers go.
+  parseList: function (text) {
+    var top = { text: null, kids: [] }, stack = [{ node: top, head: 0, indent: -1 }];
+    String(text).replace(/\r\n?/g, '\n').split('\n').forEach(function (line) {
+      if (!line.trim()) return;
+      var h = /^\s{0,3}(#{1,6})\s+(.*)$/.exec(line), node = { text: '', kids: [] }, at, i;
+      if (h) {
+        node.text = h[2].replace(/\s+#+\s*$/, '').trim();
+        while (stack.length > 1 && !(stack[stack.length - 1].head && stack[stack.length - 1].head < h[1].length)) stack.pop();
+        at = { node: node, head: h[1].length, indent: -1 };
+      } else {
+        for (i = 0, at = 0; i < line.length && /[\t \u3000]/.test(line.charAt(i)); i++) at += line.charAt(i) === '\t' ? 4 - at % 4 : line.charAt(i) === '\u3000' ? 2 : 1;
+        node.text = line.slice(i).replace(/^([-*+•・◦▪]|\d{1,3}[.)．）])[ \t\u3000]+/, '').replace(/^\[[ xX]\]\s+/, '').trim();
+        while (stack.length > 1 && !stack[stack.length - 1].head && stack[stack.length - 1].indent >= at) stack.pop();
+        at = { node: node, head: 0, indent: at };
+      }
+      if (!node.text) return;
+      stack[stack.length - 1].node.kids.push(node);
+      stack.push(at);
+    });
+    return top.kids;
+  },
+
   // id and everything below it, parents first
   below: function (t, id) {
     var out = [];

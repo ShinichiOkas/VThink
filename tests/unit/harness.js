@@ -7,7 +7,7 @@
 //
 // Parts that load and work here (no DOM needed when they are called) are listed in PURE_FILES:
 //   model.js entity.js kinds.js inner.js markdown.js nodekinds.js history.js geometry.js route.js layout.js
-//   groups.js table.js cellsync.js
+//   groups.js table.js cellsync.js tree.js
 // Pure data helpers inside them can be called directly (VT.Table.parseTSV, VT.Markdown..., VT.Model ops).
 // Parts that draw or listen (view.js, editor.js, interaction.js, docview.js, tableview.js, menus.js, main.js, ...)
 // touch a real DOM when used: do not load them here. To test a piece of them, first move that piece into a
@@ -25,7 +25,7 @@ const WEB_JS = path.join(REPO, 'web', 'js');
 const Y = require(path.join(REPO, 'node_modules', 'yjs'));
 
 const PURE_FILES = ['model.js', 'entity.js', 'kinds.js', 'inner.js', 'markdown.js', 'nodekinds.js', 'history.js', 'geometry.js',
-  'route.js', 'layout.js', 'groups.js', 'table.js', 'cellsync.js'];
+  'route.js', 'layout.js', 'groups.js', 'table.js', 'cellsync.js', 'tree.js'];
 
 function fakeElement() {
   return {

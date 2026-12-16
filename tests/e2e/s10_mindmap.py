@@ -750,6 +750,9 @@ def sec_more(s):
     menu_click(page, "画面")
     page.wait_for_timeout(200)
     shot(page, "s10mm_9_menu")
+    keys = page.evaluate("() => Object.fromEntries([...document.querySelectorAll('.ctx-root [data-key]')].map(e => [e.dataset.key, e.textContent]))")
+    check("F2" in keys["edit"] and "Enter" not in keys["edit"], f"編集 is F2 in a map (Enter adds a sibling): {keys['edit']}")
+    print("  menu:", " | ".join(keys.values()), flush=True)
     words = page.evaluate("() => [...document.querySelectorAll('[data-key=mm-image],[data-key=mm-boundary],[data-key=mm-summary]')].map(e => e.textContent)")
     check(len(words) == 3 and all("未実装" in w for w in words), f"{words}")
     page.keyboard.press("Escape")
@@ -760,7 +763,66 @@ def sec_more(s):
     check(tree(page) == before and page.evaluate("() => Object.values(VT.app.model.doc.nodes).filter(n => n.type === 'group').length") == 1, "no group was made")
 
 
-SECTIONS = {"1": sec_loop, "2": sec_keys, "3": sec_shape, "4": sec_fold, "5": sec_drag, "6": sec_inout, "7": sec_text, "8": sec_together, "9": sec_more}
+# ---------- 10 ----------
+def sec_file(s):
+    import json, pathlib, tempfile
+    page = s.page(*VIEW)
+    page.on("dialog", lambda d: d.accept())
+    join(page, s.host.sheet_url("mm10"), "Alice")
+    sample(page)
+    step("10. Ctrl+D: the avatar is the next sibling")
+    pick(page, "市場")
+    page.keyboard.press("Control+d")
+    settle(page)
+    check(tree(page) == ["新製品", ["市場"], ["市場"], ["技術", ["電池"], ["画面"]]] and not overlaps(page), f"{tree(page)}")
+    undo(page)
+    settle(page)
+    step("10. Alt+drag onto another topic: an avatar goes there, the original stays")
+    page.keyboard.press("Escape")
+    a = node_by_text(page, "市場")
+    page.keyboard.down("Alt")
+    page.mouse.move(a["cx"], a["cy"])
+    page.mouse.down()
+    page.mouse.move(a["cx"] - 12, a["cy"])
+    page.wait_for_timeout(700)  # the others make room for it
+    b = node_by_text(page, "電池")
+    for i in range(1, 11):
+        page.mouse.move(a["cx"] + (b["cx"] - a["cx"]) * i / 10, a["cy"] + (b["cy"] - a["cy"]) * i / 10)
+    page.mouse.up()
+    page.keyboard.up("Alt")
+    settle(page)
+    check(tree(page) == ["新製品", ["市場"], ["技術", ["電池", ["市場"]], ["画面"]]], f"{tree(page)}")
+    undo(page)
+    check(tree(page) == SAMPLE_TREE, f"one step: {tree(page)}")
+    settle(page)
+    step("10. saved to a file, opened in another sheet, brought in a second time: the tree, the order, the fold, the arrangement")
+    pick(page, "技術")
+    page.keyboard.press("Control+/")
+    settle(page)
+    page.keyboard.press("Escape")
+    with page.expect_download() as d:
+        page.keyboard.press("Control+s")
+    f = pathlib.Path(tempfile.mkdtemp(prefix="vthink-mm-")) / "map.vthink.json"
+    d.value.save_as(str(f))
+    raw = json.loads(f.read_text(encoding="utf-8"))
+    check(raw["version"] == 1 and [n for n in raw["nodes"] if n.get("gkind") == "mindmap" and n["type"] == "group" and n.get("troot")], "the file: version 1, a group with gkind and troot")
+    page.goto(s.host.sheet_url("mm10b"))
+    page.wait_for_function("() => window.VT && VT.app && VT.app.model && document.getElementById('btn-file')")
+    page.wait_for_timeout(500)
+    for n, item in ((1, "file-open"), (2, "file-import")):
+        page.click("#btn-file")
+        with page.expect_file_chooser() as fc:
+            page.click(f'.ctx-root [data-key="{item}"]')
+        fc.value.set_files(str(f))
+        page.wait_for_function("n => Object.values(VT.app.model.doc.nodes).filter(x => x.gkind === 'mindmap').length === n", arg=n)
+        page.wait_for_timeout(400)
+        got = page.evaluate("""() => { const N = VT.app.model.doc.nodes; return Object.keys(N).filter(i => N[i].gkind).map(g => { const t = VT.Tree.of(N, g);
+            const f = i => [VT.app.model.textOf(i)].concat(t.kids[i].map(f)); return [f(t.root), t.ids.filter(i => N[i].hidden).length]; }); }""")
+        check(got == [[SAMPLE_TREE, 2]] * n, f"{item}: {got}")
+    shot(page, "s10mm_10_imported")
+
+
+SECTIONS = {"1": sec_loop, "2": sec_keys, "3": sec_shape, "4": sec_fold, "5": sec_drag, "6": sec_inout, "7": sec_text, "8": sec_together, "9": sec_more, "10": sec_file}
 
 
 def run():

@@ -18,6 +18,7 @@
 //   draw(view, layer, c, ui, cam)    decoration in world coordinates under the members (branches ...), on every draw
 //   key(c, e) -> handled        a key while one or more members (c.ids) are selected
 //   editKey(c, e, editor) -> handled   a key while member c.id is being typed into (never during an IME conversion)
+//   editKeys                    what the menu of a member shows as the keys that edit it (none: 'Enter / F2')
 //   typeToEdit                  true: typing on a selected member replaces its text (also with the IME)
 //   bar(c) -> [{key, label, title, on, act}]    buttons over the title while the group or a member is selected
 //   press(c, act, e)            a press on one of its own marks: an element of class 'gk-act' with data-act and data-node-id (member c.id)
@@ -29,6 +30,7 @@
 //   add(c, made, wp, from) -> ops      a box {content, node} about to be made at wp in the group, maybe pulled out of member `from`: may change `made`
 //   pasteText(c, text) -> handled      plain text pasted while member c.id is selected
 //   branch(c, ids) -> ids       what is copied when members `ids` are;   copyText(c, ids) -> the text of it for other programs
+//   twin(c) -> fields           for the node of a new avatar of member c.id, made in the same group (its place there)
 //   arrive(app, gid, pid, at, nodes, contents, edges, tops) -> ops     pasted copies, changed in place (see mindmaptext.js)
 //   menu(c, lock) -> items      first in the menu of member c.id, or (no c.id) of the group;   noGroup: why members cannot be grouped
 //   removal(c, ids) -> {ids, keep, why, next}   what goes when members `ids` are deleted, what stays and why, what is selected then
@@ -68,6 +70,8 @@ VT.installGroupKinds = function (app) {
   app.groupKinds = {
     ctx: ctx,
     selected: selected,
+    editKeys: function (id) { var a = GK.around(nodes(), id); return (a && a.kind.editKeys) || 'Enter / F2'; },
+    twin: function (id) { var a = GK.around(nodes(), id); return a && a.kind.twin ? a.kind.twin(ctx(a.gid, id)) : {}; },
     // interaction.js: a key with no editor open and no drag going
     key: function (e) {
       var s = selected();

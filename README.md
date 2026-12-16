@@ -136,6 +136,25 @@ start.bat [シート] [--port 5170] [--data-dir <フォルダ>] [--no-open]
 - グループを Delete すると中身ごと消える
 - レイアウト: グループを選ぶと題の上にバーが出る。**自由 / マインドマップ / ツリー→ / ツリー↓ / グリッド**。マインドマップは選んだ箱を中心に放射状、ツリーは選んだ箱を根にする。自由以外では位置は自動で決まり、全員が同じ計算で同じ位置になる。自由に戻すと、そのときの並びのまま自由に動かせる
 
+### マインドマップ
+
+ツールパレットの「マインドマップ」を押して置くと、中心のトピックがすぐ打てる状態で出る。中だけがマインドマップソフトの操作になり、位置は自動で決まる。
+
+| 操作 | 動き |
+|---|---|
+| Tab / Enter / Shift+Enter | 子 / 弟 / 兄を足して、すぐ打てる（選んだトピックの ＋ ボタンでも） |
+| F2・ダブルクリック・そのまま打つ | 編集（そのまま打つと置き換え）。Enter・Esc で確定、Shift+Enter で改行、Tab で確定して子 |
+| 矢印 / Shift+矢印 | 親・子・兄弟へ移る / 足して選ぶ |
+| Alt+↑↓ / Alt+→← | 並べ替え / 段を下げる・上げる |
+| Ctrl+Enter | 親との間に 1 つ挟む |
+| Delete / Ctrl+Delete | 下ごと消す / そのトピックだけ消す |
+| Ctrl+/ / Ctrl+Alt+/ | たたむ・開く / 全部。付け根の印でも。段ごとは右クリック |
+| ドラッグ | 別のトピックの上で子、兄弟の間でその順に入る。離す前に入る場所が出る。枠の外で切り離し、外の箱を中へ落とすと子 |
+| Ctrl+V / Ctrl+C | 字下げの一覧（Markdown の箇条書きも）が木になる / 下ごとを字下げの一覧でもコピー |
+| 題の上のバー | 「放射状」「右向きツリー」の切り替え |
+
+操作の細かい順は [docs/mindmap-scenario.md](docs/mindmap-scenario.md)。トピックへの画像の貼り込み・囲み・要約は未実装。
+
 ### 表
 
 - 空白の右クリック「表を作る」→ 行×列（2×2〜8×3）、またはツールパレットの「表」（3×3）。Excel などの表を貼っても表になる（下の「コピー・貼り付け」）
@@ -341,7 +360,7 @@ $env:PYTHONUTF8 = "1"
 | 一通り・同期・選択・作る | `stage1_smoke` `stage2_sync` `selection` `ux_create` `version_badge` |
 | ノードの種類・文字 | `s6_node_kinds` `s6_richtext` `s7_inner_node` `s7_memo_resize` `ux_node_style` `s6_style` `s6_multi_badge` |
 | 線 | `stage3_edges` `s6_edge_reconnect` `s6_routing` `s6_neworth` `ux_edge_style` `s7_shape_routes` `s9_edge_to_edge` |
-| 枠・グループ・レイアウト | `stage3_groups` `s6_frames` `s7_frame_resize_curve` `stage4_layouts` `s7_mindmap_radial` `ux_menu_groups` |
+| 枠・グループ・レイアウト | `stage3_groups` `s6_frames` `s7_frame_resize_curve` `stage4_layouts` `s7_mindmap_radial` `ux_menu_groups` `s10_mindmap` |
 | 図形・画像・ツールパレット | `s7_shapes` `s7_image_group` `s6_image_resize` `s7_toolpalette` |
 | 表 | `stage5_table` `s7_table_resize` `s7_cell_sync` |
 | アイコン | `s6_icons` `s7_icon_arrows` `s7_icon_emotions` `s7_arrow_stretch` `s7_icon_rotate` `s7_icon_flip` `s7_icon_paths` |

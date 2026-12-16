@@ -152,7 +152,7 @@ VT.installTables = function (app) {
   app.tableMenu = function (id, cp) {
     var n = table(id), why = lockWhy(id);
     return [
-      gate(why, { key: 'rename', label: '名前を変更', shortcut: 'Enter / F2', action: function () { app.editor.begin(id, false); } }),
+      gate(why, { key: 'rename', label: '名前を変更', shortcut: app.groupKinds.editKeys(id), action: function () { app.editor.begin(id, false); } }),
       gate(why, { key: 'header', label: '見出し行', checked: !!n.header, action: function () { app.tableSetHeader(id, !n.header); } }),
       { separator: true },
       { key: 'add-row', label: '行を追加', action: function () { app.tableInsert(id, 'row', n._g.rows.length); } },

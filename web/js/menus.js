@@ -203,7 +203,7 @@ VT.installMenus = function (app) {
     var ctx = { app: app, gate: gate, lockReason: lockReason, short: short, cp: cp, colorItems: colorItems };
     items = items.concat(app.groupKinds.menu(id, lockReason([id]))); // a member of a derived group: what the group offers for it
     if (k.editItems) items = items.concat(k.editItems(ctx, id));
-    else items.push(gate(lockReason([id]), { key: 'edit', label: '編集', shortcut: 'Enter / F2', action: function () { app.editor.begin(id, false); } }));
+    else items.push(gate(lockReason([id]), { key: 'edit', label: '編集', shortcut: app.groupKinds.editKeys(id), action: function () { app.editor.begin(id, false); } }));
     if (k.avatar) items = items.concat(avatarItems(id));
     var cp0 = centerOfParent(id);
     if (cp0) items.push(cp0);

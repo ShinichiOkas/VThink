@@ -437,8 +437,9 @@ VT.installGroups = function (app) {
     var n = nodes()[id];
     if (!n || !VT.Kinds.can(n, 'avatar')) return null; // no avatars of groups / tables (3.3): kind flag `avatar`
     var nid = VT.newId('n');
-    app.model.apply({ type: 'addNode', node: { id: nid, type: n.type, parentId: parentId || n.parent || 'root',
-      contentId: n.contentId, x: n.x + dx, y: n.y + dy, w: n.w, h: n.h } });
+    var node = { id: nid, type: n.type, parentId: parentId || n.parent || 'root', contentId: n.contentId, x: n.x + dx, y: n.y + dy, w: n.w, h: n.h };
+    if (node.parentId === n.parent && app.groupKinds) Object.assign(node, app.groupKinds.twin(id)); // its place in a derived group
+    app.model.apply({ type: 'addNode', node: node });
     return nid;
   };
 

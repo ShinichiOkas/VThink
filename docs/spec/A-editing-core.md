@@ -153,6 +153,14 @@
 - 化身（アバター）: Ctrl+D、または Alt+ドラッグ（interaction.js:201）で同じ content を指す別のノードを作る。Ctrl+Shift+D で切り離す。文字はすべての化身で同じ。
 - 依頼で決まっていない所: 自動 → 手動への切り替えを角のドラッグで暗に行うこと。
 
+#### 派生グループとマインドマップ（2026-12-16）
+
+- 目的（依頼の原文）: 「グループの亜種で、グループ内部だけで特別なふるまいを実装する仕組みを作りたい。第一段としてはマインドマップ」。
+- 派生グループ: データは普通のグループ（`type:'group'`）に `gkind` を足した物。移動・線・ロック・Undo・保存・コピーはグループのまま。中だけのふるまいは種類が持つ: `VT.GroupKinds.define('<名>', {...})`（kinds.js の種類 `group` を継承）。共通のコードは決まった口（groupkinds.js の先頭に一覧）を呼ぶだけで、派生の名を知らない。2 つ目の派生は新しいファイル 1 つと index.html の 1 行。
+- マインドマップ（`gkind:'mindmap'`）: 操作と見え方の仕様は [../mindmap-ux-reference.md](../mindmap-ux-reference.md) の 1 章「最初に」「次に」、体験の順は [../mindmap-scenario.md](../mindmap-scenario.md)。
+- データ: グループの `troot`・`arr`（`radial` / `right`）、中の箱の `tparent`・`tord`・`tfold`・`tcol`（[../saveload-format.md](../saveload-format.md)）。木は tree.js `VT.Tree.of` が読むときに組み、親のいない箱は中心の子に、輪は id の小さい方を中心へ上げて、全員同じ形にする。位置は保存せず、各自が同じ計算をする。
+- 普通のグループのレイアウト「マインドマップ」（§1.12）とは別物で、そちらは変えていない（線から木を読む）。
+
 ### 1.8 リサイズ
 
 - 目的: 依頼「画像ノードのサイズが変更できること」「枠の角をドラッグでリサイズ可能に」、メモのリサイズ、「添付ファイルのノードをmdファイルのノードと同様にサイズ変更できるようにしてください」（2026-12-10）。
@@ -269,7 +277,8 @@
 | Ctrl+Shift+C / V / Enter | 書式コピー・貼り付け・複製 | styleops.js:463 |
 | Esc | ドラッグの途中: やめて元に戻す（下の「ドラッグの取り消し」）。ほか: ツールをやめる | interaction.js `cancel`・各所 |
 | Ctrl+C / X / V、Ctrl+S | B の範囲 | clipboard.js / saveload.js |
-| Tab / Shift+Tab（箱を選んで子・兄弟を作る） | **決定済み（spec-draft M1-e）。未実装**（§3 R7） | — |
+| Tab / Shift+Tab（箱を選んで子・兄弟を作る） | マインドマップのグループの中だけ（下）。外は **決定済み（spec-draft M1-e）・未実装**（§3 R7） | mindmap.js |
+| Enter（マインドマップの中のトピック） | 編集でなく**弟を足す**。M1-e の「Enter は編集のまま」をこのグループの中だけ覆す（編集は F2・ダブルクリック・そのまま打つ）。ほかのキーは ../mindmap-scenario.md の 2 | mindmap.js |
 
 - ドラッグの取り消し（2026-12-12、筋 K の票。決め: Esc と `pointercancel` は元へ戻す）: ドラッグの途中で Esc を押すか、ブラウザがポインタを取り上げた（`pointercancel`）ときは、離したのと同じく確定せず、そのドラッグが変えた物を元に戻して終わる。以後ポインタを動かしても離しても何も起きない。ドラッグのモードごとの `cancel`（interaction.js `VT.Interaction.modes`）が戻す:
   - 移動: 動かした箱（グループごと動かした中身も）を元の位置へ。Alt+ドラッグで引き出した化身は消す。
@@ -363,6 +372,7 @@
 | 画像グループ | imagegroup.js | s7_image_group |
 | ツールパレット | toolpalette.js | s7_toolpalette |
 | レイアウト | layout.js, layoutbar.js, groups.js:49-171 | stage4_layouts, s7_mindmap_radial |
+| 派生グループ・マインドマップ | groupkinds.js（口と定義）, tree.js（木・右向きの配置・一覧の読み取り）, mindmap.js（種類・見た目・キー）, mindmapdrag.js（ドラッグ・出し入れ）, mindmaptext.js（コピー・貼り付け・メニュー） | s10_mindmap、tests/unit/mindmap_tree.test.js |
 | 書式コピー・スタイル・複製 | styleops.js | s6_style, milestone_aidd |
 | 整列・等間隔 | menus.js:108, :128 | ux_menu_groups, s6_routing, milestone_aidd |
 | バッジ | badges.js | s6_multi_badge, s6_richtext |

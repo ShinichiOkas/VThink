@@ -3,35 +3,12 @@
 (function () {
   var MM = VT.Mindmap, O = MM.ops, K = VT.Kinds, T = VT.Tree;
 
-  // ---------- an indented list -> [{text, kids}] ----------
-  // One line = one topic. How deep: the leading tabs / blanks; Markdown headings (#, ##) stand above the lines that follow. Bullets and numbers go.
-  MM.parseList = function (text) {
-    var top = { text: null, kids: [] }, stack = [{ node: top, head: 0, indent: -1 }];
-    String(text).replace(/\r\n?/g, '\n').split('\n').forEach(function (line) {
-      if (!line.trim()) return;
-      var h = /^\s{0,3}(#{1,6})\s+(.*)$/.exec(line), node = { text: '', kids: [] }, at, i;
-      if (h) {
-        node.text = h[2].replace(/\s+#+\s*$/, '').trim();
-        while (stack.length > 1 && !(stack[stack.length - 1].head && stack[stack.length - 1].head < h[1].length)) stack.pop();
-        at = { node: node, head: h[1].length, indent: -1 };
-      } else {
-        for (i = 0, at = 0; i < line.length && /[\t \u3000]/.test(line.charAt(i)); i++) at += line.charAt(i) === '\t' ? 4 - at % 4 : line.charAt(i) === '\u3000' ? 2 : 1;
-        node.text = line.slice(i).replace(/^([-*+•・◦▪]|\d{1,3}[.)．）])[ \t\u3000]+/, '').replace(/^\[[ xX]\]\s+/, '').trim();
-        while (stack.length > 1 && !stack[stack.length - 1].head && stack[stack.length - 1].indent >= at) stack.pop();
-        at = { node: node, head: 0, indent: at };
-      }
-      if (!node.text) return;
-      stack[stack.length - 1].node.kids.push(node);
-      stack.push(at);
-    });
-    return top.kids;
-  };
   function count(list) { return list.reduce(function (s, n) { return s + 1 + count(n.kids); }, 0); }
 
   // Text pasted while topic c.id is selected: a branch under it. A table (tabs inside the lines) is not a list.
   function pasteText(c, text) {
     if (!c.id || /^[^\S\n]*\S[^\n]*\t/m.test(text)) return false;
-    var list = MM.parseList(text), t = O.tree(c), N = c.N, od, cols, d = t.depth[c.id] + 1, ops, made = [];
+    var list = T.parseList(text), t = O.tree(c), N = c.N, od, cols, d = t.depth[c.id] + 1, ops, made = [];
     if (!list.length) return false;
     if (c.app.deniedByLock(c.id)) return true;
     od = O.order(N, t, c.id, null, list.length); cols = d === 1 ? O.colors(N, t, list.length) : [];
@@ -164,6 +141,13 @@
     return out;
   }
 
-  K.extend('mindmap', { pasteText: pasteText, branch: branch, copyText: copyText, arrive: arrive, ungroupOwn: ungroupOwn, menu: menu,
+  function twin(c) { // an avatar (Ctrl+D, Alt+drag): the next sibling, alone
+    var t = O.tree(c), p = t.parent[c.id], out = { tparent: p || t.root };
+    if (p && typeof c.N[c.id].tord === 'number') out.tord = c.N[c.id].tord + 1e-4;
+    if (!p || p === t.root) out.tcol = O.colors(c.N, t, 1)[0];
+    return out;
+  }
+
+  K.extend('mindmap', { editKeys: 'F2', twin: twin, pasteText: pasteText, branch: branch, copyText: copyText, arrive: arrive, ungroupOwn: ungroupOwn, menu: menu,
     noGroup: '囲み（未実装）: マインドマップの中のトピックは囲めません。枝を枠の外へ出すと囲めます' });
 })();
