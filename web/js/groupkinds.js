@@ -27,6 +27,10 @@
 //   drop(c, ids, plan) -> ops   it is let go there (ids: members, or boxes from elsewhere that are to become members)
 //   leave(c, ids, target) -> ops       members let go outside: they go to the group `target`, or 'root'
 //   add(c, made, wp, from) -> ops      a box {content, node} about to be made at wp in the group, maybe pulled out of member `from`: may change `made`
+//   pasteText(c, text) -> handled      plain text pasted while member c.id is selected
+//   branch(c, ids) -> ids       what is copied when members `ids` are;   copyText(c, ids) -> the text of it for other programs
+//   arrive(app, gid, pid, at, nodes, contents, edges, tops) -> ops     pasted copies, changed in place (see mindmaptext.js)
+//   menu(c, lock) -> items      first in the menu of member c.id, or (no c.id) of the group;   noGroup: why members cannot be grouped
 //   removal(c, ids) -> {ids, keep, why, next}   what goes when members `ids` are deleted, what stays and why, what is selected then
 var VT = window.VT || (window.VT = {});
 
@@ -100,6 +104,7 @@ VT.installGroupKinds = function (app) {
     },
     // the pointer is at wp during the drag `mv`: the derived group a drop would go into, or null. A little outside still counts for its own members.
     dragOver: function (mv, wp) {
+      if (!mv.top.length) return null; // a refused drag moves nothing
       var N = nodes(), gid = app.groupAt(wp, mv.skip), f = mv.from && N[mv.from], M = 40, k, plan;
       if (f && gid === f.parent && wp.x > f.x - M && wp.x < f.x + f.w + M && wp.y > f.y - M && wp.y < f.y + f.h + M) gid = mv.from;
       k = GK.of(N[gid]);
@@ -121,6 +126,58 @@ VT.installGroupKinds = function (app) {
       ops = ops.concat(app.pruneOps(top, N[d.gid] ? keepOf(d.gid) : {}));
       if (ops.length) app.model.apply({ type: 'batch', ops: ops });
       return true;
+    },
+    // ---------- copy / paste (clipboard.js, styleops.js) ----------
+    branch: function (ids) { // the selected boxes, members with what belongs to them
+      var N = nodes(), by = {}, out = [];
+      ids.forEach(function (id) {
+        var a = GK.around(N, id);
+        if (a && a.kind.branch && ids.indexOf(a.gid) < 0) (by[a.gid] = by[a.gid] || []).push(id); else out.push(id);
+      });
+      Object.keys(by).forEach(function (gid) { out = out.concat(GK.of(N[gid]).branch(ctx(gid, null, by[gid]), by[gid])); });
+      return out;
+    },
+    // the texts of `ids` (a copy) as [{id, text}], the members of one group together
+    copyText: function (ids) {
+      var N = nodes(), by = {}, out = [];
+      ids.forEach(function (id) {
+        var a = GK.around(N, id);
+        if (!a || !a.kind.copyText) { out.push({ id: id, text: null }); return; }
+        if (!by[a.gid]) { by[a.gid] = { ids: [] }; out.push(by[a.gid]); }
+        by[a.gid].ids.push(id);
+      });
+      Object.keys(by).forEach(function (gid) { by[gid].id = by[gid].ids[0]; by[gid].text = GK.of(N[gid]).copyText(ctx(gid, null, by[gid].ids), by[gid].ids); });
+      return out;
+    },
+    pasteText: function (text) { // true = taken by the selected member
+      var s = selected();
+      return !!(s && s.c.id && s.kind.pasteText && s.kind.pasteText(s.c, text));
+    },
+    // copies about to be written (changed in place); wp: the pointer. Returns operations to apply with them. Members copied go under the
+    // selected member; anything goes into the derived group under the pointer.
+    arrive: function (copy, wp) {
+      var N = nodes(), s = selected(), gid = null, pid = null, at = null, k, plan;
+      var members = copy.nodes.some(function (n) { return copy.tops.indexOf(n.id) >= 0 && n.tparent !== undefined; });
+      if (s && s.c.id && s.kind.arrive && members) { gid = s.c.gid; pid = s.c.id; }
+      else {
+        gid = app.groupAt(wp); k = GK.of(N[gid]);
+        plan = k && k.arrive && k.over && !app.presence.lockedByOther(gid) ? k.over(ctx(gid), [], wp) : null;
+        if (plan) { pid = plan.pid; at = plan.at; }
+      }
+      if (pid) return GK.of(N[gid]).arrive(app, gid, pid, at, copy.nodes, copy.contents, copy.edges, copy.tops);
+      GK.names().forEach(function (name) { k = VT.Kinds.get(name); if (members && k.arrive) k.arrive(app, null, null, null, copy.nodes, copy.contents, copy.edges, copy.tops); });
+      return [];
+    },
+    // ---------- menus.js / groups.js ----------
+    menu: function (id, lock) { // items for a member, or for the derived group itself
+      var a = GK.around(nodes(), id), k = GK.of(nodes()[id]);
+      if (k) return k.menu ? k.menu(ctx(id), lock) : [];
+      return a && a.kind.menu ? a.kind.menu(ctx(a.gid, id), lock) : [];
+    },
+    noGroup: function (ids) { // why these boxes cannot be put in a new group, or null
+      var why = null;
+      ids.forEach(function (id) { var a = GK.around(nodes(), id); if (a) why = why || a.kind.noGroup || null; });
+      return why;
     },
     // main.js createNodeAt: a box about to be made at wp in group gid
     adopt: function (gid, made, wp, from) {

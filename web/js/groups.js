@@ -314,6 +314,8 @@ VT.installGroups = function (app) {
     // a selected node inside another selected group goes along with that group
     ids = ids.filter(function (id) { return !G.ancestors(N, id).some(function (a) { return ids.indexOf(a) >= 0; }); });
     if (!ids.length) { app.toast('囲む箱を選んでください（Shift+クリックで複数）'); return null; }
+    var no = app.groupKinds && app.groupKinds.noGroup(ids);
+    if (no) { app.toast(no); return null; }
     for (var i = 0; i < ids.length; i++) if (!app.movableByMe(ids[i])) return null;
     var chains = ids.map(function (id) { return G.ancestors(N, id); });
     var common = 'root';

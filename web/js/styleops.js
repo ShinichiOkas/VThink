@@ -296,7 +296,7 @@ VT.installStyleOps = function (app) {
 
   // ---------- 複製 (C1) ----------
   function duplicate() {
-    var N = nodes(), ids = selNodes();
+    var N = nodes(), ids = app.groupKinds.branch(selNodes()); // members of a derived group: with what belongs to them
     var roots = ids.filter(function (id) { return !G.ancestors(N, id).some(function (a) { return ids.indexOf(a) >= 0; }); });
     if (!roots.length) { app.toast('複製する箱・グループを選んでください'); return false; }
     var inSet = {}, order = [], skipped = 0;
@@ -317,6 +317,8 @@ VT.installStyleOps = function (app) {
         ops.push({ type: 'addContent', content: Object.assign({}, C[cid] || { text: '' }, { id: cidMap[cid] }) });
       }
       var node = Object.assign({}, raw, { id: idMap[id], contentId: cidMap[cid], x: raw.x + S.DUP_DX, y: raw.y + S.DUP_DY });
+      if (raw.tparent && inSet[raw.tparent]) node.tparent = idMap[raw.tparent]; else if (typeof raw.tord === 'number') node.tord = raw.tord + 1e-4; // a tree (tree.js): the copy of a branch comes right after it
+      if (raw.troot && inSet[raw.troot]) node.troot = idMap[raw.troot];
       if (inSet[raw.parentId]) node.parentId = idMap[raw.parentId]; else newRoots.push(idMap[id]);
       if (raw.layout) { // a live layout (mind map / tree) names its centre / root box: point at the copy of it
         var lay = JSON.parse(JSON.stringify(raw.layout));

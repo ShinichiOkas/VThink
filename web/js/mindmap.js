@@ -285,7 +285,6 @@ VT.Mindmap = (function () {
     if (!c.id) return false;
     if (mod && e.key === 'Enter' && !e.shiftKey) { did(); return MM.addParent(c); }
     if (mod && e.key === 'Delete') { did(); return MM.removeOnly(c); }
-    if (mod && e.code === 'KeyG' && !e.shiftKey) { app.toast('マインドマップの中のトピックは囲めません（枝を外へ出すと囲めます）'); return did(); }
     if (mod) return false;
     if (way) {
       t = treeOf(c);
@@ -362,7 +361,7 @@ VT.Mindmap = (function () {
       var by = a[k] ? null : T.foldedAbove(N, t, k), at = a[by || k];
       if (by) { at = { x: at.x + (sz[by].w - sz[k].w) / 2, y: at.y + (sz[by].h - sz[k].h) / 2 }; N[k].hidden = by; }
       pos[k] = { x: at.x - x1, y: at.y - y1 };
-      N[k].face = faceAt(t.depth[k], color[t.main[k]]);
+      if (!N[k].type || N[k].type === 'text' || N[k].type === 'topic') N[k].face = faceAt(t.depth[k], color[t.main[k]]); // a memo, a picture ... keeps its own look
       N[k].mm = { dx: at.x - a[t.root].x, dy: at.y - a[t.root].y, depth: t.depth[k], color: color[t.main[k]] || '#2f4468', below: t.kids[k].length ? T.below(t, k).length - 1 : 0, root: t.root, parent: t.parent[k] };
     });
     return { pos: pos, w: x2 - x1, h: y2 - y1, ax: -x1, ay: -y1 };
@@ -408,7 +407,7 @@ VT.Mindmap = (function () {
       var n = N[id], d = Math.min(t.depth[id], 3), p = t.parent[id];
       if (n.hidden) return;
       if (p && !(hand && hand.indexOf(id) >= 0 && hand.indexOf(p) < 0)) el('b' + id, 'path', 'mm-branch', { d: branchPath(c, t, p, n), stroke: n.mm.color, 'stroke-width': WIDTH[d] + (path[id] ? 2 : 0), 'data-topic': id, 'data-parent': p, 'class': 'mm-branch' + (path[id] ? ' on' : '') });
-      if (n.face.under) el('u' + id, 'path', 'mm-under', { d: 'M' + n.x + ',' + (n.y + n.h) + ' H' + (n.x + n.w), stroke: n.mm.color, 'stroke-width': WIDTH[3] + (path[id] ? 1 : 0) });
+      if (n.face && n.face.under) el('u' + id, 'path', 'mm-under', { d: 'M' + n.x + ',' + (n.y + n.h) + ' H' + (n.x + n.w), stroke: n.mm.color, 'stroke-width': WIDTH[3] + (path[id] ? 1 : 0) });
       if (p && sel[p]) el('k' + id, 'rect', 'mm-kid', { x: n.x - 3, y: n.y - 3, width: n.w + 6, height: n.h + 6, rx: 10, stroke: n.mm.color });
     });
     if (MM.drawDrag) MM.drawDrag(el, c, t, ui, branchPath); // mindmapdrag.js

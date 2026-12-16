@@ -68,7 +68,7 @@
     // dropped where it already is: nothing changes
     plan.same = own.length === 1 && t.parent[first] === pid && t.kids[pid].indexOf(first) === at;
     plan.color = pid !== t.root ? N[pid].mm.color : first && t.parent[first] === t.root ? N[first].mm.color : MM.COLORS[O.colors(N, t, 1, ids)[0]];
-    plan.ghost = ghost(c, t, pid, at, sib, N[first || ids[0]]);
+    if (ids.length) plan.ghost = ghost(c, t, pid, at, sib, N[first || ids[0]]); // (nothing is dragged: a new box, see add)
     return plan;
   }
   // the empty box shown where it would go
@@ -139,7 +139,7 @@
     var N = c.N, t = O.tree(c), ops = [], on = {};
     ids.forEach(function (id) { on[id] = true; });
     ids.forEach(function (id) {
-      var n = N[id], patch = { parentId: target, tparent: null, tord: null, tfold: null, tcol: null }, ct = c.app.model.doc.contents[n.contentId], as, sz, text = null;
+      var n = N[id], patch = { x: n.x, y: n.y, parentId: target, tparent: null, tord: null, tfold: null, tcol: null }, ct = c.app.model.doc.contents[n.contentId], as, sz, text = null;
       if (ct && K.can(n, 'textStyle') && O.isAuto(ct) && (ct.fsize || ct.bold)) text = { fsize: null, bold: null };
       if (n.type === 'topic') patch.type = 'text';
       as = Object.assign({}, n, patch.type ? { type: 'text' } : {});
@@ -197,5 +197,6 @@
     '.mm-toname{font:700 12px system-ui,sans-serif;fill:#1f2d3d;stroke:#fff;stroke-width:4px;paint-order:stroke;pointer-events:none}' +
     '.node.gk-dragged{opacity:.65}');
 
+  MM.leave = leave;
   K.extend('mindmap', { grab: grab, over: over, drop: drop, leave: leave, add: add });
 })();

@@ -158,12 +158,13 @@ VT.History.prototype.vet = function (stackItem) {
   var index = null;
   function idx() {
     if (index) return index;
-    index = { byContent: {}, cellsOf: {}, byParent: {}, edgesOf: {} };
+    index = { byContent: {}, cellsOf: {}, byParent: {}, byTree: {}, edgesOf: {} };
     function add(m, k, v) { (m[k] || (m[k] = [])).push(v); }
     for (var id in N) {
       var n = N[id];
       add(index.byContent, n.contentId, id);
       add(index.byParent, n.parentId, id);
+      if (n.tparent) add(index.byTree, n.tparent, id); // a tree in a derived group (tree.js)
       if (n.type === 'table' && n.cells && T) for (var ck in n.cells) { var rc = ck.split('|'); add(index.cellsOf, n.cells[ck], T.cellPid(id, rc[0], rc[1])); }
     }
     for (var eid in E) {
@@ -208,6 +209,7 @@ VT.History.prototype.vet = function (stackItem) {
     var i, l;
     for (l = idx().edgesOf[nid] || [], i = 0; i < l.length; i++) if (stays(model.yedges.get(l[i]), ['from', 'to'])) return true;
     for (l = idx().byParent[nid] || [], i = 0; i < l.length; i++) if (l[i] !== nid && stays(model.ynodes.get(l[i]), ['parentId'])) return true;
+    for (l = idx().byTree[nid] || [], i = 0; i < l.length; i++) if (l[i] !== nid && stays(model.ynodes.get(l[i]), ['tparent'])) return true;
     return false;
   }
 

@@ -146,7 +146,7 @@ VT.Clipboard = (function () {
     // ---------------------------------------------------------------- what is copied
     // The selected boxes (top-most ones + everything inside a group), as ids in order.
     function closure() {
-      var N = nodes(), ids = app.selectedNodeIds();
+      var N = nodes(), ids = app.groupKinds.branch(app.selectedNodeIds()); // members of a derived group bring what belongs to them
       var roots = ids.filter(function (id) { return !G.ancestors(N, id).some(function (a) { return ids.indexOf(a) >= 0; }); });
       var inSet = {}, order = [];
       roots.forEach(function (r) {
@@ -213,9 +213,9 @@ VT.Clipboard = (function () {
       cl.order.forEach(function (id) { if (!tid && N[id].type === 'table') tid = id; });
       // the readable text of the copy (what a text editor / chat gets): the boxes' texts, one per line, in order
       var labels = [];
-      cl.order.forEach(function (id) {
-        if (N[id].type === 'table') return;
-        var s = String(VT.Inner.strip(app.model.textOf(id) || '')).trim();
+      app.groupKinds.copyText(cl.order).forEach(function (it) { // (the members of a derived group: its own way, e.g. an indented list)
+        if (it.text == null && N[it.id].type === 'table') return;
+        var s = it.text != null ? it.text : String(VT.Inner.strip(app.model.textOf(it.id) || '')).trim();
         if (s) labels.push(s);
       });
       var b = { nodes: nlist.length, edges: elist.length, blobs: blobs, payload: file, summary: summary, tableId: tid, labels: labels.join('\n') };
@@ -487,6 +487,8 @@ VT.Clipboard = (function () {
         var raw = null;
         try { raw = new TextDecoder().decode(unb64(attr)); } catch (err) { raw = null; }
         if (raw) { e.preventDefault(); e.stopImmediatePropagation(); C.paste(MARK + raw, pointer); }
+      } else if (text && !files && app.groupKinds.pasteText(text)) { // a member of a derived group is selected and takes the text (a list -> a branch of a mind map)
+        e.preventDefault(); e.stopImmediatePropagation();
       } else if ((rows = parseHtmlTable(html, text))) { // from Excel / a page: the HTML table keeps merged cells and line breaks inside cells
         e.preventDefault(); e.stopImmediatePropagation();
         if (rows.grid) C.pasteRows(rows, pointer);
@@ -659,7 +661,9 @@ VT.Clipboard = (function () {
       });
       app.editor.commit();
       app.history.mark();
+      var more = app.groupKinds.arrive({ nodes: newNodes, contents: newContents, edges: newEdges, tops: newRoots }, at); // into / out of a derived group
       ydoc.transact(function () {
+        if (more.length) app.model.apply({ type: 'batch', ops: more });
         var snap = VT.CellSync && newEdges.length ? VT.CellSync.snapshot(app.model) : null;
         newContents.forEach(function (c) { YC.set(c.id, toYEntity(c)); });
         newNodes.forEach(function (nn) { YN.set(nn.id, toYEntity(nn)); });
@@ -668,7 +672,7 @@ VT.Clipboard = (function () {
       }, VT.LOCAL);
       app.history.mark();
       app.sel.clear();
-      newRoots.forEach(function (id) { app.sel.add('node', id); });
+      newRoots.forEach(function (id) { var o = newNodes.filter(function (n) { return n.id === id; })[0]; if (!(o && o.parentId !== 'root' && o.tparent && newRoots.indexOf(o.tparent) >= 0)) app.sel.add('node', id); }); // a branch: its head
       app.requestRender();
       C.lastPaste = { roots: newRoots, nodes: newNodes.length, edges: newEdges.length, dx: dx, dy: dy };
       return newRoots;

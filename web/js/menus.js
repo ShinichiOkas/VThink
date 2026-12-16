@@ -57,7 +57,7 @@ VT.installMenus = function (app) {
   }
 
   function groupItem(ids) {
-    return gate(lockReason(ids, false), { key: 'group', label: 'グループにする', shortcut: 'Ctrl+G', action: function () { app.groupSelection(); } });
+    return gate(lockReason(ids, false) || app.groupKinds.noGroup(ids), { key: 'group', label: 'グループにする', shortcut: 'Ctrl+G', action: function () { app.groupSelection(); } });
   }
 
   function avatarItems(id) {
@@ -201,6 +201,7 @@ VT.installMenus = function (app) {
   function boxMenu(id, cp) {
     var n = nodes()[id], k = VT.Kinds.get(n), items = [];
     var ctx = { app: app, gate: gate, lockReason: lockReason, short: short, cp: cp, colorItems: colorItems };
+    items = items.concat(app.groupKinds.menu(id, lockReason([id]))); // a member of a derived group: what the group offers for it
     if (k.editItems) items = items.concat(k.editItems(ctx, id));
     else items.push(gate(lockReason([id]), { key: 'edit', label: '編集', shortcut: 'Enter / F2', action: function () { app.editor.begin(id, false); } }));
     if (k.avatar) items = items.concat(avatarItems(id));
@@ -223,18 +224,20 @@ VT.installMenus = function (app) {
     var N = nodes(), g = N[gid], act = g.layoutActive || 'free', dir = (g.layout && g.layout.tree && g.layout.tree.direction) || 'right';
     var why = lockReason([gid], false), items = [];
     items.push(gate(why, { key: 'rename', label: '名前を変更', shortcut: 'Enter / F2', action: function () { app.editor.begin(gid, false); } }));
+    var own = VT.GroupKinds.of(g); // a derived group: its own arrangements and commands
     var L = function (key, label, kind, d) {
       var on = act === kind && (kind !== 'tree' || dir === (d || 'right'));
       return gate(why, { key: key, label: label, checked: on, action: function () { app.setGroupLayout(gid, kind, d); } });
     };
-    items.push(gate(why, { key: 'layout', label: 'レイアウト', submenu: [
+    if (own) items = items.concat(app.groupKinds.menu(gid, why));
+    else items.push(gate(why, { key: 'layout', label: 'レイアウト', submenu: [
       L('layout-free', '自由', 'free'), L('layout-radial', 'マインドマップ', 'radial'),
       L('layout-tree-right', 'ツリー→', 'tree', 'right'), L('layout-tree-down', 'ツリー↓', 'tree', 'down'), L('layout-grid', 'グリッド', 'grid')
     ] }));
     // center / root: the selected box inside this group (else the most connected one)
     // (only when such a box is selected: right-clicking a box of the group offers 「中心にする」 itself, review A-10)
     var pick = app.selectedNodeIds().filter(function (k) { return N[k] && N[k].parent === gid; }).sort()[0];
-    if (pick) items.push(gate(why, {
+    if (pick && !own) items.push(gate(why, {
       key: 'center', label: '中心を「' + short(pick) + '」にする', action: function () { app.setGroupLayout(gid, act === 'tree' ? 'tree' : 'radial', dir, pick); }
     }));
     var cp0 = centerOfParent(gid);
@@ -245,7 +248,7 @@ VT.installMenus = function (app) {
       var noKids = G.childrenOf(N, gid).length ? null : '中身が無い枠は、中身の大きさに合わせられません（自動サイズだと空のとき消えます）';
       items.push(gate(why || noKids, { key: 'frame-auto', label: '枠を自動サイズに戻す', action: function () { app.setFrameFixed(gid, false); } }));
       items.push(gate(why || noKids, { key: 'frame-fit', label: '内容に合わせる', action: function () { app.fitFrame(gid); } }));
-    } else {
+    } else if (!own) {
       items.push(gate(why || app.frameFixReason(gid), { key: 'frame-fix', label: '枠のサイズを固定', action: function () { app.setFrameFixed(gid, true); } }));
     }
     var F = VT.Frames, fa = function (k) { return g[k] == null ? '' : g[k]; };
