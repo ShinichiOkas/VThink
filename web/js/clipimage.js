@@ -53,6 +53,9 @@ VT.ClipImage = (function () {
           if (el.nodeType !== 1) return;
           var eid = el.getAttribute('data-edge-id'), nid = el.getAttribute('data-node-id') || el.getAttribute('data-table-id');
           if ((eid && edgeSet[eid]) || (!eid && nid && nodeSet[nid])) out.appendChild(el.cloneNode(true));
+          else Array.prototype.forEach.call(el.querySelectorAll('[data-members]'), function (d) { // a derived group's decoration between copied members (groupkinds.js)
+            if (d.getAttribute('data-members').split(' ').every(function (m) { return nodeSet[m]; })) out.appendChild(d.cloneNode(true));
+          });
         });
         if (out.childNodes.length) wrap.appendChild(out);
       });

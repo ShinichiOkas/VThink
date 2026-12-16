@@ -17,6 +17,7 @@ for _s in (sys.stdout, sys.stderr):  # Japanese messages on a cp932 console
 
 from host import join, reload
 from lib import check, session, shot, step, wait_page_saved
+from lib.core import OUT
 from stage1_smoke import node_by_text, nodes
 
 VIEW = (1400, 900)
@@ -822,7 +823,29 @@ def sec_file(s):
     shot(page, "s10mm_10_imported")
 
 
-SECTIONS = {"1": sec_loop, "2": sec_keys, "3": sec_shape, "4": sec_fold, "5": sec_drag, "6": sec_inout, "7": sec_text, "8": sec_together, "9": sec_more, "10": sec_file}
+PICTURE = """async top => { const A = VT.app, N = A.model.doc.nodes, g = Object.keys(N).find(i => N[i].gkind), t = VT.Tree.of(N, g);
+    const ids = top ? VT.Tree.below(t, t.ids.find(i => A.model.textOf(i) === top)) : [g].concat(t.ids), set = {};
+    ids.forEach(i => { set[i] = 1; });
+    const s = VT.ClipImage.snapshot(A, set, {}), r = await VT.ClipImage.rasterize(s);
+    return [s.root.querySelectorAll('.mm-branch').length, s.root.querySelectorAll('.mm-add').length, await VT.ClipImage.blobToBase64(r.blob)]; }"""
+
+
+def sec_picture(s):
+    import base64
+    page = s.page(*VIEW)
+    join(page, s.host.sheet_url("mm11"), "Alice")
+    sample(page)
+    pick(page, "画面")
+    grow(page, ["<Tab>", "液晶", "<Tab>", "有機", "<Enter>"])
+    settle(page)
+    step("11. the picture of a copied map, and of one branch, has the lines of the family (and no + buttons)")
+    for name, top, want in (("map", None, 6), ("branch", "技術", 4)):
+        lines, plus, png = page.evaluate(PICTURE, top)
+        (OUT / f"s10mm_11_{name}.png").write_bytes(base64.b64decode(png))
+        check((lines, plus) == (want, 0), f"{name}: {lines} lines, {plus} buttons")
+
+
+SECTIONS = {"1": sec_loop, "2": sec_keys, "3": sec_shape, "4": sec_fold, "5": sec_drag, "6": sec_inout, "7": sec_text, "8": sec_together, "9": sec_more, "10": sec_file, "11": sec_picture}
 
 
 def run():

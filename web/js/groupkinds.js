@@ -15,7 +15,8 @@
 //                               `face` {bg, bcolor, bwidth, rx, tcolor ...} (the look of a member that has none of its own) and
 //                               `hidden` = the id of the member it is folded into (not drawn; lines to it end on that one)
 //   arrangeName(g)              the word in the title tag
-//   draw(view, layer, c, ui, cam)    decoration in world coordinates under the members (branches ...), on every draw
+//   draw(view, layer, c, ui, cam)    decoration in world coordinates under the members (branches ...), on every draw. `data-members` = the ids of the
+//                               members an element belongs to: it is in the picture of a copy that has all of them
 //   key(c, e) -> handled        a key while one or more members (c.ids) are selected
 //   editKey(c, e, editor) -> handled   a key while member c.id is being typed into (never during an IME conversion)
 //   editKeys                    what the menu of a member shows as the keys that edit it (none: 'Enter / F2')
