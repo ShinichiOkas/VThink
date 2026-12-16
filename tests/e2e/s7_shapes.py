@@ -151,9 +151,9 @@ def run():
             pb.wait_for_function("document.querySelectorAll('#people .chip').length === 2")
 
             # ------------------------------------------------------------------ 1. the line
-            step("the palette has 直線 / 多角形 / 折れ線 (between 枠 and 線)")
+            step("the palette has 直線 / 多角形 / 折れ線 (between 枠・マインドマップ and 線)")
             keys = pa.evaluate("() => Array.from(document.querySelectorAll('#tool-palette .tp-btn')).map(b => b.dataset.tool)")
-            check(keys[-6:] == ["frame", "draw-line", "draw-polygon", "draw-polyline", "link", "icons"], f"palette keys: {keys}")
+            check(keys[-7:] == ["frame", "kind-mindmap", "draw-line", "draw-polygon", "draw-polyline", "link", "icons"], f"palette keys: {keys}")
 
             step("Alice presses 直線 and drags (300,300) -> (520,380): one line node, selected, Bob sees it")
             tool(pa, "draw-line")

@@ -20,6 +20,7 @@
 //   key(c, e) -> handled        a key while one or more members (c.ids) are selected
 //   editKey(c, e, editor) -> handled   a key while member c.id is being typed into (never during an IME conversion)
 //   editKeys                    what the menu of a member shows as the keys that edit it (none: 'Enter / F2')
+//   ctrlPick                    true: Ctrl+click adds a member to the selection, as Shift+click does everywhere
 //   typeToEdit                  true: typing on a selected member replaces its text (also with the IME)
 //   bar(c) -> [{key, label, title, on, act}]    buttons over the title while the group or a member is selected
 //   press(c, act, e)            a press on one of its own marks: an element of class 'gk-act' with data-act and data-node-id (member c.id)
@@ -72,6 +73,7 @@ VT.installGroupKinds = function (app) {
     ctx: ctx,
     selected: selected,
     editKeys: function (id) { var a = GK.around(nodes(), id); return (a && a.kind.editKeys) || 'Enter / F2'; },
+    ctrlPick: function (id) { var a = GK.around(nodes(), id); return !!(a && a.kind.ctrlPick); },
     twin: function (id) { var a = GK.around(nodes(), id); return a && a.kind.twin ? a.kind.twin(ctx(a.gid, id)) : {}; },
     // interaction.js: a key with no editor open and no drag going
     key: function (e) {

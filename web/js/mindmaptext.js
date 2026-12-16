@@ -148,6 +148,6 @@
     return out;
   }
 
-  K.extend('mindmap', { editKeys: 'F2', twin: twin, pasteText: pasteText, branch: branch, copyText: copyText, arrive: arrive, ungroupOwn: ungroupOwn, menu: menu,
+  K.extend('mindmap', { editKeys: 'F2', ctrlPick: true, twin: twin, pasteText: pasteText, branch: branch, copyText: copyText, arrive: arrive, ungroupOwn: ungroupOwn, menu: menu,
     noGroup: '囲み（未実装）: マインドマップの中のトピックは囲めません。枝を枠の外へ出すと囲めます' });
 })();

@@ -223,7 +223,7 @@ VT.installMenus = function (app) {
   function groupMenu(gid, cp) {
     var N = nodes(), g = N[gid], act = g.layoutActive || 'free', dir = (g.layout && g.layout.tree && g.layout.tree.direction) || 'right';
     var why = lockReason([gid], false), items = [];
-    items.push(gate(why, { key: 'rename', label: '名前を変更', shortcut: 'Enter / F2', action: function () { app.editor.begin(gid, false); } }));
+    items.push(gate(why, { key: 'rename', label: '名前を変更', shortcut: app.groupKinds.editKeys(gid), action: function () { app.editor.begin(gid, false); } }));
     var own = VT.GroupKinds.of(g); // a derived group: its own arrangements and commands
     var L = function (key, label, kind, d) {
       var on = act === kind && (kind !== 'tree' || dir === (d || 'right'));

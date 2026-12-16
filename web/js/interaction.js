@@ -190,7 +190,7 @@ VT.Interaction.prototype.onDown = function (e) {
     try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     return;
   }
-  var sel = app.sel, shift = e.shiftKey, altAvatar = false;
+  var sel = app.sel, shift = e.shiftKey || ((e.ctrlKey || e.metaKey) && h.kind === 'node' && app.groupKinds.ctrlPick(h.nodeId)), altAvatar = false;
   if (h.kind === 'node' && e.altKey && !shift) { // Alt+drag: drag out a new avatar, the original stays
     var av = app.makeAvatar(h.nodeId, 0, 0);
     if (av) { h = { kind: 'node', nodeId: av }; altAvatar = true; sel.clear(); }
