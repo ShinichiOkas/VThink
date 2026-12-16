@@ -120,7 +120,7 @@ var VT = window.VT || (window.VT = {});
     if (fromInner) edge.from.anchorId = fromInner;
     if (toInner) edge.to.anchorId = toInner;
     if (edgeKind && edgeKind !== VT.EdgeKinds.BASE) edge.type = edgeKind; // a derived kind supplies its own default direction
-    else { edge.dir = 'forward'; if (app.newEdgeRoute() !== 'straight') edge.route = app.newEdgeRoute(); } // the sheet's "new lines start orthogonal / curved" setting (shared)
+    else { edge.dir = 'forward'; if (app.newEdgeRoute() !== 'straight') edge.route = app.newEdgeRoute(); Object.assign(edge, app.groupKinds.newLine(fromId, toId)); } // the sheet's "new lines start orthogonal / curved" setting (shared)
     app.model.apply({ type: 'addEdge', edge: edge });
     return id;
   };

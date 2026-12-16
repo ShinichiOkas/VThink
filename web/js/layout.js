@@ -157,6 +157,16 @@ VT.Layout = {
         t.kids[p].sort(function (a, b) { var d = key(a, p) - key(b, p); return d || (a < b ? -1 : a > b ? 1 : 0); });
       })(id);
     }
+    var leftover = items.filter(function (it) { return !t.seen[it.id]; }).map(function (it) { return it.id; });
+    var role = {}; role[root] = 'center';
+    return L.finish(L.rings(t, byId, root), byId, leftover, role);
+  },
+
+  // The radial picture of a tree whose siblings are already in order: {id: {x, y}} (top left) around the root's centre (0, 0).
+  // t = {order: [ids, parents first], kids: {id: [ids]}, depth: {id: n}}; byId: {id: {w, h}}.
+  // opts (tree.js): sep = free space between neighbours on a ring; pad(id) = more free space around the subtree of id.
+  rings: function (t, byId, root, opts) {
+    var L = VT.Layout, TWO_PI = Math.PI * 2, SEP = opts && opts.sep != null ? opts.sep : L.SEP_GAP, pad = opts && opts.pad;
     var maxDepth = 0;
     t.order.forEach(function (n2) { maxDepth = Math.max(maxDepth, t.depth[n2]); });
     var rings = [], radius = [0], d;
@@ -175,7 +185,7 @@ VT.Layout = {
     // the arc a box needs on its ring: its extent along the ring's tangent at angle a (a = null: an average over directions)
     function arc(n2, a) {
       var it = byId[n2];
-      return (a === null ? (it.w + it.h) / 2 : it.w * Math.abs(Math.cos(a)) + it.h * Math.abs(Math.sin(a))) + L.SEP_GAP;
+      return (a === null ? (it.w + it.h) / 2 : it.w * Math.abs(Math.cos(a)) + it.h * Math.abs(Math.sin(a))) + SEP;
     }
     // angle each subtree needs at ring scale sc: its own box, or all its children together
     function needs(sc, ang0) {
@@ -183,7 +193,7 @@ VT.Layout = {
       for (var oi = t.order.length - 1; oi >= 0; oi--) {
         var n = t.order[oi], ks = t.kids[n], s = 0;
         for (var k = 0; k < ks.length; k++) s += th[ks[k]];
-        th[n] = n === root ? s : Math.max(s, arc(n, ang0 ? ang0[n] : null) / (sc * base[t.depth[n]]));
+        th[n] = n === root ? s : Math.max(s, arc(n, ang0 ? ang0[n] : null) / (sc * base[t.depth[n]])) + (pad ? pad(n) / (sc * base[t.depth[n]]) : 0);
       }
       return th;
     }
@@ -239,7 +249,7 @@ VT.Layout = {
         for (var ai = 0; ai < ord.length; ai++) {
           var nb = ord[(ai + 1) % ord.length];
           if (nb === ord[ai] || (ord.length === 2 && ai === 1)) continue;
-          for (var guard = 0; guard < 20000 && hit(rectAt(ord[ai], r), rectAt(nb, r), L.SEP_GAP); guard++) r += 3;
+          for (var guard = 0; guard < 20000 && hit(rectAt(ord[ai], r), rectAt(nb, r), SEP); guard++) r += 3;
         }
       }
       radius[d] = r;
@@ -250,7 +260,7 @@ VT.Layout = {
       allIds.forEach(function (n2) { recs[n2] = rectAt(n2, radius[t.depth[n2]]); });
       for (var pi = 0; pi < allIds.length; pi++) {
         for (var pj = pi + 1; pj < allIds.length; pj++) {
-          if (hit(recs[allIds[pi]], recs[allIds[pj]], L.SEP_GAP / 2)) {
+          if (hit(recs[allIds[pi]], recs[allIds[pj]], SEP / 2)) {
             worst = Math.min(worst, Math.max(t.depth[allIds[pi]], t.depth[allIds[pj]]));
           }
         }
@@ -263,9 +273,7 @@ VT.Layout = {
       var b = rectAt(n2, radius[t.depth[n2]]);
       boxes[n2] = { x: b.x, y: b.y };
     });
-    var leftover = items.filter(function (it) { return !t.seen[it.id]; }).map(function (it) { return it.id; });
-    var role = {}; role[root] = 'center';
-    return L.finish(boxes, byId, leftover, role);
+    return boxes;
   },
 
   // ---------- tidy tree ----------

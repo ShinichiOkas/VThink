@@ -72,6 +72,8 @@ VT.Interaction.prototype.hit = function (target) {
   if (ee) return { kind: 'edge-end', edgeId: ee.getAttribute('data-edge-id'), end: ee.getAttribute('data-end') };
   var es = t.closest('.edge-seg'); // a segment handle of a selected orthogonal line (view.js renderEdgeSegs)
   if (es) return { kind: 'edge-seg', edgeId: es.getAttribute('data-edge-id'), seg: +es.getAttribute('data-seg') };
+  var ga = t.closest('.gk-act'); // a mark of a derived group's own on a member (a fold mark ..., groupkinds.js)
+  if (ga) return { kind: 'gk', nodeId: ga.getAttribute('data-node-id'), act: ga.getAttribute('data-act') };
   var am = t.closest('.avatar-mark');
   if (am) return { kind: 'avatar-mark', nodeId: am.getAttribute('data-node-id') };
   var sph = t.closest('.shape-pt, .shape-mid'); // a vertex / side handle of a selected line or polygon (shapes.js): a right click is on that shape (its menu offers 頂点を削除)
@@ -153,11 +155,17 @@ VT.Interaction.prototype.onDown = function (e) {
     if (e.button === 2) { // remember what was under the pointer: a click without movement opens the menu there
       this.drag.right = true;
       this.drag.hit = this.hit(e.target);
+      if (this.drag.hit.kind === 'gk') this.drag.hit = { kind: 'node', nodeId: this.drag.hit.nodeId };
       if (this.drag.hit.kind === 'edge-end' || this.drag.hit.kind === 'edge-seg') this.drag.hit = { kind: 'edge', edgeId: this.drag.hit.edgeId }; // the line's own menu
     }
     return;
   }
   var h = this.hit(e.target);
+  if (h.kind === 'gk') {
+    try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    app.groupKinds.press(h.nodeId, h.act, e);
+    return;
+  }
   if (h.kind === 'tins') { // "+" on a boundary: insert a row / column there (one atomic operation)
     try { this.svg.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     app.tableInsert(h.tableId, h.axis, h.idx);
@@ -436,7 +444,7 @@ VT.Interaction.prototype.selectInRect = function (base, a, b) {
   var s = { nodes: Object.assign({}, base.nodes), edges: Object.assign({}, base.edges) };
   for (var id in doc.nodes) {
     var n = doc.nodes[id];
-    if (n.x >= x1 && n.y >= y1 && n.x + n.w <= x2 && n.y + n.h <= y2) s.nodes[id] = true;
+    if (!n.hidden && n.x >= x1 && n.y >= y1 && n.x + n.w <= x2 && n.y + n.h <= y2) s.nodes[id] = true;
   }
   VT.linesWithin(doc.edges, function (end) { return !!s.nodes[end.nodeId]; }).forEach(function (eid) { s.edges[eid] = true; });
   app.ui.selection = s;
@@ -450,7 +458,7 @@ VT.Interaction.prototype.snap = function (n, x, y, exclude) {
   var nodes = app.model.doc.nodes;
   var mx = [0, n.w / 2, n.w], my = [0, n.h / 2, n.h];
   for (var id in nodes) {
-    if (id === n.id || (exclude && exclude[id]) || nodes[id].type === 'group') continue; // not group outlines
+    if (id === n.id || (exclude && exclude[id]) || nodes[id].type === 'group' || nodes[id].hidden) continue; // not group outlines
     var o = nodes[id];
     var ox = [o.x, o.x + o.w / 2, o.x + o.w], oy = [o.y, o.y + o.h / 2, o.y + o.h];
     for (var i = 0; i < 3; i++) for (var j = 0; j < 3; j++) {
@@ -573,7 +581,7 @@ VT.Interaction.prototype.linkTarget = function (e, wp, sourceId, edgeId) {
   }
   var nodes = this.app.model.doc.nodes;
   for (var nid in nodes) {
-    if (nid === sourceId) continue;
+    if (nid === sourceId || nodes[nid].hidden) continue;
     var a = this.dropAnchor(nid, wp);
     if (a) return { id: nid, anchor: a };
   }

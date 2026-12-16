@@ -166,7 +166,7 @@ VT.Groups = {
     for (var bi = 0; bi < ids.length; bi++) {
       id = ids[bi];
       var nd = nodes[id], d = 0, c = eff[id];
-      while (c !== 'root' && d < 64) { d++; c = eff[c]; }
+      while (c !== 'root' && d < 64) { if (nodes[c].hidden && !nd.hidden) nd.hidden = nodes[c].hidden; d++; c = eff[c]; } // in a folded group: folded too
       nd.depth = d;
       if (nd.type === 'group') {
         var r1 = rects[id];
@@ -254,7 +254,7 @@ VT.installGroups = function (app) {
     var N = nodes(), best = 'root', bestDepth = -1;
     for (var id in N) {
       var n = N[id];
-      if (n.type !== 'group' || (skip && skip[id])) continue;
+      if (n.type !== 'group' || n.hidden || (skip && skip[id])) continue;
       if (mover && mover.type === 'group' && (mover.fixed || n.fixed) && n.w * n.h <= mover.w * mover.h) continue;
       if (!G.contains(n, p)) continue;
       if (n.depth > bestDepth || (n.depth === bestDepth && id > best)) { best = id; bestDepth = n.depth; }

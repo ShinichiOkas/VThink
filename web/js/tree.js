@@ -4,7 +4,6 @@
 // How a tree is stored: on the members themselves, never as lines (edges).
 //   node.tparent   the id of the parent (missing / gone / in another group -> a child of the root)
 //   node.tord      the place among the siblings: a number, smaller = earlier (ties: by id, missing ones last)
-//   node.tside     'l' | 'r': the side of the root a child of the root stands on (radial only; missing = shared out)
 //   node.tfold     true: what is below is hidden
 //   group.troot    the id of the root (missing / gone -> the first member without a parent)
 // Two people changing it at once can leave a loop or a parent that is gone: `of` puts that right the same way on every client.
@@ -66,27 +65,16 @@ VT.Tree = {
     return hit;
   },
 
-  // The side of every child of the root: {id: 'l' | 'r'}. Those with no side of their own: the first half right, the rest left.
-  sides: function (nodes, t) {
-    var out = {}, free = [];
-    t.kids[t.root].forEach(function (k) {
-      var s = nodes[k].tside;
-      if (s === 'l' || s === 'r') out[k] = s; else free.push(k);
-    });
-    free.forEach(function (k, i) { out[k] = i < Math.ceil(free.length / 2) ? 'r' : 'l'; });
-    return out;
-  },
-
-  // ---------- arrangements: t + size(id) -> {pos: {id: {x, y}} (top left), side: {id: 'l' | 'r'}} around the root's centre (0, 0) ----------
-  // shown(id): is this member placed? (not below a folded one). Subtrees never share a horizontal band on one side, so boxes never
-  // overlap and the branches (each inside the band of its parent) never cross.
-  GAP_LEAF: 10, GAP_SUB: 20, GAP_MAIN: 26, GAP_X: 44, GAP_X_ROOT: 60,
+  // ---------- arrangements: t + size(id) -> {id: {x, y}} (top left), the root's centre at (0, 0) ----------
+  // shown(id): is this member placed? (not below a folded one). Both keep a subtree together and apart from the next one:
+  // between siblings GAP, between the children of different parents twice, between the children of the root four times that.
+  GAP: 8, GAP_X: 46, GAP_X_ROOT: 60,
 
   // the vertical block of a subtree: {h, cy (the centre of its own box), kids: [{id, off, b}]}
   block: function (t, id, size, shown) {
     var self = this, s = size(id), ks = t.kids[id].filter(shown);
     if (!ks.length) return { h: s.h, cy: s.h / 2, kids: [] };
-    var r = this.stack(ks.map(function (k) { return { id: k, b: self.block(t, k, size, shown) }; }), id === t.root ? this.GAP_MAIN : 0);
+    var r = this.stack(ks.map(function (k) { return { id: k, b: self.block(t, k, size, shown) }; }), id === t.root ? this.GAP * 4 : 0);
     var cy = (r.first + r.last) / 2, up = Math.max(0, s.h / 2 - cy);
     r.kids.forEach(function (k) { k.off += up; });
     cy += up;
@@ -95,7 +83,7 @@ VT.Tree = {
   stack: function (list, gap) {
     var y = 0, self = this;
     list.forEach(function (k, i) {
-      if (i) y += Math.max(gap, k.b.kids.length || list[i - 1].b.kids.length ? self.GAP_SUB : self.GAP_LEAF);
+      if (i) y += Math.max(gap, k.b.kids.length || list[i - 1].b.kids.length ? self.GAP * 2 : self.GAP);
       k.off = y;
       y += k.b.h;
     });
@@ -105,7 +93,7 @@ VT.Tree = {
 
   // the root at the left end, everything to its right; one column per depth
   right: function (t, size, shown) {
-    var pos = {}, side = {}, col = [], x = [];
+    var pos = {}, col = [], x = [];
     (function widths(id) {
       var d = t.depth[id];
       col[d] = Math.max(col[d] || 0, size(id).w);
@@ -116,43 +104,20 @@ VT.Tree = {
     var b = this.block(t, t.root, size, shown);
     (function put(id, bl, top) {
       pos[id] = { x: x[t.depth[id]], y: top + bl.cy - size(id).h / 2 };
-      side[id] = 'r';
       bl.kids.forEach(function (k) { put(k.id, k.b, top + k.off); });
     })(t.root, b, -b.cy);
-    return { pos: pos, side: side };
+    return pos;
   },
 
-  // the children of the root stand around it on an oval (`sides`: which ones left / right), what is below them goes outwards
-  radial: function (t, size, shown, sides) {
-    var self = this, rs = size(t.root), pos = {}, side = {};
-    pos[t.root] = { x: -rs.w / 2, y: -rs.h / 2 };
-    side[t.root] = 'r';
-    ['r', 'l'].forEach(function (sd) {
-      var list = t.kids[t.root].filter(function (k) { return shown(k) && sides[k] === sd; }).map(function (k) { return { id: k, b: self.block(t, k, size, shown) }; });
-      if (!list.length) return;
-      var st = self.stack(list, self.GAP_MAIN), n = list.length;
-      var more = n > 1 ? Math.max(0, (70 + 62 * (n - 1) - (st.last - st.first)) / (n - 1)) : 0; // a few short ones still spread around the root
-      list.forEach(function (k, i) { k.off += more * i; });
-      var mid = (list[0].off + list[0].b.cy + list[n - 1].off + list[n - 1].b.cy) / 2, reach = 0;
-      list.forEach(function (k) { k.top = k.off - mid; k.y = k.top + k.b.cy; reach = Math.max(reach, Math.abs(k.y)); });
-      var rx = rs.w / 2 + 64 + Math.min(90, reach * 0.2);
-      list.forEach(function (k) {
-        var a = reach ? k.y / (reach * 1.15) : 0, end = k.top + k.b.h;
-        k.x = Math.max(26, rx * Math.sqrt(1 - a * a));
-        if (k.top < rs.h / 2 + 16 && end > -rs.h / 2 - 16) k.x = Math.max(k.x, rs.w / 2 + 50); // beside the root, not above / below it
-      });
-      // never further out than one nearer to the middle: the branches stay clear of each other
-      var byReach = list.slice().sort(function (p, q) { return Math.abs(q.y) - Math.abs(p.y); });
-      for (var i = 1; i < byReach.length; i++) byReach[i].x = Math.max(byReach[i].x, byReach[i - 1].x);
-      list.forEach(function (k) {
-        (function put(id, bl, top, inner) { // inner: the edge towards the root, measured outwards
-          var s = size(id);
-          pos[id] = { x: sd === 'r' ? inner : -inner - s.w, y: top + bl.cy - s.h / 2 };
-          side[id] = sd;
-          bl.kids.forEach(function (c) { put(c.id, c.b, top + c.off, inner + s.w + self.GAP_X); });
-        })(k.id, k.b, k.top, k.x);
-      });
-    });
-    return { pos: pos, side: side };
+  // the children of the root stand around it, clockwise from the top; every subtree goes on outwards inside its own sector
+  // (VT.Layout.rings: one ring per depth, the sector of a branch is as wide as what is in it needs)
+  radial: function (t, size, shown) {
+    var G = this.GAP, byId = {}, kids = {}, order = [t.root], i;
+    for (i = 0; i < order.length; i++) {
+      byId[order[i]] = size(order[i]);
+      kids[order[i]] = t.kids[order[i]].filter(shown);
+      order.push.apply(order, kids[order[i]]);
+    }
+    return VT.Layout.rings({ order: order, kids: kids, depth: t.depth }, byId, t.root, { sep: G + 2, pad: function (id) { return t.depth[id] === 1 ? G * 3 : kids[id].length ? G : 0; } });
   }
 };

@@ -68,7 +68,7 @@ VT.Geo = {
   // x1..y2 are the two ends; mx,my the point halfway along the path (label position).
   edgePoints: function (model, e) {
     var a = model.endBox(e.from.nodeId), b = model.endBox(e.to.nodeId);
-    if (!a || !b) return null;
+    if (!a || !b || (a === b && e.from.nodeId !== e.to.nodeId)) return null; // both folded into the same box: nothing to draw
     var Geo = VT.Geo;
     // an orthogonal line (route: 'ortho', E1) is laid out by route.js through the edge-kind route hook (see VT.EdgeKinds.routed below)
     // a line between a group and a box inside it (groups are nodes too): the group's end sits on

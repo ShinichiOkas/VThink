@@ -206,7 +206,11 @@ VT.Model.prototype.node = function (id) { return this.doc.nodes[id] || this.doc.
 VT.Model.prototype.edge = function (id) { return this.doc.edges[id]; };
 // What a line end is attached to, as a rectangle {x, y, w, h}: a box / table part, or the spot on another line (VT.Geo.edgeBox:
 // its text's box, or a point). undefined / null when there is none. node() itself never answers for a line.
-VT.Model.prototype.endBox = function (id) { return this.node(id) || (this.doc.edges[id] ? VT.Geo.edgeBox(this, id) : null); };
+VT.Model.prototype.endBox = function (id) {
+  var n = this.node(id), own = n && this.doc.nodes[VT.Table ? VT.Table.baseId(id) : id];
+  if (own && own.hidden) return this.node(own.hidden) || null; // folded away in a derived group (groupkinds.js): the line ends on the box it is folded into
+  return n || (this.doc.edges[id] ? VT.Geo.edgeBox(this, id) : null);
+};
 VT.Model.prototype.textOf = function (nodeId) {
   var n = this.node(nodeId);
   if (!n || !n.contentId) return '';

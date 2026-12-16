@@ -123,7 +123,7 @@ VT.View.prototype.renderNodes = function (model, ui, cam) {
   for (var sid in nodes) if (Kd.can(nodes[sid], 'avatar')) share[nodes[sid].contentId] = (share[nodes[sid].contentId] || 0) + 1;
   for (var id in nodes) {
     var n = nodes[id], kind = Kd.get(n);
-    if (kind.composite) continue; // group / table: drawn by renderGroups / renderTables
+    if (kind.composite || n.hidden) continue; // group / table: drawn by renderGroups / renderTables
     seen[id] = true;
     // one box that fails to draw (a kind's face, a value from the sheet it cannot handle) is drawn as a "cannot draw" box and
     // logged once; the other boxes are still drawn
@@ -182,10 +182,10 @@ VT.View.prototype.renderNode = function (model, ui, cam, id, n, kind, share) {
   band.setAttribute('rx', rxv); band.setAttribute('ry', rxv);
   label.style.display = kind.ownLabel ? 'none' : ''; // doc / class draw their own text (kind.render)
   var cont = model.doc.contents[n.contentId];
-  var text = model.textOf(id), st = VT.Text.styleOf(cont), sig = VT.Text.styleSig(st) + (VT.Badges ? VT.Badges.sig(cont) : '');
+  var text = model.textOf(id), st = VT.Text.styleOf(cont), face = n.face && n.face.tcolor, sig = VT.Text.styleSig(st) + (face || '') + (VT.Badges ? VT.Badges.sig(cont) : '');
   if (!kind.ownLabel && (g._text !== text || g._w !== n.w || g._h !== n.h || g._sig !== sig)) {
     VT.Text.applyTo(label, st);
-    label.style.fill = st.color;
+    label.style.fill = st.color || face || ''; // face: the text colour a derived group gives its members (groupkinds.js)
     this.layoutLabel(label, text, n, st, cont);
     g._text = text; g._w = n.w; g._h = n.h; g._sig = sig;
   }
@@ -249,7 +249,7 @@ VT.View.prototype.renderFailed = function (id, e, n) {
 // group still pans / double-clicks like the sheet.
 VT.View.prototype.renderGroups = function (model, ui, cam) {
   var nodes = model.doc.nodes, seen = {}, list = [];
-  for (var id in nodes) if (nodes[id].type === 'group') list.push(nodes[id]);
+  for (var id in nodes) if (nodes[id].type === 'group' && !nodes[id].hidden) list.push(nodes[id]); // hidden: folded away in a derived group (groupkinds.js)
   list.sort(function (a, b) { return a.depth - b.depth || (a.id < b.id ? -1 : 1); });
   var TH = VT.Groups.TITLE_H, prev = null;
   for (var i = 0; i < list.length; i++) {

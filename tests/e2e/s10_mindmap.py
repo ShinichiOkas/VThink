@@ -72,6 +72,12 @@ def pick(page, text):
     return n
 
 
+def arrange(page, kind):
+    """The two buttons over the title (a topic or the map is selected)."""
+    page.click(f"#gk-bar [data-key=mm-{kind}]")
+    page.wait_for_function("k => { const g = Object.values(VT.app.model.doc.nodes).find(n => n.gkind); return (g.arr === 'right' ? 'right' : 'radial') === k && !VT.app.model.anim; }", arg=kind)
+
+
 def overlaps(page):
     ns = nodes(page)
     return [(a["text"], b["text"]) for i, a in enumerate(ns) for b in ns[i + 1:]
@@ -151,23 +157,38 @@ def sec_keys(s):
     undo(page)
     check("価格帯" in [n["text"] for n in nodes(page)], "Ctrl+Z once brings the old text back")
 
-    step("2. arrows follow the screen")
+    step("2. arrows: right tree = child / parent / siblings, at the end of them the next branch")
     pick(page, "技術")
-    c, p = node_by_text(page, "新製品"), node_by_text(page, "技術")
-    out, back = ("ArrowRight", "ArrowLeft") if p["cx"] > c["cx"] else ("ArrowLeft", "ArrowRight")
-    page.keyboard.press(out)
-    kid = selected(page)
-    check(kid[0] in ("電池", "重さ", "筐体", "画面"), f"towards the outside: a child ({kid})")
-    ys = {n["text"]: n["cy"] for n in nodes(page)}
-    order = sorted(["電池", "重さ", "筐体", "画面"], key=lambda t: ys[t])
-    pick(page, order[1])
+    arrange(page, "right")
+    pick(page, "技術")
+    page.keyboard.press("ArrowRight")
+    check(selected(page) == ["電池"], f"right: the first child ({selected(page)})")
     page.keyboard.press("ArrowDown")
-    check(selected(page) == [order[2]], f"down: the next below ({selected(page)})")
+    check(selected(page) == ["重さ"], f"down: the next sibling ({selected(page)})")
+    page.keyboard.press("ArrowLeft")
+    check(selected(page) == ["技術"], f"left: the parent ({selected(page)})")
+    page.keyboard.press("ArrowRight")
+    check(selected(page) == ["重さ"], f"right again: the child it came from ({selected(page)})")
+    pick(page, "技術")
     page.keyboard.press("ArrowUp")
-    page.keyboard.press("ArrowUp")
-    check(selected(page) == [order[0]], f"up: the next above ({selected(page)})")
-    page.keyboard.press(back)
-    check(selected(page) == ["技術"], f"towards the centre: the parent ({selected(page)})")
+    check(selected(page) == ["市場"], f"up: the branch above ({selected(page)})")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
+    check(selected(page) == ["価格帯"], f"down twice: the branch below ({selected(page)})")
+
+    step("2. arrows: radial = what is seen in that direction")
+    pick(page, "技術")
+    arrange(page, "radial")
+    for start in ("技術", "新製品", "市場"):
+        for k, (dx, dy) in {"ArrowLeft": (-1, 0), "ArrowRight": (1, 0), "ArrowUp": (0, -1), "ArrowDown": (0, 1)}.items():
+            a = pick(page, start)
+            page.keyboard.press(k)
+            to = selected(page)[0]
+            if to != start:
+                c = node_by_text(page, to)
+                check((c["cx"] - a["cx"]) * dx + (c["cy"] - a["cy"]) * dy > 0, f"{start} {k} -> {to}, which lies that way")
+    pick(page, "技術")
+    arrange(page, "right")
 
     step("2. Alt+Down / Alt+Up reorder")
     pick(page, "電池")

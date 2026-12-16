@@ -16,7 +16,7 @@ VT.View.prototype.renderTables = function (model, ui, cam) {
   if (!this.layerTables) { this.layerTables = this.svg.querySelector('#layer-tables'); this.layerTableOver = this.svg.querySelector('#layer-table-over'); this.tableEls = {}; }
   for (var id in nodes) {
     var n = nodes[id];
-    if (n.type !== 'table' || !n._g) continue;
+    if (n.type !== 'table' || !n._g || n.hidden) continue;
     seen[id] = true;
     var rec = this.tableEls[id];
     if (!rec) {

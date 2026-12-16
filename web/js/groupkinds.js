@@ -12,13 +12,16 @@
 //   label, tip, glyph(svg, el)  the palette button (no `create` = no button);   create(app, wp) puts one on the sheet
 //   arrange(N, gid, items)      where the members go: {pos: {id: {x, y}}, w, h, ax, ay}. items [{id, w, h}]; (ax, ay) = the point of the
 //                               arrangement that sits on the group's own stored x / y. It may also set on the mirror nodes:
-//                               `face` {bg, bcolor, bwidth, rx, ...} (the look of a member that has none of its own)
+//                               `face` {bg, bcolor, bwidth, rx, tcolor ...} (the look of a member that has none of its own) and
+//                               `hidden` = the id of the member it is folded into (not drawn; lines to it end on that one)
 //   arrangeName(g)              the word in the title tag
 //   draw(view, layer, c, ui, cam)    decoration in world coordinates under the members (branches ...), on every draw
 //   key(c, e) -> handled        a key while one or more members (c.ids) are selected
 //   editKey(c, e, editor) -> handled   a key while member c.id is being typed into (never during an IME conversion)
 //   typeToEdit                  true: typing on a selected member replaces its text (also with the IME)
 //   bar(c) -> [{key, label, title, on, act}]    buttons over the title while the group or a member is selected
+//   press(c, act, e)            a press on one of its own marks: an element of class 'gk-act' with data-act and data-node-id (member c.id)
+//   newLine(c)                  attributes of a line drawn between two members
 //   removal(c, ids) -> {ids, keep, why, next}   what goes when members `ids` are deleted, what stays and why, what is selected then
 var VT = window.VT || (window.VT = {});
 
@@ -63,6 +66,14 @@ VT.installGroupKinds = function (app) {
     editKey: function (ed, e) {
       var a = ed.nodeId && GK.around(nodes(), ed.nodeId);
       return !!(a && a.kind.editKey && a.kind.editKey(ctx(a.gid, a.id), e, ed));
+    },
+    press: function (id, act, e) { // interaction.js: a press on a mark of the kind's own
+      var a = GK.around(nodes(), id);
+      if (a && a.kind.press && !app.deniedByLock(id)) a.kind.press(ctx(a.gid, id), act, e);
+    },
+    newLine: function (from, to) { // main.js connect: what a line between two members of the same group starts with
+      var a = GK.around(nodes(), from), b = GK.around(nodes(), to);
+      return a && b && a.gid === b.gid && a.kind.newLine ? a.kind.newLine(ctx(a.gid)) : null;
     },
     // groups.js deleteSelection: {ids, keep, why, next} for the selected boxes `ids`
     removal: function (ids) {
@@ -117,6 +128,12 @@ VT.installGroupKinds = function (app) {
   app.afterRender(function () {
     updateBar();
     if (app.editor.isEditing()) return;
+    var N = nodes(), gone = app.sel.nodeIds().filter(function (i) { return N[i] && N[i].hidden; });
+    if (gone.length) { // someone folded what I had selected: the folded one is selected instead
+      gone.forEach(function (i) { app.sel.remove('node', i); if (N[N[i].hidden] && !N[N[i].hidden].hidden) app.sel.add('node', N[i].hidden); });
+      app.requestRender();
+      return;
+    }
     var s = selected(); // typing on a selected member writes into it (editor.js standBy)
     app.editor.standBy(s && s.c.id && s.kind.typeToEdit && !app.sel.edgeIds().length ? s.c.id : null);
   });
