@@ -361,7 +361,7 @@ VT.Mindmap = (function () {
       if (by) { at = { x: at.x + (sz[by].w - sz[k].w) / 2, y: at.y + (sz[by].h - sz[k].h) / 2 }; N[k].hidden = by; }
       pos[k] = { x: at.x - x1, y: at.y - y1 };
       N[k].face = faceAt(t.depth[k], color[t.main[k]]);
-      N[k].mm = { depth: t.depth[k], color: color[t.main[k]] || '#2f4468', below: t.kids[k].length ? T.below(t, k).length - 1 : 0, root: t.root };
+      N[k].mm = { dx: at.x - a[t.root].x, dy: at.y - a[t.root].y, depth: t.depth[k], color: color[t.main[k]] || '#2f4468', below: t.kids[k].length ? T.below(t, k).length - 1 : 0, root: t.root };
     });
     return { pos: pos, w: x2 - x1, h: y2 - y1, ax: -x1, ay: -y1 };
   }
@@ -400,6 +400,7 @@ VT.Mindmap = (function () {
       if (n.face.under) el('u' + id, 'path', 'mm-under', { d: 'M' + n.x + ',' + (n.y + n.h) + ' H' + (n.x + n.w), stroke: n.mm.color, 'stroke-width': WIDTH[3] + (path[id] ? 1 : 0) });
       if (p && sel[p]) el('k' + id, 'rect', 'mm-kid', { x: n.x - 3, y: n.y - 3, width: n.w + 6, height: n.h + 6, rx: 10, stroke: n.mm.color });
     });
+    if (MM.drawDrag) MM.drawDrag(el, c, t, ui, branchPath); // mindmapdrag.js
     for (k in els) if (!seen[k]) { layer.removeChild(els[k]); delete els[k]; }
   }
   // the fold mark where the branches of a topic start, and the two ＋ buttons of the selected one: in the topic's own element

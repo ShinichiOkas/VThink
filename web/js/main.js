@@ -93,9 +93,10 @@ var VT = window.VT || (window.VT = {});
 
   // A new node of `kind` (kinds.js; default the base box) centered at (wx, wy). Every new one starts as
   // "no name" (its kind's default content); inside a group's outline = a new node of that group.
-  app.createNodeAt = function (wx, wy, parentId, kind) {
+  app.createNodeAt = function (wx, wy, parentId, kind, from) { // from: the member of a derived group it is pulled out of
     var made = VT.Kinds.newNode(kind || VT.Kinds.BASE, wx, wy, parentId || (app.groupAt ? app.groupAt({ x: wx, y: wy }) : 'root'));
-    app.model.apply({ type: 'addNode', content: made.content, node: made.node });
+    var ops = app.groupKinds ? app.groupKinds.adopt(made.node.parentId, made, { x: wx, y: wy }, from) : []; // in a derived group: its place there
+    app.model.apply({ type: 'batch', ops: ops.concat([{ type: 'addNode', content: made.content, node: made.node }]) });
     return made.node.id;
   };
 

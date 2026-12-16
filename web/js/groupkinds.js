@@ -22,6 +22,11 @@
 //   bar(c) -> [{key, label, title, on, act}]    buttons over the title while the group or a member is selected
 //   press(c, act, e)            a press on one of its own marks: an element of class 'gk-act' with data-act and data-node-id (member c.id)
 //   newLine(c)                  attributes of a line drawn between two members
+//   grab(c, ids) -> {ids, why}  members `ids` are about to be dragged: what really moves (more members, or [c.gid] = the whole group; none + why = not now)
+//   over(c, ids, wp) -> plan | null    something is dragged with the pointer at wp in the group: where it would go (kept in ui.gkDrag.plan for `draw`)
+//   drop(c, ids, plan) -> ops   it is let go there (ids: members, or boxes from elsewhere that are to become members)
+//   leave(c, ids, target) -> ops       members let go outside: they go to the group `target`, or 'root'
+//   add(c, made, wp, from) -> ops      a box {content, node} about to be made at wp in the group, maybe pulled out of member `from`: may change `made`
 //   removal(c, ids) -> {ids, keep, why, next}   what goes when members `ids` are deleted, what stays and why, what is selected then
 var VT = window.VT || (window.VT = {});
 
@@ -46,6 +51,8 @@ VT.installGroupKinds = function (app) {
   var GK = VT.GroupKinds;
   function nodes() { return app.model.doc.nodes; }
   function ctx(gid, id, ids) { var N = nodes(); return { app: app, gid: gid, g: N[gid], N: N, id: id || null, ids: ids || (id ? [id] : []) }; }
+
+  function keepOf(gid) { var k = {}; k[gid] = true; return k; }
 
   // the derived group all selected boxes are members of: {kind, c} or null
   function selected() {
@@ -74,6 +81,56 @@ VT.installGroupKinds = function (app) {
     newLine: function (from, to) { // main.js connect: what a line between two members of the same group starts with
       var a = GK.around(nodes(), from), b = GK.around(nodes(), to);
       return a && b && a.gid === b.gid && a.kind.newLine ? a.kind.newLine(ctx(a.gid)) : null;
+    },
+    // ---------- dragging (interaction.js startMove, groups.js beginMove / endMove) ----------
+    // what moves when the boxes `ids` are dragged: {ids, from: the derived group of the dragged members, why}
+    grab: function (ids) {
+      var N = nodes(), out = [], by = {}, why = null, from = null;
+      ids.forEach(function (id) {
+        var a = GK.around(N, id);
+        if (a && a.kind.grab && ids.indexOf(a.gid) < 0) (by[a.gid] = by[a.gid] || { kind: a.kind, ids: [] }).ids.push(id); else out.push(id);
+      });
+      Object.keys(by).forEach(function (gid) {
+        var r = by[gid].kind.grab(ctx(gid, null, by[gid].ids), by[gid].ids);
+        why = why || r.why || null;
+        if (r.ids[0] !== gid && r.ids.length) from = gid;
+        r.ids.forEach(function (i) { if (out.indexOf(i) < 0) out.push(i); });
+      });
+      return { ids: out, from: from, why: why };
+    },
+    // the pointer is at wp during the drag `mv`: the derived group a drop would go into, or null. A little outside still counts for its own members.
+    dragOver: function (mv, wp) {
+      var N = nodes(), gid = app.groupAt(wp, mv.skip), f = mv.from && N[mv.from], M = 40, k, plan;
+      if (f && gid === f.parent && wp.x > f.x - M && wp.x < f.x + f.w + M && wp.y > f.y - M && wp.y < f.y + f.h + M) gid = mv.from;
+      k = GK.of(N[gid]);
+      plan = k && k.over ? k.over(ctx(gid), mv.top, wp) : null;
+      app.ui.gkDrag = mv.from || plan ? { gid: plan ? gid : null, plan: plan, from: mv.from, ids: mv.top } : null;
+      return plan ? gid : null;
+    },
+    // end of the drag: true = done here
+    dropped: function (mv) {
+      var d = app.ui.gkDrag, N = nodes(), top = mv.top.filter(function (id) { return N[id]; }), ops = [], out = {};
+      app.ui.gkDrag = null;
+      if (!d || !top.length) return false;
+      if (d.plan) ops = GK.of(N[d.gid]).drop(ctx(d.gid), top, d.plan);
+      else { // out of the derived group(s): each to the group under the grabbed box
+        top.forEach(function (id) { var a = GK.around(N, id); if (a && a.kind.leave) (out[a.gid] = out[a.gid] || []).push(id); });
+        Object.keys(out).forEach(function (gid) { ops = ops.concat(GK.of(N[gid]).leave(ctx(gid), out[gid], app.dropTarget(mv, mv.grabbed && out[gid].indexOf(mv.grabbed) >= 0 ? mv.grabbed : out[gid][0]))); });
+        ops = ops.concat(top.filter(function (id) { var a = GK.around(N, id); return !(a && a.kind.leave); }).map(function (id) { return { type: 'updateNode', id: id, patch: { parentId: app.dropTarget(mv, id) } }; }));
+      }
+      ops = ops.concat(app.pruneOps(top, N[d.gid] ? keepOf(d.gid) : {}));
+      if (ops.length) app.model.apply({ type: 'batch', ops: ops });
+      return true;
+    },
+    // main.js createNodeAt: a box about to be made at wp in group gid
+    adopt: function (gid, made, wp, from) {
+      var k = GK.of(nodes()[gid]);
+      return k && k.add ? k.add(ctx(gid), made, wp, from) : [];
+    },
+    // interaction.js finishLink: a line pulled out of member `id` to the empty place wp of its own derived group -> the new member's id, or null
+    pulled: function (id, wp) {
+      var a = GK.around(nodes(), id);
+      return a && a.kind.add && app.groupAt(wp) === a.gid ? app.createNodeAt(wp.x, wp.y, a.gid, undefined, id) : null;
     },
     // groups.js deleteSelection: {ids, keep, why, next} for the selected boxes `ids`
     removal: function (ids) {

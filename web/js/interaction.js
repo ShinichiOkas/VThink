@@ -232,10 +232,13 @@ VT.Interaction.prototype.startMove = function (id, sp, wp, shift) {
     ids.push(x);
   });
   if (skipped) app.toast(skipped.name + ' さんが操作中の箱は動かしません');
+  var gk = app.groupKinds.grab(ids); // members of a derived group: it says what moves along (groupkinds.js)
+  ids = gk.ids;
   var got = app.presence.acquire(ids, 'move');
   // a selected group moves with everything inside it (groups.js); start positions are the
   // stored ones (a group's outline itself is derived)
   var mv = app.beginMove(got);
+  mv.from = gk.from; mv.why = gk.why; mv.grabbed = id;
   var group = mv.moving.map(function (x) { return { id: x, ox: mv.starts[x].x, oy: mv.starts[x].y }; });
   var n = model.node(id);
   this.mode = 'move';
@@ -381,8 +384,11 @@ VT.Interaction.prototype.finishLink = function (e, d, sticky) {
   } else if (d.moved) {
     // a box pulled out of a box of a radial/tree/grid group joins that group (the layout places it)
     var sn = app.model.node(d.sourceId), sp0 = sn && app.model.node(sn.parent);
-    var nid = app.createNodeAt(wp.x, wp.y, VT.Groups.isLive(sp0) ? sn.parent : undefined);
-    app.connect(d.sourceId, nid, undefined, undefined, d.sourceInner);
+    var nid = app.groupKinds.pulled(d.sourceId, wp); // a member of a derived group: the group knows how the two belong together
+    if (!nid) {
+      nid = app.createNodeAt(wp.x, wp.y, VT.Groups.isLive(sp0) && !VT.GroupKinds.of(sp0) ? sn.parent : undefined);
+      app.connect(d.sourceId, nid, undefined, undefined, d.sourceInner);
+    }
     app.editor.begin(nid, true);
   }
   app.requestRender();
@@ -865,16 +871,18 @@ VT.Interaction.defineMode('move', {
   move: function (e, sp, wp, d) {
     var app = this.app, n = app.model.node(d.nodeId);
     if (!n) return;
+    var gk = d.mv.from, first = !d.moved;
     // ignore click wobble so a plain click never nudges/snaps the box
     if (!d.moved && Math.hypot(sp.x - d.startScreen.x, sp.y - d.startScreen.y) < this.MOVE_MIN_PX) return;
     var x = d.ox + (wp.x - d.startWorld.x), y = d.oy + (wp.y - d.startWorld.y);
     var exclude = {};
     for (var gi = 0; gi < d.group.length; gi++) exclude[d.group[gi].id] = true;
     // snap the grabbed box (never to boxes travelling with it); the rest of the group keeps its offsets
-    var snapped = this.snap(n, x, y, exclude);
+    var snapped = gk ? { x: x, y: y, guides: [] } : this.snap(n, x, y, exclude); // a member of a derived group is placed by that group
     var dx = snapped.x - d.ox, dy = snapped.y - d.oy;
     if (!d.moved) app.dragStarted(d.mv); // the auto-fit / layouts leave the moving boxes out from here on (groups.js)
-    if (!d.moved && d.mv.restore) { // first movement: a box of a non-free group can only leave it
+    if (first && d.mv.why) app.toast(d.mv.why);
+    if (!d.moved && d.mv.restore && !gk) { // first movement: a box of a non-free group can only leave it
       for (var rk in d.mv.restore) {
         var rp = app.model.node(rk) && app.model.node(app.model.node(rk).parent);
         if (rp) { app.toast('このグループは ' + rp.layoutName + ' レイアウトです。自由配置に戻すと動かせます'); break; }
@@ -884,7 +892,7 @@ VT.Interaction.defineMode('move', {
     app.ui.guides = snapped.guides;
     var ops = d.group.map(function (g) { return { type: 'updateNode', id: g.id, patch: { x: g.ox + dx, y: g.oy + dy } }; });
     app.model.apply({ type: 'batch', ops: ops }); // one transaction: others see the group move as one
-    var tg = app.dropTarget(d.mv, d.nodeId); // the group a drop here puts it in: highlighted
+    var tg = app.groupKinds.dragOver(d.mv, wp) || app.dropTarget(d.mv, d.nodeId); // the group a drop here puts it in: highlighted
     app.ui.dropGroupId = tg !== 'root' ? tg : null;
   },
   end: function (e, d) {

@@ -284,6 +284,8 @@ VT.installGroups = function (app) {
     return ops;
   }
 
+  app.pruneOps = pruneOps;
+
   // Move nodes to new parents (moves: [{id, target}]); groups emptied by it disappear.
   // Returns true if anything changed.
   app.reparentEach = function (moves) {
@@ -547,6 +549,7 @@ VT.installGroups = function (app) {
     });
     app.model.excluded = null;
     app.ui.dropGroupId = null;
+    if (app.groupKinds && app.groupKinds.dropped(mv)) { app.model.relayout(); app.requestRender(); return; } // into / out of a derived group (groupkinds.js)
     if (back.length) app.model.apply({ type: 'batch', ops: back });
     var changed = app.reparentEach(moves);
     if (!changed) app.model.relayout();
@@ -555,6 +558,7 @@ VT.installGroups = function (app) {
 
   // A move that ended without moving (or was cancelled): just stop excluding.
   app.abortMove = function () {
+    app.ui.gkDrag = null;
     app.model.excluded = null;
     app.ui.dropGroupId = null;
     app.model.relayout();

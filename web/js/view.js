@@ -170,6 +170,7 @@ VT.View.prototype.renderNode = function (model, ui, cam, id, n, kind, share) {
   if (ui.selection.nodes[id]) cls += ' selected';
   if (ui.editingId === id) cls += ' editing';
   if (ui.dropTargetId === id) cls += ' drop-target';
+  if (ui.gkDrag && ui.gkDrag.from && ui.gkDrag.ids.indexOf(id) >= 0) cls += ' gk-dragged'; // on its way to another place of a derived group
   if (n.layoutRole) cls += ' layout-center'; // the center / root of a mind map / tree
   g.setAttribute('class', cls);
   g.setAttribute('transform', 'translate(' + n.x + ',' + n.y + ')');
