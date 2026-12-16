@@ -166,7 +166,7 @@ VT.Layout = {
   // t = {order: [ids, parents first], kids: {id: [ids]}, depth: {id: n}}; byId: {id: {w, h}}.
   // opts (tree.js): sep = free space between neighbours on a ring; pad(id) = more free space around the subtree of id.
   rings: function (t, byId, root, opts) {
-    var L = VT.Layout, TWO_PI = Math.PI * 2, SEP = opts && opts.sep != null ? opts.sep : L.SEP_GAP, pad = opts && opts.pad;
+    var L = VT.Layout, TWO_PI = Math.PI * 2, SEP = opts && opts.sep != null ? opts.sep : L.SEP_GAP, pad = opts && opts.pad, out = opts && opts.outward;
     var maxDepth = 0;
     t.order.forEach(function (n2) { maxDepth = Math.max(maxDepth, t.depth[n2]); });
     var rings = [], radius = [0], d;
@@ -202,8 +202,31 @@ VT.Layout = {
     // The rings are scaled up (together) just until every box fits into its sector; the angles found at one
     // round tell how wide the boxes really are along the ring (a wide box needs more room at the top than at
     // the side), so a few rounds settle both.
+    // opts.outward: the children of a box stand close together on its far side, never above or beside it: the ring of the children
+    // goes out until the way from the box to its outermost child turns at most OUT_TURN from the way that leads to the box
+    var OUT_TURN = 0.8;
+    function goOut(sc, th) {
+      for (var di = 1; di < maxDepth; di++) {
+        var r1 = sc * base[di], r2 = sc * base[di + 1], far = r2;
+        rings[di].forEach(function (n2) {
+          var ks = t.kids[n2], w = 0, a;
+          if (ks.length < 2) return;
+          ks.forEach(function (k) { w += th[k] * r2; });
+          w = (w - Math.min(th[ks[0]], th[ks[ks.length - 1]]) * r2) / 2 * 1.15; // half the arc between the middles of the first and the last one
+          for (a = w / far; a > 1.4 || far * (Math.cos(a) - Math.sin(a) / Math.tan(OUT_TURN)) < r1; a = w / far) far += 6;
+        });
+        for (var dj = di + 1; dj <= maxDepth && far > r2; dj++) base[dj] += (far - r2) / sc;
+      }
+    }
+    // with opts.outward a ring is where the inner edges of its boxes lie (so a wide box does not stick out towards its parent):
+    function reach(n2, a) { var it = byId[n2]; return !out || n2 === root ? 0 : a === null ? (it.w + it.h) / 4 : (it.w * Math.abs(Math.sin(a)) + it.h * Math.abs(Math.cos(a))) / 2; }
+    function innerBase(ang0) {
+      base[1] = L.RING_GAP + Math.max(byId[root].w, byId[root].h) / 2;
+      for (var di = 2; di <= maxDepth; di++) base[di] = base[di - 1] + L.RING_GAP + Math.max.apply(null, rings[di - 1].map(function (n2) { return 2 * reach(n2, ang0 ? ang0[n2] : null); }));
+    }
     var ang = null, scale = 1;
     for (var round = 0; round < 5; round++) {
+      if (out && maxDepth) innerBase(ang);
       var thetas = needs(1, ang);
       scale = 1;
       if (thetas[root] > TWO_PI) {
@@ -215,6 +238,7 @@ VT.Layout = {
         }
         scale = hi; thetas = needs(hi, ang);
       }
+      if (out) { goOut(scale, thetas); thetas = needs(scale, ang); }
       var sector = {};
       ang = {};
       sector[root] = [0, TWO_PI]; ang[root] = 0;
@@ -223,9 +247,9 @@ VT.Layout = {
         if (!nk) continue;
         var tot = 0, parts = [], used = 0, j;
         for (j = 0; j < nk; j++) tot += thetas[kids[j]];
-        for (j = 0; j < nk; j++) { parts[j] = Math.min(span * thetas[kids[j]] / tot, L.FAN_MAX); used += parts[j]; }
-        var free = Math.max(0, span - used), gap = free / nk;
-        var pos0 = sc[0] + gap / 2;
+        for (j = 0; j < nk; j++) { parts[j] = Math.min(span * thetas[kids[j]] / tot, out && cur !== root ? thetas[kids[j]] * 1.15 : L.FAN_MAX); used += parts[j]; }
+        var free = Math.max(0, span - used), gap = out && cur !== root ? 0 : free / nk;
+        var pos0 = sc[0] + (gap ? gap : free) / 2;
         if (cur === root && nk <= 2 && free > 1e-9) pos0 = Math.PI / 2 - parts[0] / 2; // one or two children: the first one to the right
         for (j = 0; j < nk; j++) {
           sector[kids[j]] = [pos0, pos0 + parts[j]];
@@ -239,6 +263,7 @@ VT.Layout = {
     // one) push the outer of the two rings (and all beyond) out, until nothing overlaps.
     function rectAt(n2, R) {
       var it = byId[n2], a = ang[n2];
+      R += reach(n2, a);
       return { x: R * Math.sin(a) - it.w / 2, y: -R * Math.cos(a) - it.h / 2, w: it.w, h: it.h };
     }
     function hit(p, q, m) { return p.x < q.x + q.w + m && q.x < p.x + p.w + m && p.y < q.y + q.h + m && q.y < p.y + p.h + m; }

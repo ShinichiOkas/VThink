@@ -41,6 +41,9 @@
     var N = c.N, t = O.tree(c), moving = {}, best = null, bd = Infinity, pid, at;
     if (!t) return null;
     ids.forEach(function (id) { moving[id] = true; });
+    // over the place it came from, or that of something below it: nothing would change
+    var r = N[t.root], own = heads(c, t, ids);
+    if (own.length && t.ids.some(function (k) { var m = N[k].mm; return moving[k] && !N[k].hidden && gapTo({ x: r.x + m.dx, y: r.y + m.dy, w: N[k].w, h: N[k].h }, wp) === 0; })) return { pid: t.parent[own[0]], at: t.kids[t.parent[own[0]]].indexOf(own[0]), same: true };
     t.ids.forEach(function (k) {
       if (moving[k] || N[k].hidden) return;
       var d = gapTo(N[k], wp);
@@ -60,7 +63,7 @@
       var f = place(c, t, pid), v = f(wp);
       at = sib.filter(function (k) { return f(O.mid(N[k])) < v; }).length;
     } else at = sib.length;
-    var own = heads(c, t, ids), first = own[0];
+    var first = own[0];
     var plan = { pid: pid, at: at, label: '〈' + O.short(c.app, pid) + '〉の ' + (at + 1) + ' 番目' };
     // dropped where it already is: nothing changes
     plan.same = own.length === 1 && t.parent[first] === pid && t.kids[pid].indexOf(first) === at;

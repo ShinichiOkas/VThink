@@ -118,6 +118,6 @@ VT.Tree = {
       kids[order[i]] = t.kids[order[i]].filter(shown);
       order.push.apply(order, kids[order[i]]);
     }
-    return VT.Layout.rings({ order: order, kids: kids, depth: t.depth }, byId, t.root, { sep: G + 2, pad: function (id) { return t.depth[id] === 1 ? G * 3 : kids[id].length ? G : 0; } });
+    return VT.Layout.rings({ order: order, kids: kids, depth: t.depth }, byId, t.root, { sep: G + 2, outward: true, pad: function (id) { return t.depth[id] === 1 ? G * 3 : kids[id].length ? G : 0; } });
   }
 };
