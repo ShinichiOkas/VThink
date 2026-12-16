@@ -27,7 +27,7 @@ VT.installMenus = function (app) {
   // ---------- item builders ----------
   function centerOfParent(id) { // item "親グループの中心にする" when the parent is a mind map / tree
     var N = nodes(), n = N[id], p = n && N[n.parent];
-    if (!p || p.type !== 'group' || !G.isLive(p)) return null;
+    if (!p || p.type !== 'group' || !G.isLive(p) || VT.GroupKinds.of(p)) return null;
     var a = p.layout.active;
     if (a !== 'radial' && a !== 'tree') return null;
     var dir = (p.layout.tree && p.layout.tree.direction) || 'right';

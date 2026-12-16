@@ -161,7 +161,7 @@ VT.Model.prototype.dropLooseEdges = function () {
 VT.Model.ANIM_MS = 200;
 VT.Model.prototype.animate = function () {
   var nodes = this.doc.nodes, now = performance.now(), id, sig = {};
-  for (id in nodes) if (nodes[id].type === 'group') sig[id] = JSON.stringify(nodes[id].layout || null);
+  for (id in nodes) if (nodes[id].type === 'group') sig[id] = JSON.stringify([nodes[id].layout || null, nodes[id].arr || null]); // arr: the arrangement of a derived group (groupkinds.js)
   var sigStr = JSON.stringify(Object.keys(sig).sort().map(function (k) { return [k, sig[k]]; }));
   var changed = this.layoutSig !== undefined && this.layoutSig !== sigStr;
   this.layoutSig = sigStr;

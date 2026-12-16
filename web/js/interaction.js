@@ -524,6 +524,7 @@ VT.Interaction.prototype.onKeyDown = function (e) {
   if (mod && ((z && e.shiftKey) || y)) { e.preventDefault(); app.redo(); return; }
   if (e.key === 'Escape' && this.mode) { e.preventDefault(); this.cancel(); return; } // every drag: put back what it changed
   app.history.mark(); // one key press = one undo step
+  if (app.groupKinds.key(e)) return; // inside a derived group (a mind map: Tab, Enter, arrows ...)
   if (mod && e.code === 'KeyA') { e.preventDefault(); app.selectAll(); return; }
   // groups and avatars (stage 3); e.code so Shift does not change the key
   if (mod && e.code === 'KeyG') { e.preventDefault(); if (e.shiftKey) app.ungroupSelection(); else app.groupSelection(); return; }

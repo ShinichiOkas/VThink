@@ -87,7 +87,21 @@ VT.Groups = {
       var ks = kids[nid] || [], i;
       // a manual-size frame: the outline is the stored rectangle whatever is inside
       var fixedRect = n.fixed ? { x: +n.sx || 0, y: +n.sy || 0, w: n.w > 0 ? +n.w : 120, h: n.h > 0 ? +n.h : 80 } : null;
-      var spec = layoutSpec(n);
+      var own = VT.Kinds.get(n).arrange, spec = own ? null : layoutSpec(n);
+      if (own && ks.length) { // a derived group places its members itself (groupkinds.js); its own x / y is the point (ax, ay) of the arrangement
+        var boxes = ks.map(function (k) { var b = rectOf(k); return { id: k, x: b.x, y: b.y, w: b.w, h: b.h }; });
+        var made = own(nodes, nid, boxes), gx = (+n.sx || 0) - made.ax, gy = (+n.sy || 0) - made.ay;
+        boxes.forEach(function (b) {
+          var at = made.pos[b.id];
+          if (!at || (excluded && excluded[b.id] && !excluded[nid])) return; // dragged by this client: follows the pointer
+          if (nodes[b.id].type === 'group') {
+            translate(b.id, gx + at.x - b.x, gy + at.y - b.y);
+            rects[b.id] = { x: gx + at.x, y: gy + at.y, w: b.w, h: b.h };
+          } else pos[b.id] = { x: gx + at.x, y: gy + at.y };
+        });
+        rects[nid] = { x: gx - G.PAD, y: gy - G.PAD - G.TITLE_H, w: made.w + G.PAD * 2, h: made.h + G.PAD * 2 + G.TITLE_H };
+        return rects[nid];
+      }
       if (spec && ks.length) {
         var items = [], natural = {};
         for (i = 0; i < ks.length; i++) {
@@ -160,6 +174,8 @@ VT.Groups = {
         nd.x = r1.x; nd.y = r1.y; nd.w = r1.w; nd.h = r1.h;
         nd.layoutActive = (nd.layout && nd.layout.active) || 'free';
         nd.layoutName = VT.Layout.nameOf(nd.layout);
+        var dk = VT.Kinds.get(nd);
+        if (dk.arrange) { nd.layoutActive = dk.name; nd.layoutName = dk.arrangeName ? dk.arrangeName(nd) : dk.label; }
         if (role[id]) nd.layoutRole = role[id]; // a group can be the center / root of its parent's layout
         out[id] = r1;
       } else {
@@ -171,7 +187,7 @@ VT.Groups = {
   },
 
   // A group whose children are placed by a layout rule (not free).
-  isLive: function (g) { return !!(g && g.type === 'group' && g.layout && g.layout.active && g.layout.active !== 'free'); },
+  isLive: function (g) { return !!(g && g.type === 'group' && ((g.layout && g.layout.active && g.layout.active !== 'free') || VT.Kinds.get(g).arrange)); },
 
   childrenOf: function (nodes, gid) {
     var r = [];
@@ -376,7 +392,9 @@ VT.installGroups = function (app) {
   // lock of the first one that stayed (null when none).
   app.deleteSelection = function () {
     var N = nodes(), ids = app.selectedNodeIds(), eids = app.sel.edgeIds(), gone = {}, order = [], who = null;
-    var removed = 0, kept = 0;
+    var removed = 0, kept = 0, plan = app.groupKinds ? app.groupKinds.removal(ids) : { ids: ids }; // a derived group may take more along (a topic's branch) or keep one
+    ids = plan.ids;
+    if (plan.why) app.toast(plan.why);
     ids.forEach(function (id) {
       var held = app.presence.holderOf(id, { inside: true });
       if (held) { who = who || held; kept++; return; }
@@ -395,6 +413,7 @@ VT.installGroups = function (app) {
     ops = ops.concat(pruneOps(order));
     if (ops.length) app.model.apply({ type: 'batch', ops: ops });
     app.sel.clear();
+    if (plan.next && nodes()[plan.next]) app.sel.only('node', plan.next);
     app.requestRender();
     return { removed: removed, kept: kept, who: who };
   };

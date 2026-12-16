@@ -269,6 +269,7 @@ VT.View.prototype.renderGroups = function (model, ui, cam) {
       g._mark = null;
       g._rzwrap = this.el('g', { 'class': 'rz-wrap' }, g);                           // 10 corner handles of a manual-size frame (VT.Resize, kinds.js)
       g._rzwrap._mark = null;
+      g._deco = this.el('g', { 'class': 'group-deco' }, g);                          // 11 what a derived group draws under its members (groupkinds.js)
       this.groupEls[gid] = g;
     }
     // keep depth order, but never re-insert an element that is already in place (that would
@@ -285,6 +286,8 @@ VT.View.prototype.renderGroups = function (model, ui, cam) {
     if (ui.dropGroupId === gid) cls += ' drop-target';
     if (ui.dropTargetId === gid) cls += ' link-target';
     if (n.layoutRole) cls += ' layout-center'; // a line is being dropped on this group
+    var dk = VT.GroupKinds.of(n);
+    if (dk) g.setAttribute('data-gkind', dk.name); else g.removeAttribute('data-gkind');
     if (n.imgg) cls += ' imggroup'; // a picture that is also a group (imagegroup.js): no title strip, the picture is its face
     g.setAttribute('class', cls);
     var tip = lk ? lk.name + ' さんが' + (lk.kind === 'edit' ? '編集中' : '移動中') + '（操作できません）' : '';
@@ -328,6 +331,8 @@ VT.View.prototype.renderGroups = function (model, ui, cam) {
     tb.setAttribute('x', bx); tb.setAttribute('y', n.y); tb.setAttribute('width', tw); tb.setAttribute('height', TH);
     tt.setAttribute('x', bx + 10); tt.setAttribute('y', n.y + TH - 7);
     tag.setAttribute('x', bx + tw0 - 6); tag.setAttribute('y', n.y + TH - 7);
+    if (dk && dk.draw) dk.draw(this, g._deco, { app: VT.app, gid: gid, g: n, N: nodes, id: null, ids: [] }, ui, cam);
+    else while (g._deco.firstChild) g._deco.removeChild(g._deco.firstChild);
   }
   for (var oid in this.groupEls) {
     if (!seen[oid]) { this.layerGroups.removeChild(this.groupEls[oid]); delete this.groupEls[oid]; }

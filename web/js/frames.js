@@ -26,7 +26,7 @@ VT.Frames = {
   // turns it manual at the rectangle it is drawn with (interaction.js startResize) - except inside a mind map / tree / grid group,
   // where the layout draws it away from any rectangle of its own (same limit as 枠のサイズを固定, see app.frameFixReason).
   resizable: function (nodes, n) {
-    if (!n || n.type !== 'group') return false;
+    if (!n || n.type !== 'group' || VT.Kinds.get(n).arrange) return false; // a derived group has the size of what it arranges
     if (n.fixed) return true;
     return !VT.Groups.ancestors(nodes, n.id).some(function (a) { return VT.Groups.isLive(nodes[a]); });
   }

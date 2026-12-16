@@ -15,9 +15,9 @@ VT.installLayouts = function (app) {
   function context() {
     var N = nodes(), ids = app.selectedNodeIds().sort();
     if (!ids.length) return null;
-    if (ids.length === 1 && N[ids[0]].type === 'group') return N[ids[0]].imgg ? null : { gid: ids[0], kids: [] }; // an image group has no layout (imagegroup.js)
+    if (ids.length === 1 && N[ids[0]].type === 'group') return N[ids[0]].imgg || VT.GroupKinds.of(N[ids[0]]) ? null : { gid: ids[0], kids: [] }; // an image group has no layout (imagegroup.js), a derived group its own (groupkinds.js)
     var par = N[ids[0]].parent;
-    if (!par || par === 'root' || (N[par] && N[par].imgg)) return null;
+    if (!par || par === 'root' || (N[par] && (N[par].imgg || VT.GroupKinds.of(N[par])))) return null;
     for (var i = 1; i < ids.length; i++) if (N[ids[i]].parent !== par) return null;
     return { gid: par, kids: ids };
   }
@@ -39,7 +39,7 @@ VT.installLayouts = function (app) {
   // transaction, so one Ctrl+Z brings the live layout back.
   app.setGroupLayout = function (gid, kind, dir, centerId) {
     var N = nodes(), g = N[gid];
-    if (!g || g.type !== 'group') return false;
+    if (!g || g.type !== 'group' || VT.GroupKinds.of(g)) return false;
     if (app.deniedByLock(gid)) return false;
     app.editor.commit();
     app.history.mark(); // one switch = one Ctrl+Z step

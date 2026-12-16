@@ -1,0 +1,123 @@
+// Derived groups: a group with a behaviour of its own INSIDE it (a mind map; an org chart could be the next one).
+//
+// A derived group is an ordinary group in the sheet: type 'group' with `gkind: '<name>'`. So everything that works on a group
+// (moving it, lines to it, locks, undo, saving, copying, frames around it) works on it unchanged, and a VThink that does not
+// know the kind shows a plain group with the same boxes. What is special comes from its KIND, which inherits the kind 'group'
+// (kinds.js: VT.Kinds.get(node) gives the derived kind for such a node):
+//
+//   VT.GroupKinds.define('orgchart', { label: '組織図', create: function (app, wp) {...}, arrange: function (N, gid, items) {...}, ... });
+//
+// The common code asks the kind at the places below and nowhere else; a new derived group is one new file (and its line in
+// index.html). Each hook is optional; `c` = {app, gid, g (the group's node), N (all nodes), id (the one member it is about, or null), ids}.
+//   label, tip, glyph(svg, el)  the palette button (no `create` = no button);   create(app, wp) puts one on the sheet
+//   arrange(N, gid, items)      where the members go: {pos: {id: {x, y}}, w, h, ax, ay}. items [{id, w, h}]; (ax, ay) = the point of the
+//                               arrangement that sits on the group's own stored x / y. It may also set on the mirror nodes:
+//                               `face` {bg, bcolor, bwidth, rx, ...} (the look of a member that has none of its own)
+//   arrangeName(g)              the word in the title tag
+//   draw(view, layer, c, ui, cam)    decoration in world coordinates under the members (branches ...), on every draw
+//   key(c, e) -> handled        a key while one or more members (c.ids) are selected
+//   editKey(c, e, editor) -> handled   a key while member c.id is being typed into (never during an IME conversion)
+//   typeToEdit                  true: typing on a selected member replaces its text (also with the IME)
+//   bar(c) -> [{key, label, title, on, act}]    buttons over the title while the group or a member is selected
+//   removal(c, ids) -> {ids, keep, why, next}   what goes when members `ids` are deleted, what stays and why, what is selected then
+var VT = window.VT || (window.VT = {});
+
+VT.GroupKinds = {
+  define: function (name, spec) {
+    spec.parent = spec.parent || 'group';
+    spec.groupKind = true;
+    spec.creatable = false; // made by its own `create`, not as a single box
+    return VT.Kinds.define(name, spec);
+  },
+  names: function () { return VT.Kinds.names().filter(function (k) { return VT.Kinds.get(k).groupKind; }); },
+  // the kind of a derived group, or null (a plain group, any other box)
+  of: function (n) { var k = n && n.type === 'group' ? VT.Kinds.get(n) : null; return k && k.groupKind ? k : null; },
+  // {kind, gid, g, id} of the derived group that box `id` is a member of, or null
+  around: function (N, id) {
+    var p = N[id] && N[id].parent, k = p && p !== 'root' ? this.of(N[p]) : null;
+    return k ? { kind: k, gid: p, g: N[p], id: id } : null;
+  }
+};
+
+VT.installGroupKinds = function (app) {
+  var GK = VT.GroupKinds;
+  function nodes() { return app.model.doc.nodes; }
+  function ctx(gid, id, ids) { var N = nodes(); return { app: app, gid: gid, g: N[gid], N: N, id: id || null, ids: ids || (id ? [id] : []) }; }
+
+  // the derived group all selected boxes are members of: {kind, c} or null
+  function selected() {
+    var ids = app.selectedNodeIds(), a = ids.length ? GK.around(nodes(), ids[0]) : null;
+    if (!a || ids.some(function (i) { return nodes()[i].parent !== a.gid; })) return null;
+    return { kind: a.kind, c: ctx(a.gid, ids.length === 1 ? ids[0] : null, ids) };
+  }
+
+  app.groupKinds = {
+    ctx: ctx,
+    selected: selected,
+    // interaction.js: a key with no editor open and no drag going
+    key: function (e) {
+      var s = selected();
+      return !!(s && s.kind.key && !app.sel.edgeIds().length && s.kind.key(s.c, e));
+    },
+    // editor.js: a key while a box is typed into
+    editKey: function (ed, e) {
+      var a = ed.nodeId && GK.around(nodes(), ed.nodeId);
+      return !!(a && a.kind.editKey && a.kind.editKey(ctx(a.gid, a.id), e, ed));
+    },
+    // groups.js deleteSelection: {ids, keep, why, next} for the selected boxes `ids`
+    removal: function (ids) {
+      var N = nodes(), by = {}, out = { ids: [], keep: [], why: null, next: null };
+      ids.forEach(function (id) {
+        var a = GK.around(N, id);
+        if (a && a.kind.removal && ids.indexOf(a.gid) < 0) (by[a.gid] = by[a.gid] || { kind: a.kind, ids: [] }).ids.push(id);
+        else out.ids.push(id);
+      });
+      Object.keys(by).forEach(function (gid) {
+        var r = by[gid].kind.removal(ctx(gid, null, by[gid].ids), by[gid].ids);
+        out.ids = out.ids.concat(r.ids); out.keep = out.keep.concat(r.keep || []);
+        out.why = out.why || r.why || null; out.next = r.next || out.next;
+      });
+      return out;
+    }
+  };
+
+  // ---------- the buttons over the title ----------
+  var bar = document.createElement('div'), shown = '';
+  bar.id = 'gk-bar';
+  bar.className = 'layout-bar';
+  bar.style.display = 'none';
+  bar.addEventListener('mousedown', function (e) { e.preventDefault(); }); // keep the focus / selection
+  bar.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+  document.body.appendChild(bar);
+  function updateBar() {
+    var ids = app.selectedNodeIds(), one = ids.length === 1 ? GK.of(nodes()[ids[0]]) : null, s = one ? { kind: one, c: ctx(ids[0]) } : selected();
+    var list = s && s.kind.bar && !app.editor.isEditing() && !(app.interaction && app.interaction.mode) ? s.kind.bar(s.c) : null;
+    if (!list || !list.length) { bar.style.display = 'none'; return; }
+    var sig = JSON.stringify([s.c.gid, list.map(function (b) { return [b.key, b.label, !!b.on]; })]);
+    if (sig !== shown) {
+      shown = sig;
+      while (bar.firstChild) bar.removeChild(bar.firstChild);
+      list.forEach(function (b) {
+        var el = document.createElement('button');
+        el.type = 'button'; el.tabIndex = -1; el.textContent = b.label; el.title = b.title || '';
+        el.setAttribute('data-key', b.key);
+        if (b.on) el.className = 'active';
+        el.addEventListener('click', function () { app.history.mark(); b.act(); });
+        bar.appendChild(el);
+      });
+      bar.setAttribute('data-group-id', s.c.gid);
+    }
+    bar.style.display = 'flex';
+    var g = s.c.g, cam = app.camera, y = cam.y + g.y * cam.k - bar.offsetHeight - 4;
+    if (y < 46) y = cam.y + g.y * cam.k + VT.Groups.TITLE_H * cam.k + 4;
+    bar.style.left = Math.max(4, cam.x + g.x * cam.k) + 'px';
+    bar.style.top = y + 'px';
+  }
+
+  app.afterRender(function () {
+    updateBar();
+    if (app.editor.isEditing()) return;
+    var s = selected(); // typing on a selected member writes into it (editor.js standBy)
+    app.editor.standBy(s && s.c.id && s.kind.typeToEdit && !app.sel.edgeIds().length ? s.c.id : null);
+  });
+};

@@ -94,6 +94,14 @@ VT.ToolPalette = (function () {
     });
     out.push({ key: 'table', label: '表', tip: '表（3行×3列）を置く（押してから、置きたい所をクリック。Shift+クリックで続けて置く）', glyph: function () { return extraGlyph('table'); } });
     out.push({ key: 'frame', label: '枠', tip: '枠を描く（押してから、空白をドラッグ。クリックだけなら標準の大きさ）', glyph: function () { return extraGlyph('frame'); } });
+    VT.GroupKinds.names().forEach(function (name) { // derived groups (groupkinds.js): a mind map ...
+      var k = VT.Kinds.get(name);
+      if (k.create) out.push({ key: 'kind-' + name, kind: name, label: k.label, tip: k.tip || k.label + 'を置く（押してから、置きたい所をクリック）', glyph: function () {
+        var s = svgEl('svg', { viewBox: '0 0 28 20', 'class': 'tp-glyph', width: 28, height: 20 });
+        if (k.glyph) k.glyph(s, svgEl);
+        return s;
+      } });
+    });
     P.custom.forEach(function (c) { out.push(c); });
     out.push({ key: 'link', label: '線', tip: '線を引く（押してから、元の箱か線をクリック→つなぐ先の箱か線をクリック。空白なら新しい箱）', glyph: function () { return extraGlyph('link'); } });
     out.push({ key: 'icons', label: 'アイコン', tip: 'アイコンのパレットを開く／閉じる（クリックで置く・ドラッグで好きな位置へ）', glyph: function () { return extraGlyph('icons'); } });
@@ -210,7 +218,8 @@ VT.ToolPalette = (function () {
       return;
     }
     if (!p.sticky) P.cancel(true);
-    if (p.kind) {
+    if (p.kind && VT.Kinds.get(p.kind).groupKind) VT.Kinds.get(p.kind).create(a, wp);
+    else if (p.kind) {
       var id = a.createNodeAt(wp.x, wp.y, undefined, p.kind);
       a.editor.begin(id, true);
     } else if (p.tool === 'table') {

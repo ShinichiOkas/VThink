@@ -15,7 +15,13 @@ VT.Editor = function (app, textarea) {
   var self = this;
   textarea.addEventListener('input', function () { self.onInput(); });
   textarea.addEventListener('keydown', function (e) { self.onKeyDown(e); });
-  textarea.addEventListener('blur', function () { self.commit(); });
+  textarea.addEventListener('blur', function () { self.commit(); if (self.wait) self.standBy(null); });
+  textarea.addEventListener('compositionstart', function () { if (self.wait && !self.isEditing()) self.startTyping(); });
+  ['copy', 'cut', 'paste'].forEach(function (type) { // standing by: these belong to the sheet (clipboard.js)
+    textarea.addEventListener(type, function (e) {
+      if (self.wait && !self.isEditing()) self.passOn(e, new ClipboardEvent(type, { clipboardData: e.clipboardData, bubbles: true, cancelable: true }));
+    });
+  });
   // keep canvas interactions from firing while the pointer is on the editor
   textarea.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
   textarea.addEventListener('wheel', function (e) { e.stopPropagation(); });
@@ -60,7 +66,10 @@ VT.Editor.prototype.warnOffline = function () {
 };
 
 // field: which content key to edit (a class node has 'text' = name, 'props', 'ops'); default the main text
-VT.Editor.prototype.begin = function (nodeId, isNew, field) {
+// opts: now = take the focus at once: keys pressed right after this land in the editor (a key made the box);
+//       replace = start empty: what is typed replaces the text (it comes back when nothing was typed)
+VT.Editor.prototype.begin = function (nodeId, isNew, field, opts) {
+  opts = opts || {};
   var n0 = this.app.model.node(nodeId), k0 = n0 && VT.Kinds.get(n0);
   if (k0 && k0.beforeEdit && k0.beforeEdit(this.app, n0)) return; // the kind opens it its own way (imagegroup.js)
   if (this.isEditing()) this.commit();
@@ -76,19 +85,65 @@ VT.Editor.prototype.begin = function (nodeId, isNew, field) {
   this.isNew = !!isNew;
   this.field = field && VT.Kinds.fieldsOf(n).indexOf(field) >= 0 && !kind.composite ? field : 'text';
   this.app.ui.editingId = nodeId;
-  this.ta.value = this.field === 'text' ? this.app.model.textOf(nodeId) : VT.Kinds.getField(this.app.model, n, this.field);
+  this.wait = null; // no longer standing by (standBy)
+  this.ta.classList.remove('standby');
+  this.before = opts.replace ? this.app.model.textOf(nodeId) : null;
+  if (opts.replace) { if (this.ta.value) this.ta.value = ''; } // an empty one is left alone: an IME conversion may be running in it
+  else this.ta.value = this.field === 'text' ? this.app.model.textOf(nodeId) : VT.Kinds.getField(this.app.model, n, this.field);
   this.ta.style.display = 'block';
   this.position();
   this.app.requestRender();
   var ta = this.ta, self = this;
-  setTimeout(function () {
+  function focus() {
     if (self.nodeId !== nodeId) return; // already committed (a quick next click)
-    ta.focus();
+    if (document.activeElement !== ta) ta.focus();
+    if (opts.replace) return;
     // a new box (or one still called "no name"): the whole text is selected, so typing replaces it
     if (isNew || ta.value === VT.DEFAULT_TEXT || ta.value === VT.Kinds.defaultText(n)) ta.setSelectionRange(0, ta.value.length);
     else ta.setSelectionRange(ta.value.length, ta.value.length);
-  }, 0);
+  }
+  if (opts.now || opts.replace) focus(); else setTimeout(focus, 0);
 };
+
+// ---------- typing on a selected box (groupkinds.js `typeToEdit`) ----------
+// The empty, invisible editor has the focus while box `id` is selected, so the first key typed is already in it. It has to be
+// there BEFORE the key: an IME starts a conversion only in a text field that has the focus. Every key that is not text goes on
+// to the sheet as if the focus were there. null = nobody stands by.
+VT.Editor.prototype.standBy = function (id) {
+  if (this.isEditing()) return;
+  var ta = this.ta, ae = document.activeElement;
+  if (id && ae && ae !== ta && ae !== document.body && !this.app.svg.contains(ae)) id = null; // the focus is in a dialog, the title box ...
+  if (!id) {
+    if (!this.wait) return;
+    this.wait = null;
+    ta.classList.remove('standby');
+    ta.style.display = 'none';
+    if (document.activeElement === ta) ta.blur();
+    return;
+  }
+  this.wait = id;
+  var at = VT.toScreen(this.app.camera, this.app.model.node(id)), s = ta.style;
+  ta.classList.add('standby');
+  s.display = 'block';
+  s.left = Math.max(0, Math.min(at.x, window.innerWidth - 60)) + 'px'; // on the screen: the focus must not scroll the page
+  s.top = Math.max(0, Math.min(at.y, window.innerHeight - 60)) + 'px';
+  s.width = '20px'; s.height = '20px';
+  if (document.activeElement !== ta) { ta.value = ''; ta.focus({ preventScroll: true }); }
+};
+VT.Editor.prototype.startTyping = function () { // the first text for the box standing by; false = someone else holds it
+  var id = this.wait;
+  this.app.history.mark();
+  this.begin(id, false, null, { replace: true });
+  return this.nodeId === id;
+};
+VT.Editor.prototype.waitKey = function (e) {
+  var space = e.code === 'Space' && !e.isComposing; // a key of the sheet, also with the IME on
+  if (!space && (e.isComposing || e.keyCode === 229)) { this.startTyping(); return; }
+  if (!space && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) { if (!this.startTyping()) e.preventDefault(); return; }
+  this.passOn(e, new KeyboardEvent('keydown', { key: e.key, code: e.code, keyCode: e.keyCode, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey,
+    metaKey: e.metaKey, repeat: e.repeat, bubbles: true, cancelable: true }));
+};
+VT.Editor.prototype.passOn = function (e, copy) { if (!document.body.dispatchEvent(copy)) e.preventDefault(); };
 
 // ---------- edge labels (spec 3.1, Q5): same textarea, placed on the line's midpoint ----------
 VT.Editor.prototype.beginEdge = function (edgeId) {
@@ -247,7 +302,11 @@ VT.Editor.prototype.onInput = function () {
     this.position();
     return;
   }
-  if (!this.nodeId) return;
+  if (!this.nodeId) { // text that came while standing by without a key (dictation, an emoji panel, a committed word)
+    var typed = this.ta.value;
+    if (!this.wait || !typed.trim() || !this.startTyping()) { this.ta.value = ''; return; }
+    this.ta.value = typed;
+  }
   var model = this.app.model;
   var n = model.node(this.nodeId);
   if (!n) return;
@@ -290,7 +349,9 @@ VT.Editor.prototype.applyText = function (n, text, field) {
 
 VT.Editor.prototype.onKeyDown = function (e) {
   e.stopPropagation(); // global shortcuts (Space, Delete) must not see typing
+  if (this.wait && !this.isEditing()) { this.waitKey(e); return; }
   if (e.isComposing || e.keyCode === 229) return; // IME composition
+  if (this.app.groupKinds.editKey(this, e)) return; // inside a derived group (a mind map: Tab = a child)
   var cell = this.nodeId && VT.Table.parse(this.nodeId);
   if (cell && cell.kind === 'cell' && !this.edgeId) { // spreadsheet-style: Enter = down, Tab = right (Shift+Tab = left), Shift+Enter = new line
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.moveCell(1, 0, false); return; }
@@ -308,7 +369,8 @@ VT.Editor.prototype.onKeyDown = function (e) {
 VT.Editor.prototype.commit = function () {
   if (this.edgeId) { this.commitEdge(); return; }
   if (!this.nodeId) return;
-  var id = this.nodeId, field = this.field;
+  var id = this.nodeId, field = this.field, before = this.before;
+  this.before = null;
   this.nodeId = null;
   this.field = 'text';
   this.isNew = false;
@@ -320,7 +382,7 @@ VT.Editor.prototype.commit = function () {
   if (n && (n.type === 'cell' || n.type === 'table')) { /* a cell / a table name may stay empty */ }
   else if (n && field === 'text' && text.trim() === '') { // never delete on commit: an emptied text goes back to the kind's default
     if (n.type === 'group') this.app.model.apply({ type: 'setText', contentId: n.contentId, text: VT.DEFAULT_TEXT });
-    else this.applyText(n, VT.Kinds.defaultText(n));
+    else this.applyText(n, before || VT.Kinds.defaultText(n));
   }
   if (n) this.app.sel.only('node', id); else this.app.sel.remove('node', id);
   this.app.requestRender();

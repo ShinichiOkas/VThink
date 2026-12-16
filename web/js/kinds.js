@@ -60,7 +60,7 @@ VT.Kinds = {
 
   // The resolved kind of a name / node / node mirror. Unknown / missing -> the base kind.
   get: function (t) {
-    if (t && typeof t === 'object') t = t.type;
+    if (t && typeof t === 'object') t = t.type === 'group' && this.specs[t.gkind] && this.specs[t.gkind].groupKind ? t.gkind : t.type; // a derived group (groupkinds.js)
     t = this.aliases[t] || t;
     if (!this.specs[t]) t = this.BASE;
     var r = this.resolved[t];
@@ -101,7 +101,7 @@ VT.Kinds = {
 
   // Look of a node: the node's own attributes over its kind's (inherited) default look.
   lookOf: function (n) {
-    var look = this.merged(n && n.type, 'look'), out = Object.assign({}, n), k;
+    var look = Object.assign(this.merged(n && n.type, 'look'), n && n.face), out = Object.assign({}, n), k; // face: what the derived group it is in gives its members (groupkinds.js)
     for (k in look) if (out[k] == null) out[k] = look[k];
     return out;
   },

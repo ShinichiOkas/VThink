@@ -100,6 +100,7 @@ html, body {
 .guide { stroke: #e5484d; stroke-width: 1; stroke-dasharray: 4 3; pointer-events: none; }
 
 /* text editor overlay */
+.editor.standby { opacity: 0; pointer-events: none; }
 .editor {
   position: absolute;
   box-sizing: border-box;

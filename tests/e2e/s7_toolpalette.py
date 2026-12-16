@@ -99,7 +99,7 @@ def run():
             check(bb["x"] < 20 and bb["width"] < 80 and bb["height"] > 200, f"a narrow vertical bar at the left edge: {bb}")
             keys = pa.evaluate("() => Array.from(document.querySelectorAll('#tool-palette .tp-btn')).map(b => b.dataset.tool)")
             kinds = pa.evaluate("() => VT.Kinds.names().filter(n => VT.Kinds.get(n).creatable)")
-            want = ["select"] + ["kind-" + k for k in kinds] + ["table", "frame", "draw-line", "draw-polygon", "draw-polyline", "link", "icons"]
+            want = ["select"] + ["kind-" + k for k in kinds] + ["table", "frame", "kind-mindmap", "draw-line", "draw-polygon", "draw-polyline", "link", "icons"]
             check(keys == want, f"buttons = select + every creatable kind {kinds} + table/frame + the drawing tools (直線/多角形/折れ線) + link/icons: {keys}")
             check(len(kinds) >= 7, f"the registry has {len(kinds)} creatable kinds (text, memo, doc, class, pill, chevron, junction ...)")
             tips = pa.evaluate("() => Array.from(document.querySelectorAll('#tool-palette .tp-btn')).map(b => b.title)")
