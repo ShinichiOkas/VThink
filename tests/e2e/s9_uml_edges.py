@@ -17,6 +17,10 @@ Run: .venv\\Scripts\\python tests/e2e/s9_uml_edges.py
 import base64
 import sys
 
+for _s in (sys.stdout, sys.stderr):
+    if hasattr(_s, "reconfigure"):
+        _s.reconfigure(encoding="utf-8", errors="replace")
+
 from host import join, reload
 from lib import OUT, check, session, shot, step, wait_page_saved
 from stage1_smoke import handle_center, node_by_text
