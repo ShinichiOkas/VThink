@@ -175,8 +175,9 @@ html, body {
 @keyframes offline-nudge { 25% { margin-left: -8px; } 75% { margin-left: 8px; } }
 body.has-banner .offline-note { top: 84px; }
 body.view-only .toast { top: 88px; }
-/* what floats over the sheet (bars, menus, dialogs being filled in) waits out of sight and comes back as it was; new parts too */
-body.view-only > *:not(#canvas):not(#toolbar):not(#stale-banner):not(#toast):not(#offline-note):not(#name-dialog):not(#guest-overlay):not(#hover-zoom):not(.tool-palette) { visibility: hidden !important; }
+/* what floats over the sheet (bars, menus, dialogs being filled in) waits out of sight and comes back as it was; new parts too
+   (a part that only shows something, e.g. a larger copy of a small box, has the class view-ok) */
+body.view-only > *:not(#canvas):not(#toolbar):not(#stale-banner):not(#toast):not(#offline-note):not(#name-dialog):not(#guest-overlay):not(.tool-palette):not(.view-ok) { visibility: hidden !important; }
 body.view-only .tool-palette { opacity: 0.4; }
 body.view-only .toolbar button, body.view-only .toolbar #people { opacity: 0.45; }
 body.view-only .tool-palette *, body.view-only .toolbar button, body.view-only .toolbar .chip.me { cursor: not-allowed; }

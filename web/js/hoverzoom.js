@@ -31,9 +31,10 @@ VT.HoverZoom = (function () {
   var MINOR = 'title, .gk-act, .avatar-mark, .badge, .group-layout-tag, .tb-hdr-text, .tb-grip-icon, .placeholder, .cls-hint, .icon-art, .icon-missing-mark, .att-ext, .att-size, .att-gen, .att-thumb-line, .att-guest-mark, .render-failed-mark';
   var STATES = ['selected', 'editing', 'locked', 'drop-target', 'link-target', 'gk-dragged', 'reconnecting'];
   var MAX_TEXTS = 2000;   // text pieces looked at to find the size
+  var FOLLOW_MS = 200;    // the copy follows a change of the sheet at most this often (someone may be dragging; a large table takes 60 ms)
 
   var app = null, host = null, root = null, svg = null, world = null, sheet = null, ruleCount = -1;
-  var timer = 0, raf = 0, at = null;  // at: where the mouse is (client px), null = not on the drawing
+  var timer = 0, later = 0, at = null;  // at: where the mouse is (client px), null = not on the drawing
   var lastCam = '';
   var cur = null;                     // what is shown: {key, kind, id, size, box (world), cam}
 
@@ -89,6 +90,7 @@ VT.HoverZoom = (function () {
   function build() {
     host = document.createElement('div');
     host.id = 'hover-zoom';
+    host.className = 'view-ok'; // also while the server is out of reach (viewonly.js)
     host.style.cssText = 'position:fixed;left:0;top:0;display:none;z-index:36;pointer-events:none;box-sizing:border-box;overflow:hidden;' +
       'background:#f7f7f4;border-radius:8px;box-shadow:0 0 0 1px rgba(60,70,90,.35),0 6px 22px rgba(20,30,50,.35);user-select:none';
     root = host.attachShadow({ mode: 'closed' });
@@ -191,14 +193,14 @@ VT.HoverZoom = (function () {
     hide();
     arm();
   }
-  function changed() { // the sheet changed (also by someone else): what is shown follows, once a frame
-    if (!cur || raf) return;
-    raf = requestAnimationFrame(function () {
-      raf = 0;
+  function changed() { // the sheet changed (also by someone else): what is shown follows
+    if (!cur || later) return;
+    later = setTimeout(function () {
+      later = 0;
       if (!cur || blocked()) return;
       var t = under(document.elementFromPoint(at.x, at.y));
       if (t && t.id === cur.id) show(t); else { hide(); arm(); }
-    });
+    }, FOLLOW_MS);
   }
 
   H.attach = function (a) {

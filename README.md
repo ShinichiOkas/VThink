@@ -82,6 +82,7 @@ start.bat [シート] [--port 5170] [--data-dir <フォルダ>] [--no-open]
 |---|---|
 | 右ドラッグ・中ボタンドラッグ・Space+左ドラッグ | 画面の移動 |
 | ホイール | ズーム（0.1〜5 倍）。表示位置はブラウザにシートごとに残る |
+| 縮小して文字が読めないノードにマウスを止める | そのノードを手前に大きく出す（自分の画面だけ）。離れると消える。クリックやドラッグは下のノードにそのまま効く |
 | 右クリック（動かさずに） | メニュー。中身は空白・箱・複数選択・グループ・線・表などで変わる |
 | 空白をダブルクリック | 箱を作って文字を打つ（文字は既定で `no name`） |
 | クリック／Shift・Ctrl+クリック | 選ぶ／足す・外す |
@@ -362,6 +363,7 @@ $env:PYTHONUTF8 = "1"
 | ノードの種類・文字 | `s6_node_kinds` `s6_richtext` `s7_inner_node` `s7_memo_resize` `ux_node_style` `s6_style` `s6_multi_badge` |
 | 線 | `stage3_edges` `s6_edge_reconnect` `s6_routing` `s6_neworth` `ux_edge_style` `s7_shape_routes` `s9_edge_to_edge` |
 | 枠・グループ・レイアウト | `stage3_groups` `s6_frames` `s7_frame_resize_curve` `stage4_layouts` `s7_mindmap_radial` `ux_menu_groups` `s10_mindmap` |
+| 小さすぎる文字の拡大表示 | `s11_hoverzoom` |
 | 図形・画像・ツールパレット | `s7_shapes` `s7_image_group` `s6_image_resize` `s7_toolpalette` |
 | 表 | `stage5_table` `s7_table_resize` `s7_cell_sync` |
 | アイコン | `s6_icons` `s7_icon_arrows` `s7_icon_emotions` `s7_arrow_stretch` `s7_icon_rotate` `s7_icon_flip` `s7_icon_paths` |
