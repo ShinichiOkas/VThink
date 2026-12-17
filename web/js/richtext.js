@@ -136,13 +136,23 @@ VT.RichText = (function () {
         ln.w += w; ln.size = Math.max(ln.size, size);
       });
     });
-    if (auto && auto.inner <= auto.max) {
+    if (auto && auto.at) maxW = auto.at; // a box of manual width: always at its width
+    else if (auto && auto.inner <= auto.max) {
       var nat = 0, aw = Math.max(20, Math.min(auto.max, auto.inner + WRAP.SLACK));
       lines.forEach(function (ln, idx) { nat = Math.max(nat, ln.w + (idx === 0 ? lead || 0 : 0)); });
       if (nat > aw) maxW = aw;
     }
     if (auto && !maxW && P.plain && !lead && !force) return null; // nothing to break: drawn exactly as before (plain)
-    if (maxW) lines = wrapLines(lines, st, maxW, lead || 0);
+    if (maxW) {
+      var wrapped = wrapLines(lines, st, maxW, lead || 0);
+      // a font wider than on the PC that measured the node gives more rows than its stored height holds: break once more at the
+      // node's whole width (the text may then use the padding) rather than draw rows outside the node. Never on that PC itself.
+      if (auto && auto.room && auto.full > maxW && heightOf(wrapped, st) > auto.room) {
+        var wider = wrapLines(lines, st, auto.full, lead || 0);
+        if (heightOf(wider, st) < heightOf(wrapped, st)) { wrapped = wider; maxW = auto.full; }
+      }
+      lines = wrapped;
+    }
     var total = 0, widest = 0;
     lines.forEach(function (ln, idx) {
       if (idx === 0) ln.w += lead || 0;
@@ -151,6 +161,8 @@ VT.RichText = (function () {
     });
     return { lines: lines, w: widest, h: total, maxW: maxW || null }; // maxW: the width it broke at (null = not wrapped)
   }
+
+  function heightOf(lines, st) { var h = 0; lines.forEach(function (ln) { h += VT.Text.lineHeight(ln.size || st.size); }); return h; }
 
   // Break every laid-out line at `maxW` (the first one has `lead` less room: the in-line badge). The places a line may break are
   // the browser's own (breakPlaces: Japanese between characters but not before 、。）」 or after （「, Latin at blanks and after
@@ -254,16 +266,18 @@ VT.RichText = (function () {
     return typeof k.autoWrap === 'function' ? k.autoWrap(st) : k.autoWrap;
   }
   var PARTS = { cell: 1, row: 1, col: 1 }; // the parts of a table resolve to the box kind but draw / edit their own way
-  // the width a node's text wraps at: a number (kind `wrapWidth(n)`: a memo of manual size; a box whose width the user set), an
-  // automatic wrap {inner, max} (see above), or null = never wraps
+  // the width a node's text wraps at: a number (kind `wrapWidth(n)`: a memo of manual size), {at} (a box whose width the user set),
+  // an automatic wrap {inner, max} (see above), or null = never wraps
   function wrapOf(n, st) {
     var k = n && !PARTS[n.type] ? VT.Kinds.get(n) : null, w = k && k.wrapWidth ? k.wrapWidth(n) : null;
     if (w > 0) return w;
     st = st || VT.Text.styleOf(null);
     var pad = autoPad(k, st);
     if (pad == null) return null;
-    if (n.fixed && k.name === VT.Kinds.BASE) return Math.max(20, n.w - pad * 2); // a box whose width the user set: wraps at that width
-    return { inner: n.w - pad * 2, max: wrapMax(st) };
+    // room / full: the height its rows may take and the widest they may be on a PC whose font is wider (see layout)
+    var more = { room: n.h - 8, full: n.w - 4 };
+    if (n.fixed && k.name === VT.Kinds.BASE) return Object.assign({ at: Math.max(20, n.w - pad * 2) }, more); // a box whose width the user set: wraps at that width
+    return Object.assign({ inner: n.w - pad * 2, max: wrapMax(st) }, more);
   }
 
   var rich = {
