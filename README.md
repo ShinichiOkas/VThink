@@ -151,9 +151,10 @@ start.bat [シート] [--port 5170] [--data-dir <フォルダ>] [--no-open]
 | Ctrl+/ / Ctrl+Alt+/ | たたむ・開く / 全部。付け根の印でも。段ごとは右クリック |
 | ドラッグ | 別のトピックの上で子、兄弟の間でその順に入る。離す前に入る場所が出る。枠の外で切り離し、外の箱を中へ落とすと子 |
 | Ctrl+V / Ctrl+C | 字下げの一覧（Markdown の箇条書きも）が木になる / 下ごとを字下げの一覧でもコピー |
+| 画像の Ctrl+V・ファイルのドロップ | トピックになる。1 つ選んで Ctrl+V ならその子、ほかは近いトピックの子 |
 | 題の上のバー | 「放射状」「右向きツリー」の切り替え |
 
-操作の細かい順は [docs/mindmap-scenario.md](docs/mindmap-scenario.md)。トピックへの画像の貼り込み・囲み・要約は未実装。
+操作の細かい順は [docs/mindmap-scenario.md](docs/mindmap-scenario.md)。トピックの文字の箱の中への画像の貼り込み・囲み・要約は未実装。
 
 ### 表
 
@@ -180,7 +181,7 @@ start.bat [シート] [--port 5170] [--data-dir <フォルダ>] [--no-open]
 
 ### 画像
 
-- png / jpeg / gif / webp をドロップ・Ctrl+V・「画像・ファイル…」で置くと画像ノード（長辺 320 まで縮める）
+- png / jpeg / gif / webp をドロップ・Ctrl+V・「画像・ファイル…」で置くと画像ノード（長辺 320・見えている範囲の 8 割まで縮める）。Ctrl+V はマウスの位置、図の外なら画面の中央
 - 四隅で大きさを変える（縦横比を保つ。Shift で自由）。ダブルクリックで新しいタブに原寸を開く
 - 「✎ 注釈を書き込む」ボタン（または右クリック「注釈を書き込む（画像をグループにする）」）で画像をグループにして、上に直線・多角形などの印を描ける。印は画像の拡大縮小に付いてくる。「注釈の書き込みをやめる（画像に戻す）」か Ctrl+Shift+G で戻す
 
@@ -365,7 +366,7 @@ $env:PYTHONUTF8 = "1"
 | 表 | `stage5_table` `s7_table_resize` `s7_cell_sync` |
 | アイコン | `s6_icons` `s7_icon_arrows` `s7_icon_emotions` `s7_arrow_stretch` `s7_icon_rotate` `s7_icon_flip` `s7_icon_paths` |
 | 添付・サムネイル・文書・リンク | `stage3_attachments` `s7_file_resize` `s7_svg_thumb` `s7_thumbs` `s7_docview` `s7_linknode` |
-| コピー・貼り付け | `s7_clipboard` `s7_paste_rules` `s7_clip_png` |
+| コピー・貼り付け | `s7_clipboard` `s7_paste_rules` `s7_clip_png` `s11_paste_image` |
 | 保存・シート・控え | `s7_saveload` `s7_sheets` `s8_snapshots` `s8_corrupt_sheet` `s8_sheet_case` |
 | 共有・ゲスト | `s6_invite` `s7_guest_files` `s7_guest_save` `s7_clipboard_guest`（ほかの試験にもゲストの経路を含むものがある） |
 | サーバの守り | `s8_bad_url` |

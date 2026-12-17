@@ -19,11 +19,13 @@
 | --- | --- |
 | ファイルをキャンバスにドロップ | 1 ファイル = 1 ノード。落とした点を中心に、2 個目から 24 px ずつ斜めにずらす。1 ファイル = Ctrl+Z 1 回。 |
 | ツールバーの添付ボタン／右クリック「画像・ファイルを追加…」 | ファイル選択。ボタンは画面の中央、メニューは右クリックした位置。 |
-| Ctrl+V（画像・ファイルがクリップボードにある） | 同じく添付。置き場所はキャンバス上で最後にマウスがあった位置（無ければ画面の中央）。 |
-| png / jpeg / gif / webp | **画像ノード**（絵そのもの。長辺 320 まで縮める。拡大しない。四隅で大きさを変えられる・縦横比を保つ）。 |
+| Ctrl+V（画像・ファイルがクリップボードにある） | 同じく添付。中心がマウスの位置（マウスがキャンバスの外なら画面の中央）。 |
+| マインドマップの枠の中へドロップ・Ctrl+V | トピックになる（近いトピックの子）。トピックを 1 つ選んで Ctrl+V なら、マウスの位置によらずその子。ふつうのグループの上では最上位のまま（groupkinds.js `place`、試験 s11_paste_image）。 |
+| png / jpeg / gif / webp | **画像ノード**（絵そのもの。長辺 320・見えている範囲の 8 割まで縮める。縦横比は元のまま。短辺が 24 に満たない小さい絵だけ、つかめる大きさに広げる。四隅で大きさを変えられる・縦横比を保つ）。 |
 | それ以外 | **ファイルノード**。サムネイルが見込める種類は 220×170 のカード、md/html は 380×440 の文書表示、それ以外は 1 行（アイコン＋名前＋大きさ。幅 180〜320・高さ 52）。どのファイルノードも四隅で大きさを変えられる（縦横比は自由。最小 120×44、文書表示は 160×120）。高さ 90 以上はカード、未満は 1 行になる。カードの絵は縦横比を保って枠に収まり、テキストの先頭行は既定より大きい枠では文字も大きくなる。右クリック「元の大きさに戻す」で新しく置いたときの大きさに戻る（文書表示を除く）。試験 s7_file_resize。 |
 | 画像をダブルクリック | 新しいタブで開く。ファイルはダブルクリックでダウンロード（元の名前）。 |
 | 上限を超える | 「大きすぎて貼れません（上限 50 MB）」のトースト。何も足さない。 |
+| サーバから答えが無い | 「送れませんでした（VThink のサーバにつながっていません。…）」のトースト。何も足さない（attachments.js `uploadError`）。 |
 
 **データ**
 - 中身（content）: `{kind:'image'|'file', hash, name, mime, size, w, h}`（w・h は絵の元の大きさ）。ノード: `type:'image'|'file'`、x・y・w・h。
@@ -136,10 +138,10 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 
 | 順 | 条件 | 結果 | 場所 |
 | --- | --- | --- | --- |
-| 0 | 入力中・編集欄 | ブラウザ標準 | clipboard.js:281-291, attachments.js:270-272 |
+| 0 | 入力中・編集欄 | ブラウザ標準。画像だけのときは「文字の入力中は画像を貼れません…」のトースト | clipboard.js:281-291, attachments.js（paste） |
 | 1 | text/plain が `vthink-clip:` で始まる | VThink の箱（左上をポインタ） | clipboard.js:413-415 |
 | 2 | text/html に `data-vthink-clip` | VThink の箱（表＋他の箱） | clipboard.js:416-419 |
-| 3 | text/html に `<table>` があり、本文が表だけ、または text/plain が表（下の規則） | 表の規則（2 列以上・全行同じ列数）に合えば**表**（結合セルは空で埋める。左上をポインタ）。合わなければ（1 セル・1 列・ぎざぎざ）**文字**として 8〜10 へ（セルの絵は貼らない） | clipboard.js（parseHtmlTable・paste） |
+| 3 | text/html に `<table>` があり、本文が表だけ、または text/plain が表（下の規則） | 表の規則（2 列以上・全行同じ列数）に合えば**表**（結合セルは空で埋める。左上をポインタ）。合わなければ（1 セル・1 列・ぎざぎざ）**文字**として 8〜10 へ（セルの絵は貼らない）。表に文字が 1 つも無く、text/plain も無く、画像があるときは 7 へ | clipboard.js（parseHtmlTable・paste） |
 | 4 | text/plain がこのタブの直前の表コピーの TSV と同じ（コピーの PNG がファイルとして一緒にあってもよい） | VThink の箱（元の表に戻す） | clipboard.js:423-425 |
 | 5 | text/plain もファイルも無く、メモリにコピーがある | メモリのコピー | clipboard.js:426-428 |
 | 6 | text/plain が表の規則に合う（2 列以上・全行同じ列数。`VT.Table.isGrid`） | **表**（ファイルより優先＝Excel の絵は捨てる） | attachments.js → table.js parseTSV |
@@ -294,6 +296,7 @@ Office の安全策（`tools/office-thumb.ps1`・`server/thumbs.js`）: 読み�
 | 壊れた hash の添付（「壊れたファイル」） | web/js/attachments.js（`okHash` `renderBroken`）; web/js/thumbs.js（`loadOffice`） | s8_bad_url.py |
 | ゲストが上げたファイル（ダウンロードへの写し・Office の止め） | server/guestfiles.js（`noteUpload`・`onDocUpdate`・`noteCopied`）; server/sheets.js（copy-blobs の `onBlobsCopied`）; server/thumbs.js（`officeAllowed`）; server/main.js（`handleBlobHost` / `handleBlobGuest`）; web/js/guestfiles.js | s7_guest_files.py; s7_guest_icon_download.py; s7_guest_sheetcopy_download.py |
 | PNG のコピー・「画像としてコピー（PNG）」 | web/js/clipimage.js; web/js/clipboard.js（`copyImage`・`decorate`） | s7_clip_png.py; s7_clipboard_guest.py |
+| 画像の Ctrl+V（位置・大きさ・マインドマップの中・貼れない理由） | web/js/attachments.js（`imageBox` `uploadError` paste）; web/js/groupkinds.js（`place`） | s11_paste_image.py |
 | 貼り付けの表の規則 | web/js/table.js（`isGrid` `parseTSV`）; web/js/clipboard.js | s7_paste_rules.py |
 | ゲストの JSON 保存（添付をすべて同梱）・参照のみの添付の取り寄せ | web/js/saveload.js（`EMBED_ALL`・`uploadAttachments`） | s7_guest_save.py |
 | 取り込みアイコンの運搬（中身の `icon`） | web/js/saveload.js（`iconHash`）; web/js/clipboard.js | s7_icon_paths.py |
