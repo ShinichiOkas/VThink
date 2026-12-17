@@ -8,14 +8,15 @@ Real mouse, real keys; what is checked is what the page draws (the <tspan> rows 
   2. MANUAL  the width of a box set by hand (corner handle): it wraps at that width, its height is its text's; Bob, reload,
              undo / redo, typing more, 「自動サイズに戻す」.
   3. OLD     a box saved before (wider than the limit, its text on one line) is drawn as before and is never written to.
-  4. MAP     long topics in a mind map wrap too and the map is arranged with their new size (no overlaps, no crossings).
+  4. MAP     long topics in a mind map wrap too (a line break typed in a topic stays) and the map is arranged with their new
+             size (no overlaps, no crossings).
+  5. FONT    a PC whose font is a little wider draws the same number of rows; a short box stays on one row.
 
 Run: .venv\\Scripts\\python tests/e2e/s12_text_wrap.py [section ...]     (free port + temp data dir)
 Screenshots: tests/e2e/out/s12wrap_*.png
 """
 import json
 import sys
-import tempfile
 from pathlib import Path
 
 for _s in (sys.stdout, sys.stderr):  # Japanese messages on a cp932 console
@@ -169,6 +170,14 @@ def sec_box(s):
         for t in ("ja", "en"):
             e = editor_rows(pa, ids[t])
             check(e["rows"] == r[t], f"zoom {k}, editing {t}: the same rows")
+        b = screen_box(pa, ids["ja"])
+        pa.mouse.dblclick(b["cx"], b["cy"])
+        editing(pa)
+        ta = pa.evaluate("() => { const r = document.getElementById('editor').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; }")
+        check(all(abs(ta[c] - b[c]) <= 1.5 for c in ("x", "y", "w", "h")), f"zoom {k}: the (scaled) editor lies exactly on the box: {ta} vs {b}")
+        shot(pa, f"1_editing_zoom{k}")
+        pa.keyboard.press("Escape")
+        editing(pa, False)
     camera(pa, 0, 0, 1)
     e = editor_rows(pa, ids["short"])
     check(not e["wrapping"] and e["rows"] == [TEXTS["short"]], "the short box: the editor as before (no wrapping)")
@@ -230,7 +239,8 @@ def sec_box(s):
     pa.mouse.move(1400, 900)
 
     step("saved to a file and opened again on another sheet: the same rows and sizes")
-    work = Path(tempfile.mkdtemp(prefix="vthink-s12-"))
+    work = Path(s.tmp) / "files"
+    work.mkdir(exist_ok=True)
     with pa.expect_download() as d:
         pa.click("#btn-file")
         pa.wait_for_selector(".ctx-root", state="visible")
@@ -350,6 +360,38 @@ def sec_manual(s):
     pa.wait_for_function("n => Object.keys(VT.app.model.doc.nodes).length === n", arg=count)
     pa.mouse.click(1400, 900)
 
+    step("the PNG put on the clipboard by Ctrl+C shows the same rows")
+    b = screen_box(pa, nid)
+    pa.mouse.click(b["cx"], b["cy"])
+    pa.evaluate("() => { VT.app.clipboard.lastImage = null; }")  # the earlier copy's
+    pa.keyboard.press("Control+c")
+    pa.wait_for_function("() => VT.app.clipboard.lastImage && VT.app.clipboard.lastImage.kind === 'copy'", timeout=30000)
+    png = None
+    for _ in range(10):
+        try:
+            png = pa.evaluate("""async () => { const it = (await navigator.clipboard.read())[0]; if (!it.types.includes('image/png')) return null;
+                const b = await it.getType('image/png'), u = new Uint8Array(await b.arrayBuffer()); let s = ''; for (const c of u) s += String.fromCharCode(c); return btoa(s); }""")
+            break
+        except Exception as ex:  # small things are written again a moment after the copy
+            if "Clipboard data has changed" not in str(ex):
+                raise
+            pa.wait_for_timeout(300)
+    check(png, "a PNG is on the clipboard")
+    import base64
+    (OUT / "s12wrap_2_clip.png").write_bytes(base64.b64decode(png))
+    print("  picture:", OUT / "s12wrap_2_clip.png", flush=True)
+    pa.mouse.click(1400, 900)
+
+    step("a long text pasted onto the sheet becomes a box that wraps")
+    pa.evaluate("t => navigator.clipboard.writeText(t)", TEXTS["en"])
+    pa.mouse.move(400, 750)
+    pa.keyboard.press("Control+v")
+    pa.wait_for_function("t => Object.keys(VT.app.model.doc.nodes).some(i => VT.app.model.textOf(i) === t)", arg=TEXTS["en"])
+    pid = by_text(pa, TEXTS["en"])
+    check(" ".join(rows(pa, pid)) == TEXTS["en"] and len(rows(pa, pid)) >= 3 and node(pa, pid)["w"] <= LIMIT + 24, f"the pasted box wraps: {node(pa, pid)} {rows(pa, pid)}")
+    pa.keyboard.press("Control+z")
+    pa.wait_for_function("id => !VT.app.model.doc.nodes[id]", arg=pid)
+
     step("right click 「自動サイズに戻す」: no manual width any more, the box measures itself again")
     b = screen_box(pa, nid)
     pa.mouse.click(b["cx"], b["cy"], button="right")
@@ -358,6 +400,20 @@ def sec_manual(s):
     check(not back["fixed"] and back["w"] == auto["w"] and back["h"] == auto["h"] and rows(pa, nid) == auto_rows, f"auto size again: {back}")
     pb.wait_for_function("id => !VT.app.model.doc.nodes[id].fixed", arg=nid)
     check(rows(pb, nid) == auto_rows, "Bob: auto rows too")
+
+    step("a memo of manual size (the same breaking): its editor breaks where it is drawn")
+    memo = pa.evaluate("""t => { const m = VT.Kinds.newNode('memo', 900, 650); m.content.text = t; Object.assign(m.node, { fixed: true, w: 220 });
+        m.node.h = VT.Kinds.get('memo').minHeightAt(m.node, m.content, 220); VT.app.model.apply({ type: 'addNode', content: m.content, node: m.node }); return m.node.id; }""", TEXTS["nl"])
+    mr = rows(pa, memo)
+    check(len(mr) >= 5 and text_inside(pa, memo), f"the memo wraps at its width: {mr}")
+    e = editor_rows(pa, memo)
+    check(e["wrapping"] and e["rows"] == mr, f"its editor: the same rows {e['rows']}")
+    b = screen_box(pa, memo)
+    pa.mouse.dblclick(b["cx"], b["cy"])
+    editing(pa)
+    shot(pa, "2_memo_editing")
+    pa.keyboard.press("Escape")
+    editing(pa, False)
 
 
 # ---------- 3 ----------
@@ -407,7 +463,9 @@ def sec_map(s):
     put_map(page, 700, 450)
     grow(page, ["新しい製品の企画について、関係者みんなで考えたことをまとめる中心のトピック", "<Enter>", "<Tab>",
                 TEXTS["ja"], "<Enter>", "<Enter>", TEXTS["en"], "<Enter>", "<Enter>", TEXTS["url"], "<Tab>",
-                "短い", "<Enter>", "<Enter>", "もう一つの長い子のトピックで、ここも二行以上に折り返すくらいの長さがある", "<Enter>"])
+                "短い", "<Enter>", "<Enter>", "もう一つの長い子のトピックで、ここも二行以上に折り返すくらいの長さがある", "<Enter>", "<Enter>"])
+    type_text(page, TEXTS["nl"])  # editing a topic: Shift+Enter is a line break
+    page.keyboard.press("Enter")
     editing(page, False)
     page.wait_for_function("() => !VT.app.model.anim")
     ids = {k: by_text(page, TEXTS[k]) for k in ("ja", "en", "url")}
@@ -415,6 +473,10 @@ def sec_map(s):
         r, n = rows(page, nid), node(page, nid)
         size = page.evaluate("id => VT.Text.styleOf(VT.app.model.doc.contents[VT.app.model.doc.nodes[id].contentId]).size", nid)
         check(len(r) >= 2 and n["w"] <= 20 * size + 28 and text_inside(page, nid), f"topic {k} ({size} px) wraps within 20 characters' worth: {n} {r}")
+    nlt = by_text(page, TEXTS["nl"])
+    r = rows(page, nlt)
+    nl = TEXTS["nl"].split("\n")
+    check(r[0] == nl[0] and r[-1] == nl[2] and "".join(r[1:-1]) == nl[1] and len(r) >= 4 and text_inside(page, nlt), f"a topic with line breaks: they stay, the long line wraps: {r}")
     short = by_text(page, "短い")
     check(rows(page, short) == ["短い"], "a short topic: one row")
     sh = page.evaluate(SHAPE)
@@ -434,7 +496,30 @@ def sec_map(s):
     shot(page, "4_map_right")
 
 
-SECTIONS = {"1": sec_box, "2": sec_manual, "3": sec_old, "4": sec_map}
+# ---------- 5 ----------
+WIDER = "(() => { const m = CanvasRenderingContext2D.prototype.measureText; CanvasRenderingContext2D.prototype.measureText = function (t) { const r = m.call(this, t); return { width: r.width * 1.04 }; }; })();"
+
+
+def sec_font(s):
+    pa = s.page(*VIEW)
+    url = s.host.sheet_url("wrap5")
+    join(pa, url, "Alice")
+    step("5. Bob's PC measures text 4 % wider (a font a little wider): he draws Alice's boxes with the same number of rows")
+    texts = dict(TEXTS, t15="もう少し長い日本語の文で、十五字", t19="あいうえおかきくけこ、さしすせそたち。")
+    spots = [(260, 160), (720, 160), (1180, 160), (330, 480), (820, 480), (260, 760), (720, 760)]
+    ids = {k: new_box(pa, *xy, texts[k]) for k, xy in zip(texts, spots)}
+    ctx = s.context(viewport={"width": VIEW[0], "height": VIEW[1]})
+    ctx.add_init_script(WIDER)
+    pb = ctx.new_page()
+    join(pb, url, "Bob")
+    pb.wait_for_function("n => Object.keys(VT.app.model.doc.nodes).length === n", arg=len(ids))
+    for k, nid in ids.items():
+        ra, rb = rows(pa, nid), rows(pb, nid)
+        check(len(rb) == len(ra), f"{k}: {len(ra)} rows on both ({rb})")
+    shot(pb, "5_wider_font_bob")
+
+
+SECTIONS = {"1": sec_box, "2": sec_manual, "3": sec_old, "4": sec_map, "5": sec_font}
 
 
 def run():

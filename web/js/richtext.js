@@ -140,7 +140,10 @@ VT.RichText = (function () {
     else if (auto && auto.inner <= auto.max) {
       var nat = 0, aw = Math.max(20, Math.min(auto.max, auto.inner + WRAP.SLACK));
       lines.forEach(function (ln, idx) { nat = Math.max(nat, ln.w + (idx === 0 ? lead || 0 : 0)); });
-      if (nat > aw) maxW = aw;
+      // did the PC that measured the node wrap it? Only then does its stored height hold more rows than the text has without
+      // wrapping. A text that was not wrapped there stays unwrapped here too, even if this PC's font makes it wider than the limit
+      var wasWrapped = auto.room == null || heightOf(lines, st) + T.lineHeight(st.size) * 0.75 <= auto.room;
+      if (nat > aw && wasWrapped) maxW = aw;
     }
     if (auto && !maxW && P.plain && !lead && !force) return null; // nothing to break: drawn exactly as before (plain)
     if (maxW) {
