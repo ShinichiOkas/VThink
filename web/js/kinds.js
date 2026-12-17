@@ -431,7 +431,7 @@ VT.TextRenderers.define('plain', {
 });
 
 // ---------- the base kind: today's box ----------
-function isBox(n) { return VT.Kinds.get(n).name === VT.Kinds.BASE; } // the box itself (or a node of an unknown kind), not a kind made from it
+function isBox(n) { return !!n && n.type !== 'cell' && n.type !== 'row' && n.type !== 'col' && VT.Kinds.get(n).name === VT.Kinds.BASE; } // the box itself (or a node of an unknown kind), not a kind made from it
 VT.Kinds.define('text', {
   label: 'ボックス', createLabel: 'ボックスを作る', creatable: true,
   look: { rx: 6 },

@@ -118,8 +118,9 @@ VT.RichText = (function () {
   //   lead: width reserved at the start of the FIRST line (an in-line badge, badges.js)
   // force: lay out even plain text (innerRects needs the positions); withMarks: split at the inner-node markers (see parse)
   // maxW (a memo of manual size, kinds `wrapWidth`): break the lines at this width (words / CJK characters); implies `force`
-  // maxW may also be an AUTOMATIC wrap {inner, max} (the box, a mind-map topic; wrapOf below): the text is drawn as it is when its
-  // longest line fits `inner` (+ SLACK), else it breaks at min(max, inner + SLACK). Decided from the node's stored width only.
+  // maxW may also be an AUTOMATIC wrap {inner, max} (the box, a mind-map topic; wrapOf below): a node whose text area is wider than
+  // `max` never wraps (an older box: its text on one long line); the others break at min(max, inner + SLACK). Only the node's
+  // stored width decides, never the width this PC's font gives the text.
   function layout(text, st, lead, force, withMarks, maxW) {
     var P = parse(text, withMarks), auto = maxW && typeof maxW === 'object' ? maxW : null;
     if (auto) maxW = null;
@@ -135,12 +136,12 @@ VT.RichText = (function () {
         ln.w += w; ln.size = Math.max(ln.size, size);
       });
     });
-    if (auto) {
-      var nat = 0;
+    if (auto && auto.inner <= auto.max) {
+      var nat = 0, aw = Math.max(20, Math.min(auto.max, auto.inner + WRAP.SLACK));
       lines.forEach(function (ln, idx) { nat = Math.max(nat, ln.w + (idx === 0 ? lead || 0 : 0)); });
-      if (nat > auto.inner + WRAP.SLACK) maxW = Math.max(20, Math.min(auto.max, auto.inner + WRAP.SLACK));
-      else if (P.plain && !lead && !force) return null; // fits: drawn exactly as before (plain)
+      if (nat > aw) maxW = aw;
     }
+    if (auto && !maxW && P.plain && !lead && !force) return null; // nothing to break: drawn exactly as before (plain)
     if (maxW) lines = wrapLines(lines, st, maxW, lead || 0);
     var total = 0, widest = 0;
     lines.forEach(function (ln, idx) {
@@ -151,10 +152,43 @@ VT.RichText = (function () {
     return { lines: lines, w: widest, h: total, maxW: maxW || null }; // maxW: the width it broke at (null = not wrapped)
   }
 
-  // Break every laid-out line at `maxW` (the first one has `lead` less room: the in-line badge). Break units: a Latin word,
-  // a run of blanks, or one character (so Japanese breaks anywhere); closing punctuation never starts a line (it hangs over).
-  // Blanks at a break are dropped. A word wider than the line is cut by characters. Runs keep their style (and inner-node tags).
-  var NO_START = '、。，．,.）)」』】〕］｝〉》！？!?・：；ー々ゝゞぁぃぅぇぉっゃゅょァィゥェォッャュョ';
+  // Break every laid-out line at `maxW` (the first one has `lead` less room: the in-line badge). The places a line may break are
+  // the browser's own (breakPlaces: Japanese between characters but not before 、。）」 or after （「, Latin at blanks and after
+  // hyphens ...), so the drawing breaks where the editor's text area does. Blanks at a break are dropped. A piece wider than the
+  // whole line is cut by characters (CSS overflow-wrap: anywhere). Runs keep their style (and inner-node tags).
+  var NO_START = '、。，．,.）)」』】〕］｝〉》！？!?・：；ー々ゝゞぁぃぅぇぉっゃゅょァィゥェォッャュョ'; // only without a DOM (fallback)
+  var segDiv = null, segCache = new Map(), SEG_MAX = 400;
+  // the pieces of `s` the browser never breaks inside (trailing blanks stay with the piece before them), or null without a DOM.
+  // A text with width 0 puts every piece on a line of its own; the line of each character tells where the pieces end.
+  function breakPlaces(s) {
+    if (segCache.has(s)) { var c = segCache.get(s); segCache.delete(s); segCache.set(s, c); return c; }
+    if (typeof document === 'undefined' || !document.body || !document.createRange) return null;
+    if (!segDiv) {
+      segDiv = document.createElement('div');
+      segDiv.setAttribute('aria-hidden', 'true');
+      segDiv.style.cssText = 'position:fixed;left:-10000px;top:0;visibility:hidden;pointer-events:none;width:0;white-space:pre-wrap;word-break:normal;overflow-wrap:normal;line-break:auto;font-size:14px;line-height:20px;padding:0;border:0';
+    }
+    if (!segDiv.parentNode) document.body.appendChild(segDiv);
+    segDiv.textContent = s;
+    var tn = segDiv.firstChild, r = document.createRange(), out = [], from = 0, top = null;
+    if (!tn) return null;
+    for (var i = 0; i < s.length; i++) {
+      var cc = s.charCodeAt(i);
+      if (cc >= 0xdc00 && cc <= 0xdfff) continue; // the second half of a surrogate pair goes with the first
+      var e = i + 1 < s.length && cc >= 0xd800 && cc <= 0xdbff ? i + 2 : i + 1;
+      r.setStart(tn, i); r.setEnd(tn, e);
+      var rs = r.getClientRects(), y = rs.length ? rs[0].top : top;
+      if (top !== null && y > top + 1 && i > from && !/^[ \t]+$/.test(s.slice(i, e))) { out.push(s.slice(from, i)); from = i; }
+      top = y;
+    }
+    out.push(s.slice(from));
+    segDiv.textContent = '';
+    segCache.set(s, out);
+    if (segCache.size > SEG_MAX) segCache.delete(segCache.keys().next().value);
+    return out;
+  }
+  // a piece -> its characters (a whole emoji / letter with its marks stays one)
+  var graphemes = typeof Intl !== 'undefined' && Intl.Segmenter ? (function (sg) { return function (u) { return Array.from(sg.segment(u), function (x) { return x.segment; }); }; })(new Intl.Segmenter(undefined, { granularity: 'grapheme' })) : function (u) { return Array.from(u); };
   function wrapLines(lines, st, maxW, lead) {
     var out = [];
     lines.forEach(function (ln) {
@@ -166,16 +200,32 @@ VT.RichText = (function () {
         else cur.runs.push({ t: t, size: r.size, bold: r.bold, italic: r.italic, color: r.color, w: w, sizeDiff: r.sizeDiff, inn: r.inn, src: r });
         cur.w += w; cur.size = Math.max(cur.size, r.size);
       }
+      // where pieces end in the whole line (offsets), from the browser; null = the old rule (words / characters, NO_START)
+      var full = ln.runs.map(function (r) { return r.t; }).join(''), places = breakPlaces(full), ends = null;
+      if (places) { ends = {}; var at = 0; places.forEach(function (pc) { at += pc.length; ends[at] = true; }); }
+      var off = 0;
       ln.runs.forEach(function (r) {
         var bold = st.bold || r.bold, italic = st.italic || r.italic;
         var wd = function (s) { return widthOf(s, r.size, bold, italic, st.family); };
-        var units = r.t.match(/[\x21-\x7e]+|[ \t]+|[\s\S]/gu) || [];
-        units.forEach(function (u) {
-          var w = wd(u), blank = /^[ \t]+$/.test(u);
+        var units = [];
+        if (ends) { // cut the run at the piece ends, then each piece into its text and its trailing blanks
+          var from = 0;
+          for (var i = 1; i <= r.t.length; i++) {
+            if (i === r.t.length || ends[off + i]) {
+              var piece = r.t.slice(from, i), m = /^([\s\S]*?)([ \t]*)$/.exec(piece);
+              if (m[1]) units.push({ t: m[1], glue: from === 0 && off > 0 && !ends[off] });
+              if (m[2]) units.push({ t: m[2] });
+              from = i;
+            }
+          }
+        } else (r.t.match(/[\x21-\x7e]+|[ \t]+|[\s\S]/gu) || []).forEach(function (u) { units.push({ t: u, glue: NO_START.indexOf(u) >= 0 }); });
+        off += r.t.length;
+        units.forEach(function (un) {
+          var u = un.t, w = wd(u), blank = /^[ \t]+$/.test(u);
           if (blank) { if (cur.w > 0 && cur.w + w <= avail) put(r, u, w); return; } // a blank that does not fit is dropped (the break)
-          if (cur.w > 0 && cur.w + w > avail && NO_START.indexOf(u) < 0) brk();
-          if (w > avail && u.length > 1) { // a word wider than a whole line: by characters
-            Array.from(u).forEach(function (ch) {
+          if (cur.w > 0 && cur.w + w > avail && !un.glue) brk(); // glue: the rest of a piece cut by a style change, or (no DOM) 、。
+          if (w > avail - cur.w && u.length > 1 && (cur.w === 0 || !un.glue)) { // wider than a whole line: by characters
+            graphemes(u).forEach(function (ch) {
               var cw = wd(ch);
               if (cur.w > 0 && cur.w + cw > avail) brk();
               put(r, ch, cw);
@@ -193,39 +243,40 @@ VT.RichText = (function () {
   // ---- automatic wrapping (a box, a mind-map topic) ----
   // A kind that has its OWN `autoWrap` (the horizontal padding of its text: a number or fn(style); not inherited, so memo / pill /
   // chevron ... stay as they are) wraps long text: a line longer than EM x the font size breaks, and the node grows downwards.
-  // The node's stored width is what the text was measured with, so the drawing decides from it alone (wrapOf): every screen,
-  // the copied picture, the hover zoom and a saved file show the same lines, and an older node (wider, its text on one line)
-  // is drawn as it always was. SLACK: room for a font a little wider on another PC before a line breaks differently; it is also
-  // the least a wrap must save (a text only a little longer than the limit is not wrapped: see measureAuto).
+  // The drawing decides from the node's STORED width alone (wrapOf), never from how wide this PC's font makes the text: every
+  // screen, the copied picture, the hover zoom and a saved file show the same lines, and an older node that is wider than the
+  // limit (its text on one long line) is drawn as it always was. A new node is never wider than the limit (measureAuto).
+  // SLACK: a font a little wider on another PC still breaks at the same places (the text may use that much of the padding).
   var WRAP = { EM: 20, SLACK: 12 };
   function wrapMax(st) { return Math.round(WRAP.EM * st.size); }
   function autoPad(k, st) {
     if (!k || !Object.prototype.hasOwnProperty.call(k, 'autoWrap') || !k.autoWrap) return null;
     return typeof k.autoWrap === 'function' ? k.autoWrap(st) : k.autoWrap;
   }
-  // the width a node's text wraps at: a number (kind `wrapWidth(n)`: a memo of manual size; a box of manual width), an automatic
-  // wrap {inner, max} (see above), or null = never wraps
+  var PARTS = { cell: 1, row: 1, col: 1 }; // the parts of a table resolve to the box kind but draw / edit their own way
+  // the width a node's text wraps at: a number (kind `wrapWidth(n)`: a memo of manual size; a box whose width the user set), an
+  // automatic wrap {inner, max} (see above), or null = never wraps
   function wrapOf(n, st) {
-    var k = n ? VT.Kinds.get(n) : null, w = k && k.wrapWidth ? k.wrapWidth(n) : null;
+    var k = n && !PARTS[n.type] ? VT.Kinds.get(n) : null, w = k && k.wrapWidth ? k.wrapWidth(n) : null;
     if (w > 0) return w;
-    var pad = autoPad(k, st || VT.Text.styleOf(null));
+    st = st || VT.Text.styleOf(null);
+    var pad = autoPad(k, st);
     if (pad == null) return null;
-    if (n.fixed) return Math.max(20, n.w - pad * 2); // a box whose width the user set: wraps at that width
-    return { inner: n.w - pad * 2, max: wrapMax(st || VT.Text.styleOf(null)) };
+    if (n.fixed && k.name === VT.Kinds.BASE) return Math.max(20, n.w - pad * 2); // a box whose width the user set: wraps at that width
+    return { inner: n.w - pad * 2, max: wrapMax(st) };
   }
 
   var rich = {
     // The automatic size of a kind with `autoWrap` (kinds.js measureText): the plain measure while the text is short, else the
-    // text wrapped at the limit. A wrap that would save less than SLACK is not made, so the drawing (layout with wrapOf: the
-    // stored width) breaks exactly where this measure did.
+    // text wrapped at the limit. The width stays within the limit, so the drawing (layout with wrapOf: the stored width) wraps
+    // it too, at the same places.
     measureAuto: function (text, st, content, pad) {
       var T = VT.Text, lead = VT.Badges ? VT.Badges.leadW(content) : 0, M = wrapMax(st), L0 = layout(text, st, lead, true);
       if (L0.w <= M) return rich.measure(text, st, content);
       var L1 = layout(text, st, lead, true, false, M);
-      if (L0.w <= Math.ceil(L1.w) + WRAP.SLACK) return rich.measure(text, st, content);
       return {
         lines: L1.lines.map(function (ln) { return ln.runs.map(function (r) { return r.t; }).join(''); }), wrapped: true,
-        w: Math.max(T.MIN_W, Math.ceil(L1.w) + pad * 2), h: Math.max(T.MIN_H, L1.h + T.PAD_Y * 2), tw: L1.w, th: L1.h
+        w: Math.max(T.MIN_W, Math.min(M, Math.ceil(L1.w)) + pad * 2), h: Math.max(T.MIN_H, L1.h + T.PAD_Y * 2), tw: Math.min(M, L1.w), th: L1.h
       };
     },
     // size of the text wrapped at maxW (no node needed: the least height a memo of manual size may have, kinds minHeightAt)

@@ -102,7 +102,7 @@ html, body {
 /* text editor overlay */
 .editor.standby { opacity: 0; pointer-events: none; }
 /* a node whose text wraps (richtext.js): the text area breaks the lines like the drawing (any character; a word too long for a line is cut) */
-.editor.wrapping { white-space: pre-wrap; word-break: normal; overflow-wrap: anywhere; }
+.editor.wrapping { white-space: pre-wrap; word-break: normal; overflow-wrap: anywhere; line-break: auto; transform-origin: 0 0; }
 .editor {
   position: absolute;
   box-sizing: border-box;

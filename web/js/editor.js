@@ -195,6 +195,7 @@ VT.Editor.prototype.position = function () {
   if (VT.FormatBar) VT.FormatBar.sync(this); // the inline B / I / size / colour bar above a rich-text box (richtext.js)
   if (VT.InnerUI) VT.InnerUI.sync(this); // the 「内部ノードにする」 button under the editor while text is selected (innerui.js)
   this.ta.classList.remove('wrapping'); // set again below for a node whose text wraps
+  this.ta.style.transform = '';
   if (this.edgeId) { this.positionEdge(); return; }
   if (!this.nodeId) return;
   var n = this.app.model.node(this.nodeId);
@@ -273,19 +274,23 @@ VT.Editor.prototype.position = function () {
     } else { ex = Math.max(0, rm.w + 8 - n.w); ey = Math.max(0, rm.h - n.h); }
   }
   var atn = VT.toScreen(cam, { x: n.x - ex / 2, y: n.y - ey / 2 });
+  // wrapping text: the text area is laid out at zoom 1 and scaled (a font scaled with the zoom is not exactly as wide, and the
+  // lines would break elsewhere than in the drawing, which is measured at zoom 1)
+  var k = wrapW ? 1 : cam.k;
   s.left = atn.x + 'px';
   s.top = atn.y + 'px';
-  s.width = ((n.w + ex) * cam.k) + 'px';
-  s.height = ((n.h + ey) * cam.k) + 'px';
-  T.applyTo(this.ta, st, cam.k);
-  s.fontSize = (st.size * cam.k) + 'px';
-  s.lineHeight = (st.lineH * cam.k) + 'px';
+  s.width = ((n.w + ex) * k) + 'px';
+  s.height = ((n.h + ey) * k) + 'px';
+  T.applyTo(this.ta, st, k);
+  s.fontSize = (st.size * k) + 'px';
+  s.lineHeight = (st.lineH * k) + 'px';
   s.color = st.color;
   var lines = wrapLines || this.ta.value.split('\n').length;
-  var padY = Math.max(0, ((n.h + ey) * cam.k - lines * st.lineH * cam.k) / 2 - 2);
-  var padX = wrapW ? Math.max(0, (n.w - wrapW) / 2 * cam.k - 2) : 4 * cam.k; // 2: the border
+  var padY = Math.max(0, ((n.h + ey) * k - lines * st.lineH * k) / 2 - 2);
+  var padX = wrapW ? Math.max(0, (n.w - wrapW) / 2 - 2) : 4 * k; // 2: the border
   s.padding = padY + 'px ' + padX + 'px';
   this.ta.classList.toggle('wrapping', !!wrapW);
+  s.transform = wrapW && cam.k !== 1 ? 'scale(' + cam.k + ')' : '';
 };
 
 VT.Editor.prototype.onInput = function () {
