@@ -105,6 +105,8 @@ VT.Clipboard = (function () {
     rows.grid = nc >= 2 && lens.slice(0, rows.length).every(function (n) { return n === nc; });
     return rows;
   }
+  // A table without any text (a picture copied out of a table, its picture next to it): the picture is what was copied
+  function blank(rows) { return rows.every(function (r) { return r.every(function (c) { return !c; }); }); }
   // The text of a clipboard table that is not a table by the rule: the plain flavour, else the cells (tab / line separated)
   function rowsText(rows, plain) {
     if (plain && plain.trim()) return plain;
@@ -489,7 +491,7 @@ VT.Clipboard = (function () {
         if (raw) { e.preventDefault(); e.stopImmediatePropagation(); C.paste(MARK + raw, pointer); }
       } else if (text && !files && app.groupKinds.pasteText(text)) { // a member of a derived group is selected and takes the text (a list -> a branch of a mind map)
         e.preventDefault(); e.stopImmediatePropagation();
-      } else if ((rows = parseHtmlTable(html, text))) { // from Excel / a page: the HTML table keeps merged cells and line breaks inside cells
+      } else if ((rows = parseHtmlTable(html, text)) && !(files && !text && blank(rows))) { // from Excel / a page: the HTML table keeps merged cells and line breaks inside cells
         e.preventDefault(); e.stopImmediatePropagation();
         if (rows.grid) C.pasteRows(rows, pointer);
         else A.addText(rowsText(rows, text), pointer); // one cell / one column / ragged: text (a URL -> a link node); Excel's picture of the cells is NOT pasted
@@ -707,7 +709,7 @@ VT.Clipboard = (function () {
               var attr = payloadAttr(html), rows = null, raw = null;
               if (attr) { try { raw = new TextDecoder().decode(unb64(attr)); } catch (err) { raw = null; } }
               if (raw) C.paste(MARK + raw, cp);
-              else if ((rows = parseHtmlTable(html, t))) { if (rows.grid) C.pasteRows(rows, cp); else A.addText(rowsText(rows, t), cp); }
+              else if ((rows = parseHtmlTable(html, t)) && !(!t && blank(rows))) { if (rows.grid) C.pasteRows(rows, cp); else A.addText(rowsText(rows, t), cp); }
               else legacy();
             });
           }, function () { legacy(); }).catch(function () { legacy(); });

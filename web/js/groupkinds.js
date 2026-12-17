@@ -191,6 +191,13 @@ VT.installGroupKinds = function (app) {
       var k = GK.of(nodes()[gid]);
       return k && k.add ? k.add(ctx(gid), made, wp, from) : [];
     },
+    // attachments.js: a new box (a pasted / dropped file) at wp, on the sheet unless it goes into a derived group: that of member `under`, else the one at wp
+    place: function (made, wp, under) {
+      var N = nodes(), a = under && GK.around(N, under), gid = a ? a.gid : app.groupAt(wp), k = GK.of(N[gid]);
+      if (!k || !k.add || app.presence.lockedByOther(gid)) return [];
+      made.node.parentId = gid;
+      return k.add(ctx(gid), made, wp, a ? under : undefined);
+    },
     // interaction.js finishLink: a line pulled out of member `id` to the empty place wp of its own derived group -> the new member's id, or null
     pulled: function (id, wp) {
       var a = GK.around(nodes(), id);
@@ -255,7 +262,7 @@ VT.installGroupKinds = function (app) {
       app.requestRender();
       return;
     }
-    var s = selected(); // typing on a selected member writes into it (editor.js standBy)
-    app.editor.standBy(s && s.c.id && s.kind.typeToEdit && !app.sel.edgeIds().length ? s.c.id : null);
+    var s = selected(); // typing on a selected member writes into it (editor.js standBy); a picture / file has no text to write into
+    app.editor.standBy(s && s.c.id && s.kind.typeToEdit && !app.sel.edgeIds().length && !VT.Kinds.get(N[s.c.id]).activate ? s.c.id : null);
   });
 };

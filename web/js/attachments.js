@@ -2,6 +2,7 @@
 //
 // - Drop files on the canvas, paste them (Ctrl+V), or use the toolbar button:
 //   png/jpeg/gif/webp become image nodes, anything else a file node (icon + name + size).
+//   In a mind map they become topics: Ctrl+V = under the selected topic, else (and a drop) at the pointer, like any box (groupkinds.js `place`).
 // - Ctrl+V with plain text makes a text box with that text at the mouse position.
 // - The bytes go to the host (POST /blob?sheet=..., content-addressed by SHA-256) BEFORE
 //   the node is added, so everyone who sees the node can fetch them (GET /blob/<hash>).
@@ -208,8 +209,25 @@ VT.Attach = {
     });
   },
 
+  // The size a new picture of d.w x d.h pixels gets on the sheet: its own ratio, at most MAX_SIDE and 80 % of what is visible;
+  // a tiny one is enlarged until it can be grabbed (24).
+  imageBox: function (d) {
+    var A = VT.Attach, r = VT.app.svg.getBoundingClientRect(), k = VT.app.camera.k || 1;
+    var most = Math.min(A.MAX_SIDE / Math.max(d.w, d.h), 0.8 * r.width / k / d.w, 0.8 * r.height / k / d.h);
+    var s = Math.min(most, Math.max(1, 24 / Math.min(d.w, d.h)));
+    return { w: Math.max(1, Math.round(d.w * s)), h: Math.max(1, Math.round(d.h * s)) };
+  },
+
+  // Why an upload failed, for the user. No answer at all: the host's server is gone (the sheet itself goes on working meanwhile), or something cut the request.
+  uploadError: function (e) {
+    if (!(e instanceof TypeError)) return e.message;
+    return VT.app.status !== 'connected' ? 'VThink のサーバにつながっていません。サーバを起動し、つながってから貼り直してください'
+      : 'サーバへの送信が途中で切れたか、ブラウザに止められました: ' + e.message;
+  },
+
   // Upload the files one after another and add one node per file around `client` (screen point).
-  addFiles: function (files, client) {
+  // under: the topic of a mind map they go under; else the place decides.
+  addFiles: function (files, client, under) {
     var A = VT.Attach, app = VT.app, wp = A.clientToWorld(client), i = 0, off = 0;
     var limitMb = Math.round(A.maxBytes / 1024 / 1024);
     function next() {
@@ -232,26 +250,29 @@ VT.Attach = {
         var kind = d && d.w > 0 && d.h > 0 ? 'image' : 'file';
         var w, h;
         if (kind === 'image') {
-          var s = Math.min(1, A.MAX_SIDE / Math.max(d.w, d.h));
-          w = Math.max(24, Math.round(d.w * s)); h = Math.max(24, Math.round(d.h * s));
+          var box = A.imageBox(d);
+          w = box.w; h = box.h;
         } else {
           var ds = A.defaultFileSize(name, f.type, info.size, !!svgPic); // document page / thumbnail card / one-line row
           w = ds.w; h = ds.h;
         }
         var cid = VT.newId('c'), nid = VT.newId('n');
-        app.history.mark(); // one dropped file = one undo step
-        app.model.apply({
-          type: 'addNode',
+        var made = {
           content: { id: cid, kind: kind, hash: info.hash, name: name, mime: f.type || 'application/octet-stream', size: info.size, w: d ? d.w : 0, h: d ? d.h : 0 },
           node: { id: nid, type: kind, parentId: 'root', contentId: cid, x: Math.round(wp.x - w / 2 + off), y: Math.round(wp.y - h / 2 + off), w: w, h: h }
-        });
+        };
+        var ops = app.groupKinds.place(made, wp, under);
+        if (made.node.tparent) under = made.node.tparent; // the next files: its brothers, not its children
+        app.history.mark(); // one dropped file = one undo step
+        app.model.apply({ type: 'batch', ops: ops.concat([{ type: 'addNode', content: made.content, node: made.node }]) });
+        app.history.mark();
         off += 24;
         app.sel.only('node', nid);
         app.requestRender();
       }, function (e) {
         app.toast(e.message === 'too large'
           ? '「' + name + '」は大きすぎて貼れません（上限 ' + limitMb + ' MB）'
-          : '「' + name + '」を送れませんでした（' + e.message + '）');
+          : '「' + name + '」を送れませんでした（' + A.uploadError(e) + '）');
       });
     }
     return next();
@@ -312,11 +333,12 @@ VT.Attach = {
     });
 
     document.addEventListener('paste', function (e) {
-      if (app.editor.isEditing()) return;
-      var t = e.target;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-      var cd = e.clipboardData;
+      var t = e.target, cd = e.clipboardData;
       if (!cd) return;
+      if (app.editor.isEditing() || (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable))) { // the browser's own paste: it can do nothing with a picture
+        if (!e.defaultPrevented && cd.files && cd.files.length && !cd.getData('text/plain')) app.toast('文字の入力中は画像を貼れません。入力を終えて（Esc）から貼ってください');
+        return;
+      }
       // Excel copies carry a picture of the cells as well: tab-separated text wins over the files
       var tsv = cd.getData('text/plain');
       if (tsv && VT.Table.parseTSV(tsv)) { e.preventDefault(); A.addText(tsv, A.lastClient); return; }
@@ -326,7 +348,13 @@ VT.Attach = {
           if (cd.items[i].kind === 'file') { var f = cd.items[i].getAsFile(); if (f) files.push(f); }
         }
       }
-      if (files.length) { e.preventDefault(); A.addFiles(files, A.lastClient); return; }
+      if (files.length) {
+        e.preventDefault();
+        var s = app.groupKinds.selected(), under = s && s.c.id && s.kind.add ? s.c.id : null; // one topic of a mind map is selected: under it, as a pasted list
+        if (under && app.deniedByLock(under)) return;
+        A.addFiles(files, app.clipboard ? app.clipboard.pointer() : A.lastClient, under);
+        return;
+      }
       var text = cd.getData('text/plain');
       if (text) { e.preventDefault(); A.addText(text, A.lastClient); }
     });
