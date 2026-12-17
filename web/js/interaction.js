@@ -265,7 +265,8 @@ VT.Interaction.prototype.startResize = function (e, h, wp) {
   // An auto-size frame has no stored rectangle yet (its drawn one comes from its children): the drawn one becomes the stored one.
   var autoFix = isFrame && !n.fixed;
   var sdelta = autoFix ? { x: 0, y: 0 } : { x: n.sx == null ? 0 : n.x - n.sx, y: n.sy == null ? 0 : n.y - n.sy };
-  var fixFlag = !!VT.Kinds.get(n).fixedOnResize && !n.fixed; // memo: a drag makes it a manual-size node (fixed)
+  var fo = VT.Kinds.get(n).fixedOnResize; // memo, box: a drag makes it a manual-size node (fixed); true or fn(n)
+  var fixFlag = !isFrame && !!(typeof fo === 'function' ? fo(n) : fo) && !n.fixed;
   this.drag = { nodeId: h.nodeId, corner: h.corner, start: { x: n.x, y: n.y, w: n.w, h: n.h }, sdelta: sdelta, autoFix: autoFix, fixFlag: fixFlag, off: { x: cx - wp.x, y: cy - wp.y }, startScreen: this.screenPt(e), moved: false };
   if (n.imgg && !n.nofollow && VT.ImageGroup) this.drag.kids = VT.ImageGroup.snapshot(app, n); // an image group: the marks on it follow the resize (imagegroup.js)
   app.sel.only('node', h.nodeId);
@@ -749,7 +750,10 @@ VT.Interaction.defineMode('resize', {
     app.presence.release(null, 'resize');
     app.ui.resizeTip = null;
     if (d && d.autoFix && d.moved) app.toast('枠を手動サイズにしました（「枠を自動サイズに戻す」で戻せます）');
-    if (d && d.fixFlag && d.moved) app.toast('メモを手動サイズにしました（右クリック「自動サイズに戻す」で戻せます）');
+    if (d && d.fixFlag && d.moved) {
+      var fk = app.model.node(d.nodeId) && VT.Kinds.get(app.model.node(d.nodeId));
+      app.toast(fk && fk.name === 'memo' ? 'メモを手動サイズにしました（右クリック「自動サイズに戻す」で戻せます）' : '箱の幅を手動にしました。文字はこの幅で折り返します（右クリック「自動サイズに戻す」で戻せます）');
+    }
   },
   cancel: function (d) { // lost the lock to someone else (or the picture is gone): put the size back
     this.app.presence.release(null, 'resize');

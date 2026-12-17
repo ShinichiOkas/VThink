@@ -261,12 +261,12 @@ def run():
             check(inside(rows(pa, memo)), "rows inside after the reload")
             shot(pa, "07_after_reload")
 
-            step("a plain box and a pill are unchanged: a box gets no handles; a pill keeps its own resize (no fixed flag)")
+            step("a plain box: it has handles now (its width can be set: s12_text_wrap), but a click alone sets no fixed flag")
             bx = make(pa, "create", 300, 560)
             pa.keyboard.type("plain box")
             pa.keyboard.press("Enter")
             pa.mouse.click(*[box(pa, bx)[k] for k in ("cx", "cy")])
-            check(corner(pa, bx, "se") is None, "a box has no handles")
+            check(corner(pa, bx, "se") is not None, "a box has corner handles (manual width, s12_text_wrap)")
             check(doc_node(pa, bx)["fixed"] is None, "no fixed flag on a box")
 
             quiet(pa, 400)  # a time.sleep would deliver no page event to the listeners

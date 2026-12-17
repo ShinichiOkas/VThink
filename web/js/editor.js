@@ -194,6 +194,7 @@ VT.Editor.prototype.commitEdge = function () {
 VT.Editor.prototype.position = function () {
   if (VT.FormatBar) VT.FormatBar.sync(this); // the inline B / I / size / colour bar above a rich-text box (richtext.js)
   if (VT.InnerUI) VT.InnerUI.sync(this); // the 「内部ノードにする」 button under the editor while text is selected (innerui.js)
+  this.ta.classList.remove('wrapping'); // set again below for a node whose text wraps
   if (this.edgeId) { this.positionEdge(); return; }
   if (!this.nodeId) return;
   var n = this.app.model.node(this.nodeId);
@@ -261,13 +262,14 @@ VT.Editor.prototype.position = function () {
   s.textAlign = '';
   var st = T.styleOf(this.app.model.doc.contents[n.contentId]); // the box's own font (text styling lives with the content)
   // a rich-text box shows its RAW markup while editing, which is wider / taller than the drawn text: grow the editor around the node
-  var ex = 0, ey = 0, wrapLines = 0;
+  var ex = 0, ey = 0, wrapLines = 0, wrapW = 0;
   if (VT.TextRenderers.of(VT.Kinds.get(n)) === VT.TextRenderers.specs.rich) {
-    var rm = T.measure(this.ta.value, st), wrapW = VT.Kinds.get(n).wrapWidth ? VT.Kinds.get(n).wrapWidth(n) : null;
-    if (wrapW) { // a manual-size memo wraps at its own width: the editor keeps the node width and only grows downwards
-      rm = VT.TextRenderers.specs.rich.measureWrapped(this.ta.value, st, content, wrapW);
-      wrapLines = Math.max(1, Math.round(rm.th / st.lineH));
-      ey = Math.max(0, rm.h - n.h);
+    var rm = T.measure(this.ta.value, st), wrap = VT.RichText.wrapOf(n, st);
+    var L = wrap ? VT.RichText.layout(this.ta.value, st, VT.Badges ? VT.Badges.leadW(content) : 0, true, false, wrap) : null;
+    if (L && L.maxW) { // the text wraps (a long text, a memo / box of manual size): the editor keeps the node width, grows only downwards
+      wrapW = L.maxW; // and its text area is exactly as wide as the drawn lines, so it breaks them at the same places
+      wrapLines = Math.max(1, Math.round(L.h / st.lineH));
+      ey = Math.max(0, Math.max(T.MIN_H, L.h + T.PAD_Y * 2) - n.h);
     } else { ex = Math.max(0, rm.w + 8 - n.w); ey = Math.max(0, rm.h - n.h); }
   }
   var atn = VT.toScreen(cam, { x: n.x - ex / 2, y: n.y - ey / 2 });
@@ -281,7 +283,9 @@ VT.Editor.prototype.position = function () {
   s.color = st.color;
   var lines = wrapLines || this.ta.value.split('\n').length;
   var padY = Math.max(0, ((n.h + ey) * cam.k - lines * st.lineH * cam.k) / 2 - 2);
-  s.padding = padY + 'px ' + (4 * cam.k) + 'px';
+  var padX = wrapW ? Math.max(0, (n.w - wrapW) / 2 * cam.k - 2) : 4 * cam.k; // 2: the border
+  s.padding = padY + 'px ' + padX + 'px';
+  this.ta.classList.toggle('wrapping', !!wrapW);
 };
 
 VT.Editor.prototype.onInput = function () {

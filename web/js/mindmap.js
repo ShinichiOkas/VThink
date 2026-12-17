@@ -41,13 +41,16 @@ VT.Mindmap = (function () {
   }
 
   // a topic: the plain box with padding that follows the text size
+  // (a long text wraps like a box's: autoWrap = this padding, richtext.js)
+  function topicPadX(st) { return st.size >= 16 ? 14 : 10; }
   function topicSize(text, st, content) {
-    var m = K.measureText(K.get('topic'), text, st, content), px = st.size >= 16 ? 14 : 10, py = st.size >= 20 ? 10 : st.size >= 16 ? 7 : 5;
+    var m = K.measureText(K.get('topic'), text, st, content), px = topicPadX(st), py = st.size >= 20 ? 10 : st.size >= 16 ? 7 : 5;
     return { w: Math.max(40, Math.ceil(m.tw) + px * 2), h: Math.ceil(m.th) + py * 2 };
   }
   K.define('topic', {
     label: 'トピック', creatable: false, content: { text: TEXT },
-    measure: function (text, st, n, content) { return topicSize(text, st, content); }
+    measure: function (text, st, n, content) { return topicSize(text, st, content); },
+    autoWrap: topicPadX
   });
 
   // ---------- reading ----------

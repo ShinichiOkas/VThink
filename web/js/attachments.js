@@ -293,7 +293,7 @@ VT.Attach = {
     }
     text = String(text).replace(/\r\n?/g, '\n').replace(/\s+$/, '');
     if (!text.trim()) return null;
-    var m = VT.Text.measure(text);
+    var m = VT.Kinds.get('text').size({ text: text }); // the box's own measure (a long text wraps, richtext.js)
     var cid = VT.newId('c'), nid = VT.newId('n');
     app.history.mark();
     app.model.apply({

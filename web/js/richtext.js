@@ -118,9 +118,12 @@ VT.RichText = (function () {
   //   lead: width reserved at the start of the FIRST line (an in-line badge, badges.js)
   // force: lay out even plain text (innerRects needs the positions); withMarks: split at the inner-node markers (see parse)
   // maxW (a memo of manual size, kinds `wrapWidth`): break the lines at this width (words / CJK characters); implies `force`
+  // maxW may also be an AUTOMATIC wrap {inner, max} (the box, a mind-map topic; wrapOf below): the text is drawn as it is when its
+  // longest line fits `inner` (+ SLACK), else it breaks at min(max, inner + SLACK). Decided from the node's stored width only.
   function layout(text, st, lead, force, withMarks, maxW) {
-    var P = parse(text, withMarks);
-    if (P.plain && !lead && !force && !maxW) return null;
+    var P = parse(text, withMarks), auto = maxW && typeof maxW === 'object' ? maxW : null;
+    if (auto) maxW = null;
+    if (P.plain && !lead && !force && !maxW && !auto) return null;
     var T = VT.Text, lines = [{ runs: [], w: 0, size: 0 }];
     P.runs.forEach(function (r) {
       var size = r.size != null ? r.size : Math.max(6, Math.round(st.size * r.rel)), bold = st.bold || r.b, italic = st.italic || r.i;
@@ -132,6 +135,12 @@ VT.RichText = (function () {
         ln.w += w; ln.size = Math.max(ln.size, size);
       });
     });
+    if (auto) {
+      var nat = 0;
+      lines.forEach(function (ln, idx) { nat = Math.max(nat, ln.w + (idx === 0 ? lead || 0 : 0)); });
+      if (nat > auto.inner + WRAP.SLACK) maxW = Math.max(20, Math.min(auto.max, auto.inner + WRAP.SLACK));
+      else if (P.plain && !lead && !force) return null; // fits: drawn exactly as before (plain)
+    }
     if (maxW) lines = wrapLines(lines, st, maxW, lead || 0);
     var total = 0, widest = 0;
     lines.forEach(function (ln, idx) {
@@ -139,7 +148,7 @@ VT.RichText = (function () {
       ln.h = T.lineHeight(ln.size || st.size);
       total += ln.h; widest = Math.max(widest, ln.w);
     });
-    return { lines: lines, w: widest, h: total };
+    return { lines: lines, w: widest, h: total, maxW: maxW || null }; // maxW: the width it broke at (null = not wrapped)
   }
 
   // Break every laid-out line at `maxW` (the first one has `lead` less room: the in-line badge). Break units: a Latin word,
@@ -181,13 +190,44 @@ VT.RichText = (function () {
     return out;
   }
 
-  // the width a node's text wraps at (kind `wrapWidth(n)`, memo of manual size) or null = never wraps
-  function wrapOf(n) {
-    var k = n && n.type ? VT.Kinds.get(n) : null, w = k && k.wrapWidth ? k.wrapWidth(n) : null;
-    return w > 0 ? w : null;
+  // ---- automatic wrapping (a box, a mind-map topic) ----
+  // A kind that has its OWN `autoWrap` (the horizontal padding of its text: a number or fn(style); not inherited, so memo / pill /
+  // chevron ... stay as they are) wraps long text: a line longer than EM x the font size breaks, and the node grows downwards.
+  // The node's stored width is what the text was measured with, so the drawing decides from it alone (wrapOf): every screen,
+  // the copied picture, the hover zoom and a saved file show the same lines, and an older node (wider, its text on one line)
+  // is drawn as it always was. SLACK: room for a font a little wider on another PC before a line breaks differently; it is also
+  // the least a wrap must save (a text only a little longer than the limit is not wrapped: see measureAuto).
+  var WRAP = { EM: 20, SLACK: 12 };
+  function wrapMax(st) { return Math.round(WRAP.EM * st.size); }
+  function autoPad(k, st) {
+    if (!k || !Object.prototype.hasOwnProperty.call(k, 'autoWrap') || !k.autoWrap) return null;
+    return typeof k.autoWrap === 'function' ? k.autoWrap(st) : k.autoWrap;
+  }
+  // the width a node's text wraps at: a number (kind `wrapWidth(n)`: a memo of manual size; a box of manual width), an automatic
+  // wrap {inner, max} (see above), or null = never wraps
+  function wrapOf(n, st) {
+    var k = n ? VT.Kinds.get(n) : null, w = k && k.wrapWidth ? k.wrapWidth(n) : null;
+    if (w > 0) return w;
+    var pad = autoPad(k, st || VT.Text.styleOf(null));
+    if (pad == null) return null;
+    if (n.fixed) return Math.max(20, n.w - pad * 2); // a box whose width the user set: wraps at that width
+    return { inner: n.w - pad * 2, max: wrapMax(st || VT.Text.styleOf(null)) };
   }
 
   var rich = {
+    // The automatic size of a kind with `autoWrap` (kinds.js measureText): the plain measure while the text is short, else the
+    // text wrapped at the limit. A wrap that would save less than SLACK is not made, so the drawing (layout with wrapOf: the
+    // stored width) breaks exactly where this measure did.
+    measureAuto: function (text, st, content, pad) {
+      var T = VT.Text, lead = VT.Badges ? VT.Badges.leadW(content) : 0, M = wrapMax(st), L0 = layout(text, st, lead, true);
+      if (L0.w <= M) return rich.measure(text, st, content);
+      var L1 = layout(text, st, lead, true, false, M);
+      if (L0.w <= Math.ceil(L1.w) + WRAP.SLACK) return rich.measure(text, st, content);
+      return {
+        lines: L1.lines.map(function (ln) { return ln.runs.map(function (r) { return r.t; }).join(''); }), wrapped: true,
+        w: Math.max(T.MIN_W, Math.ceil(L1.w) + pad * 2), h: Math.max(T.MIN_H, L1.h + T.PAD_Y * 2), tw: L1.w, th: L1.h
+      };
+    },
     // size of the text wrapped at maxW (no node needed: the least height a memo of manual size may have, kinds minHeightAt)
     measureWrapped: function (text, st, content, maxW) {
       var T = VT.Text, lead = VT.Badges ? VT.Badges.leadW(content) : 0, L = layout(text, st, lead, true, false, maxW);
@@ -207,7 +247,7 @@ VT.RichText = (function () {
       };
     },
     layout: function (view, label, text, n, st, content) {
-      var lead = VT.Badges ? VT.Badges.leadW(content) : 0, L = layout(text, st, lead, false, false, wrapOf(n));
+      var lead = VT.Badges ? VT.Badges.leadW(content) : 0, L = layout(text, st, lead, false, false, wrapOf(n, st));
       if (!L) { VT.TextRenderers.specs.plain.layout(view, label, VT.Inner.strip(text), n, st, content); return; }
       while (label.firstChild) label.removeChild(label.firstChild);
       label.style.whiteSpace = 'pre';
@@ -236,7 +276,7 @@ VT.RichText = (function () {
     innerRects: function (text, st, n, content) {
       var out = {}, lead = VT.Badges ? VT.Badges.leadW(content) : 0;
       if (!VT.Inner.split(text).marks.length) return out;
-      var L = layout(text, st, lead, true, true, wrapOf(n)), y = (n.h - L.h) / 2;
+      var L = layout(text, st, lead, true, true, wrapOf(n, st)), y = (n.h - L.h) / 2;
       L.lines.forEach(function (ln, idx) {
         var x = (n.w - ln.w) / 2 + (idx === 0 ? lead || 0 : 0), got = {};
         ln.runs.forEach(function (r) {
@@ -255,7 +295,7 @@ VT.RichText = (function () {
     leadAt: function (text, st, n, content) {
       var lead = VT.Badges ? VT.Badges.leadW(content) : 0;
       if (!lead) return null;
-      var L = layout(text, st, lead, false, false, wrapOf(n));
+      var L = layout(text, st, lead, false, false, wrapOf(n, st));
       return { x: (n.w - L.lines[0].w) / 2, y: (n.h - L.h) / 2 + L.lines[0].h / 2 };
     }
   };
@@ -270,7 +310,8 @@ VT.RichText = (function () {
   var plain = VT.TextRenderers.specs.plain, plainLayout = plain.layout;
   plain.layout = function (view, label) { label.style.whiteSpace = ''; label.removeAttributeNS('http://www.w3.org/XML/1998/namespace', 'space'); plainLayout.apply(this, arguments); };
 
-  return { parse: parse, strip: strip, textWidth: widthOf, COLORS: COLORS, safeColor: safeColor, rich: rich, layout: layout };
+  return { parse: parse, strip: strip, textWidth: widthOf, COLORS: COLORS, safeColor: safeColor, rich: rich, layout: layout,
+    wrapOf: wrapOf, autoPad: autoPad, WRAP: WRAP };
 })();
 
 // ================================================================== the format bar (inline B / I / size / colour)

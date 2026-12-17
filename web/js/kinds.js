@@ -177,8 +177,10 @@ VT.Kinds = {
 
   // H0 (milestone K2): size of `text` as the kind's TEXT RENDERER measures it (plain lines, or rich runs).
   // content = the node's content (a renderer may read keys like the badge from it).
+  // A kind with its own `autoWrap` (the box, a mind-map topic) wraps a long text at a set width (richtext.js measureAuto).
   measureText: function (kind, text, st, content) {
-    return VT.TextRenderers.of(kind).measure(text, st, content);
+    var r = VT.TextRenderers.of(kind), pad = r.measureAuto && VT.RichText ? VT.RichText.autoPad(kind, st) : null;
+    return pad != null ? r.measureAuto(text, st, content, pad) : r.measure(text, st, content);
   },
 
   // H0: node decorators = small extra drawings every non-composite node may get after its face (the attached
@@ -244,6 +246,7 @@ VT.Resize = {
     var lim = { min: VT.Kinds.minSizeOf(n, content), max: max || { w: this.MAX_SIDE, h: this.MAX_SIDE } };
     // minHeightAt(n, content, w): the least height at a given width (memo: the wrapped text must fit)
     if (k.minHeightAt) lim.minHAt = function (w) { return k.minHeightAt(n, content, w); };
+    if (k.heightFollowsText && k.heightFollowsText(n)) lim.exactH = true; // a box of manual width: its height is its text's
     return lim;
   },
 
@@ -284,7 +287,7 @@ VT.Resize = {
     if (!keepAspect) {
       w = Math.min(max.w, Math.max(min.w, w));
       var minH = lim.minHAt ? Math.min(max.h, Math.max(min.h, lim.minHAt(Math.round(w)))) : min.h;
-      h = Math.min(max.h, Math.max(minH, h));
+      h = lim.exactH && lim.minHAt ? minH : Math.min(max.h, Math.max(minH, h));
     } else {
       var k = Math.max(w / start.w, h / start.h);
       var kmin = Math.max(min.w / start.w, min.h / start.h), kmax = Math.min(max.w / start.w, max.h / start.h);
@@ -428,6 +431,7 @@ VT.TextRenderers.define('plain', {
 });
 
 // ---------- the base kind: today's box ----------
+function isBox(n) { return VT.Kinds.get(n).name === VT.Kinds.BASE; } // the box itself (or a node of an unknown kind), not a kind made from it
 VT.Kinds.define('text', {
   label: 'ボックス', createLabel: 'ボックスを作る', creatable: true,
   look: { rx: 6 },
@@ -438,8 +442,27 @@ VT.Kinds.define('text', {
   // the body text is drawn / measured by the kind's TEXT RENDERER (VT.TextRenderers: 'plain' here, 'rich' in richtext.js)
   textRenderer: 'plain',
   badgeable: true,   // may carry an attached badge (badges.js)
-  measure: function (text, st, n, content) { return VT.Kinds.measureText(this, text, st, content); },
+  measure: function (text, st, n, content) {
+    if (n && n.fixed && isBox(n)) { // a box whose width the user set keeps it; its height is the text wrapped at that width
+      var m = VT.TextRenderers.of(this).measureWrapped(text, st, content, Math.max(20, n.w - VT.Text.PAD_X * 2));
+      return { w: n.w, h: m.h };
+    }
+    return VT.Kinds.measureText(this, text, st, content);
+  },
   size: function (content) { return this.measure(content.text, VT.Text.styleOf(content), null, content); },
+  // Long text wraps (richtext.js): a line longer than 20 characters' worth breaks and the box grows downwards. Own property only:
+  // the kinds made from the box (memo, pill, chevron ...) do not inherit it (a mind-map topic has its own).
+  autoWrap: function () { return VT.Text.PAD_X; },
+  // The width of a box can be set by hand (corner handles): n.fixed, the text wraps at that width and the height follows the
+  // text; right click 「自動サイズに戻す」 (menus.js) goes back. Only the box itself (these hooks are inherited, hence the checks).
+  resizable: function (n) { return isBox(n); },
+  fixedOnResize: function (n) { return isBox(n); },
+  heightFollowsText: function (n) { return isBox(n); },
+  minHeightAt: function (n, content, w) {
+    if (!isBox(n)) return null;
+    var st = VT.Text.styleOf(content), r = VT.TextRenderers.of(VT.Kinds.get(n));
+    return r.measureWrapped ? Math.ceil(r.measureWrapped(content ? content.text || '' : '', st, content, Math.max(20, w - VT.Text.PAD_X * 2)).h) : null;
+  },
   enterCommits: function () { return true; },
   fieldAt: function () { return 'text'; },
   editor: null,

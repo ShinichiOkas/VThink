@@ -18,6 +18,23 @@ var VT = window.VT || (window.VT = {});
 (function () {
   var K = VT.Kinds, XHTML = 'http://www.w3.org/1999/xhtml';
 
+  // 「自動サイズに戻す」 of a node of manual size (n.fixed: a memo, a box whose width was set): right after "枠線"
+  function autoSizeItem(ctx, items, id) {
+    var app = ctx.app, n = app.model.node(id);
+    if (!n || !n.fixed) return;
+    var why = ctx.lockReason([id]), at = -1;
+    items.forEach(function (it, i) { if (it.key === 'border') at = i; });
+    items.splice(at >= 0 ? at + 1 : items.length, 0, ctx.gate(why, { key: 'memo-auto', label: '自動サイズに戻す', action: function () {
+      var cur = app.model.node(id);
+      if (!cur) return;
+      var sp = K.sizeFor(Object.assign({}, cur, { fixed: null }), app.model.doc.contents[cur.contentId] || {}) || {}; // re-measured around its centre
+      app.model.apply({ type: 'updateNode', id: id, patch: Object.assign({ fixed: null }, sp) });
+      app.requestRender();
+    } }));
+  }
+  // the box itself (badges.js keeps this hook when it adds its own)
+  K.extend('text', { menu: function (ctx, items, id) { var n = ctx.app.model.node(id); if (n && K.get(n).name === K.BASE) autoSizeItem(ctx, items, id); } });
+
   // ---------- memo ----------
   var MEMO_MIN_W = 120, MEMO_MIN_H = 84;
   K.define('memo', {
@@ -43,19 +60,7 @@ var VT = window.VT || (window.VT = {});
       var m = VT.TextRenderers.specs.rich.measureWrapped(content.text || '', st, content, Math.max(20, n.w - VT.Text.PAD_X * 2));
       return { w: 0, h: Math.ceil(m.h) };
     },
-    menu: function (ctx, items, id) {
-      var app = ctx.app, n = app.model.node(id);
-      if (!n || !n.fixed) return;
-      var why = ctx.lockReason([id]), at = -1;
-      items.forEach(function (it, i) { if (it.key === 'border') at = i; });
-      items.splice(at >= 0 ? at + 1 : items.length, 0, ctx.gate(why, { key: 'memo-auto', label: '自動サイズに戻す', action: function () {
-        var cur = app.model.node(id);
-        if (!cur) return;
-        var sp = K.sizeFor(Object.assign({}, cur, { fixed: null }), app.model.doc.contents[cur.contentId] || {}) || {}; // re-measured around its centre
-        app.model.apply({ type: 'updateNode', id: id, patch: Object.assign({ fixed: null }, sp) });
-        app.requestRender();
-      } }));
-    },
+    menu: function (ctx, items, id) { autoSizeItem(ctx, items, id); },
     // the folded corner (bottom right); the shadow is CSS (.k-memo .box)
     render: function (view, g, n) {
       K.face(view, g, n.w + 'x' + n.h, function (f) {

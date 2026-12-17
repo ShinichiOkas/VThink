@@ -208,12 +208,15 @@ VT.Badges = (function () {
     return g(why, { key: 'badge', label: b ? 'バッジ: ' + b.text : 'バッジを付ける', submenu: sub });
   }
   // right after the "枠線" item of the box menu
+  var boxMenu = VT.Kinds.specs.text.menu; // the box's own hook (nodekinds.js: 「自動サイズに戻す」) stays, after the badge
   VT.Kinds.extend('text', { menu: function (ctx, items, id) {
     var k = VT.Kinds.get(ctx.app.model.node(id));
-    if (!k.badgeable) return;
-    var at = -1;
-    items.forEach(function (it, i) { if (it.key === 'border') at = i; });
-    items.splice(at >= 0 ? at + 1 : items.length, 0, menuItem(ctx, id));
+    if (k.badgeable) {
+      var at = -1;
+      items.forEach(function (it, i) { if (it.key === 'border') at = i; });
+      items.splice(at >= 0 ? at + 1 : items.length, 0, menuItem(ctx, id));
+    }
+    if (boxMenu) boxMenu.apply(this, arguments);
   } });
 
   // the same item for SEVERAL selected boxes (multi-selection menu): one preset / the dialog / clear, in ONE undo step
