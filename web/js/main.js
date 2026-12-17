@@ -77,6 +77,7 @@ var VT = window.VT || (window.VT = {});
 
   var toastTimer = 0;
   app.toast = function (msg) {
+    if (VT.ViewOnly.hushed()) return; // a write was just refused: no 「…しました」
     var t = document.getElementById('toast');
     t.textContent = msg;
     t.style.display = 'block';

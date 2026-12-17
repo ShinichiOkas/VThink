@@ -20,6 +20,7 @@ VT.History = function (model) {
     trackedOrigins: new Set([VT.LOCAL]),
     captureTimeout: 2147483647 // steps are split by mark(), not by time
   });
+  this.mayWrite = null; // function () -> bool: false = nothing may be written now (viewonly.js)
   this.heldBy = null;   // function (test(id) -> bool) -> the lock of someone else on an id passing test, or null
   this.refused = null;  // why the last undo / redo did not run (null = it ran, or there was nothing to do)
 };
@@ -47,6 +48,7 @@ VT.History.prototype.redo = function () { return this.step('redo'); };
 VT.History.prototype.step = function (which) {
   var um = this.um;
   this.refused = null;
+  if (this.mayWrite && !this.mayWrite()) return false;
   for (;;) {
     var stack = um[which + 'Stack'];
     if (!stack.length) return false;

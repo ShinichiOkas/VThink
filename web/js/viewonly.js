@@ -12,10 +12,11 @@ var VT = window.VT || (window.VT = {});
 VT.ViewOnly = (function () {
   var FIRST_MS = 2000;  // a page just opened is given this long before it says 未接続 (no red flash on every load)
   var PROBE_MS = 3000, SILENT_MS = 5000; // nothing heard for PROBE_MS: ask; no answer to that for SILENT_MS: the server is stuck
-  var app = null, open = false, shown = 'first', refocus = null;
+  var app = null, open = false, hush = false, shown = 'first', refocus = null;
   var V = {};
 
   V.canEdit = function () { return open; };
+  V.hushed = function () { return hush; }; // app.toast (main.js) says nothing now
 
   // ---------- 1. the mouth of input ----------
   // parts that are not the drawing: the name dialog of a page just opened, the notice that the sharing is over
@@ -60,7 +61,7 @@ VT.ViewOnly = (function () {
   });
 
   // ---------- 2. the mouth of writes ----------
-  var told = false, hush = false;
+  var told = false;
   function refuse() { // something that began earlier (an upload, a dialog) wanted to write: say it once each time the server is away
     if (!told && shown === 'offline') { told = true; app.toast('サーバーにつながっていないため、変更できませんでした'); }
     if (hush) return;
@@ -68,11 +69,9 @@ VT.ViewOnly = (function () {
     setTimeout(function () { hush = false; }, 0);
   }
   function guardWrites() {
-    var toast = app.toast;
-    app.toast = function (msg) { if (!hush) toast(msg); };
-    var ydoc = app.ydoc, transact = ydoc.transact, step = app.history.step;
+    var ydoc = app.ydoc, transact = ydoc.transact;
     ydoc.transact = function () { if (!open) { refuse(); return undefined; } return transact.apply(ydoc, arguments); };
-    app.history.step = function () { this.refused = null; if (!open) { refuse(); return false; } return step.apply(this, arguments); };
+    app.history.mayWrite = function () { if (!open) refuse(); return open; };
   }
 
   // ---------- going away and coming back ----------
@@ -115,9 +114,11 @@ VT.ViewOnly = (function () {
   // 33 s; here: after PROBE_MS of silence the own presence is sent again, which the server sends back to everyone on the sheet, me too.
   // Nothing at all within SILENT_MS of that: the connection is closed and made again. Counted from the question, not from the last
   // message: the timers of a page in the background are slowed down, and there a long silence says nothing.
-  var asked = 0;
+  var asked = 0, ticked = 0;
   function watch() {
     var p = app.provider, now = Date.now();
+    if (now - ticked > 2500) asked = 0; // this timer came late (a page in the background, a PC that slept): ask again
+    ticked = now;
     if (!p.wsconnected || !p.ws) { asked = 0; return; }
     if (asked && p.wsLastMessageReceived >= asked) asked = 0;
     if (asked) {
