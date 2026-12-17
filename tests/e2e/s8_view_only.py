@@ -5,7 +5,7 @@ The server process is really killed and started again (same port, same data fold
   2. The server dies while a text is being typed: what was typed stays, the editor closes, the chip is red 未接続, a notice on the sheet.
   3. Every way in (keys, mouse, menus, palette, toolbar, paste, drop, a late write) changes nothing and shows no message after message.
   4. Pan (right drag, middle drag, Space + drag) and zoom (wheel) work; a right click opens no menu; Esc puts a pan back.
-  5. The server comes back: no reload, the notice goes, the last text reaches the others, editing and Ctrl+Z work.
+  5. The server comes back: no reload, the notice goes, the last text is on the server, editing and Ctrl+Z work.
   6. It dies in the middle of a drag / a resize / a half-drawn polygon / a pan / a dialog being filled in: nothing half-done stays.
   7. It dies in the middle of a Japanese conversion: the text so far stays. Keys typed on while it is away and after it is back
      overwrite nothing (a topic of a mind map is selected).
@@ -252,8 +252,12 @@ def run():
             back(pa)
             back(pb)
             check(not pa.locator("#offline-note").is_visible() and not pa.evaluate("document.body.classList.contains('view-only')"), "the notice and the limits are gone, without a reload")
-            wait_text(pb, kept)
-            check(True, f"the text typed just before the cut reached Bob: {kept}")
+            pe = ctx().new_page()  # someone who was not there before: what this page shows comes from the server
+            watch_errors(pe, "Eve")
+            join(pe, host.sheet_url("view"), "Eve")
+            wait_text(pe, kept)
+            check(True, f"the text typed just before the cut is on the server: {kept}")
+            pe.close()
             make_box(pa, 900, 600, "after")
             wait_text(pb, "after")
             pa.keyboard.press("Control+z")

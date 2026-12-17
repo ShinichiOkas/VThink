@@ -1,8 +1,9 @@
 """Presence after a reconnect, and how a peer's name / colour reach the toolbar (web/js/presence.js, web/js/main.js; C-3, C-10, C-13).
 
 Alice and Bob on the host's page.
-  1. Bob is editing a box (his lock). The host server restarts; both pages reconnect by themselves -> Alice sees Bob's lock and his
-     chip again within a few seconds (they used to stay hidden until Bob's next presence renewal, 15 s or more).
+  1. Bob is editing a box (his lock). The host server restarts; both pages reconnect by themselves -> Alice sees Bob's chip again
+     within a few seconds, and his lock when he edits again (they used to stay hidden until Bob's next presence renewal, 15 s or
+     more). The cut closed his editor (view only, s8_view_only.py): the lock from before does not come back.
   2. A peer's name and colour are shown in the shape the page uses: at most 24 characters, a #rrggbb colour (else the default grey).
   3. Bob only moves his pointer -> Alice's toolbar chips are not rebuilt (same elements); a new name -> they are.
 
@@ -59,7 +60,7 @@ def run():
             pa.keyboard.press("Enter")
             wait_text(pb, "idea")
 
-            step("Bob edits the box; the host restarts; Alice sees Bob's lock and chip again within a few seconds")
+            step("Bob edits the box; the host restarts; Alice sees Bob's chip and his next lock within a few seconds")
             pb.mouse.dblclick(400, 300)
             wait_editor(pb)
             pa.wait_for_function("Array.from(document.querySelectorAll('#layer-locks .lock-label')).some(t => t.textContent.indexOf('Bob') === 0)", timeout=10000)
@@ -72,15 +73,18 @@ def run():
             pa.wait_for_function("VT.app.status === 'connected'", timeout=60000)
             pb.wait_for_function("VT.app.status === 'connected'", timeout=60000)
             t0 = time.time()
-            check(pb.locator("#editor").is_visible(), "Bob is still editing")
+            pa.wait_for_function("document.querySelectorAll('#people .chip').length === 2", timeout=6000)
+            check(True, "Alice's toolbar has Bob's chip again")
+            check(not pb.locator("#editor").is_visible() and not any("Bob" in x for x in lock_labels(pa)), "the cut closed Bob's editor; no lock is left over")
+            pb.wait_for_function("VT.app.canEdit()", timeout=10000)
+            pb.mouse.dblclick(400, 300)
+            wait_editor(pb)
             try:
                 pa.wait_for_function("Array.from(document.querySelectorAll('#layer-locks .lock-label')).some(t => t.textContent.indexOf('Bob') === 0)", timeout=6000)
                 seen = True
             except Exception:
                 seen = False
-            check(seen, f"Alice sees Bob's lock again {time.time() - t0:.1f} s after both reconnected (labels: {lock_labels(pa)})")
-            pa.wait_for_function("document.querySelectorAll('#people .chip').length === 2", timeout=6000)
-            check(True, "Alice's toolbar has Bob's chip again")
+            check(seen, f"Alice sees Bob's lock {time.time() - t0:.1f} s after both reconnected (labels: {lock_labels(pa)})")
             shot(pa, "01_after_restart")
             pb.keyboard.press("Escape")
 
