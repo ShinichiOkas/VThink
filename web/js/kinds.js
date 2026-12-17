@@ -21,8 +21,11 @@
 //   fit(n, content, style) -> {w, h}  minimum size for the content (resizable kinds: grow only)
 //   resizable  true -> 4 corner handles (VT.Resize below);  keepAspect  (pictures) ratio kept unless Shift;
 //              minSize(n, content) / maxSize(n, content) -> {w, h}
-//              fixedOnResize  a drag marks the node manual-size (n.fixed; memo);  fitWhen(n)  `fit` applies only then
+//              fixedOnResize  true | fn(n): a drag marks the node manual-size (n.fixed; memo, box);  fitWhen(n)  `fit` applies only then
 //              wrapWidth(n) -> px | null  the text wraps at this width (richtext.js);  minHeightAt(n, content, w)  least height at width w
+//              heightFollowsText(n)  a resize drag sets only the width, the height is minHeightAt (box of manual width)
+//   autoWrap   (OWN property only, not inherited) the text's horizontal padding (px or fn(style)): a long text wraps at 20
+//              characters' worth (richtext.js measureAuto / wrapOf). The box and the mind-map topic have it
 //              rzOutset  screen px the corner handles stand OUTSIDE the box corners (polygon: a vertex handle may sit on a corner)
 //   render(view, g, n, model, ui, cam)  draws the kind's face inside the node's <g> (after the base box)
 //   ownLabel   true -> the base centered label is not drawn (the kind draws its own text)

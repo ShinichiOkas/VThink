@@ -266,7 +266,7 @@ def drag_corner(page, nid, corner, dx, dy):
 
 
 def sec_manual(s):
-    pa, pb = s.page(*VIEW), s.page(*VIEW)
+    pa, pb = s.page(*VIEW, permissions=["clipboard-read", "clipboard-write"]), s.page(*VIEW)
     url = s.host.sheet_url("wrap2")
     join(pa, url, "Alice")
     join(pb, url, "Bob")
@@ -327,6 +327,28 @@ def sec_manual(s):
     check(node(pa, nid)["h"] == len(rows(pa, nid)) * 18 + 18, "Ctrl+Y: wider again, height = rows")
     got = pa.evaluate("([id, f]) => { const s = VT.ClipImage.snapshot(VT.app, {[id]: true}, {}); return (new Function('return ' + f))()(s.root); }", [nid, ROWS_IN])
     check(got == rows(pa, nid), "the copied picture: the same rows")
+
+    step("Ctrl+C / Ctrl+V and Ctrl+D (an avatar) keep the manual width and the rows")
+    m4, r4 = node(pa, nid), rows(pa, nid)
+    pa.mouse.click(1400, 900)
+    b = screen_box(pa, nid)
+    pa.mouse.click(b["cx"], b["cy"])
+    count = pa.evaluate("() => Object.keys(VT.app.model.doc.nodes).length")
+    pa.keyboard.press("Control+c")
+    pa.wait_for_timeout(300)
+    pa.mouse.move(300, 700)
+    pa.keyboard.press("Control+v")
+    pa.wait_for_function("n => Object.keys(VT.app.model.doc.nodes).length === n + 1", arg=count)
+    pa.mouse.click(b["cx"], b["cy"])
+    pa.keyboard.press("Control+d")
+    pa.wait_for_function("n => Object.keys(VT.app.model.doc.nodes).length === n + 2", arg=count)
+    for other in pa.evaluate("id => Object.keys(VT.app.model.doc.nodes).filter(i => i !== id)", nid):
+        o = node(pa, other)
+        check(o["fixed"] and o["w"] == m4["w"] and o["h"] == m4["h"] and rows(pa, other) == r4, f"the copy keeps the manual width and rows: {o}")
+    pa.keyboard.press("Control+z")
+    pa.keyboard.press("Control+z")
+    pa.wait_for_function("n => Object.keys(VT.app.model.doc.nodes).length === n", arg=count)
+    pa.mouse.click(1400, 900)
 
     step("right click 「自動サイズに戻す」: no manual width any more, the box measures itself again")
     b = screen_box(pa, nid)

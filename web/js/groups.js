@@ -438,6 +438,7 @@ VT.installGroups = function (app) {
     if (!n || !VT.Kinds.can(n, 'avatar')) return null; // no avatars of groups / tables (3.3): kind flag `avatar`
     var nid = VT.newId('n');
     var node = { id: nid, type: n.type, parentId: parentId || n.parent || 'root', contentId: n.contentId, x: n.x + dx, y: n.y + dy, w: n.w, h: n.h };
+    if (n.fixed) node.fixed = true; // a memo / box of manual size: its avatar has the same size and wraps the same
     if (node.parentId === n.parent && app.groupKinds) Object.assign(node, app.groupKinds.twin(id)); // its place in a derived group
     app.model.apply({ type: 'addNode', node: node });
     return nid;
