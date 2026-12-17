@@ -164,5 +164,5 @@ VT.ClipImage = (function () {
     return bl.arrayBuffer().then(function (buf) { return b64bytes(new Uint8Array(buf)); });
   }
 
-  return { snapshot: snapshot, rasterize: rasterize, blobToBase64: blobToBase64, SCALE: SCALE, MAX_SIDE: MAX_SIDE, MAX_PIXELS: MAX_PIXELS, MARGIN: MARGIN };
+  return { snapshot: snapshot, rasterize: rasterize, blobToBase64: blobToBase64, STRIP: STRIP, SCALE: SCALE, MAX_SIDE: MAX_SIDE, MAX_PIXELS: MAX_PIXELS, MARGIN: MARGIN };
 })();
