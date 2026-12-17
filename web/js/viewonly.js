@@ -60,13 +60,16 @@ VT.ViewOnly = (function () {
   });
 
   // ---------- 2. the mouth of writes ----------
-  var told = false;
+  var told = false, hush = false;
   function refuse() { // something that began earlier (an upload, a dialog) wanted to write: say it once each time the server is away
-    if (told || shown !== 'offline') return;
-    told = true;
-    app.toast('サーバーにつながっていないため、変更できませんでした');
+    if (!told && shown === 'offline') { told = true; app.toast('サーバーにつながっていないため、変更できませんでした'); }
+    if (hush) return;
+    hush = true; // what asked for the write does not know it was refused: its 「…しました」 right after would be wrong
+    setTimeout(function () { hush = false; }, 0);
   }
   function guardWrites() {
+    var toast = app.toast;
+    app.toast = function (msg) { if (!hush) toast(msg); };
     var ydoc = app.ydoc, transact = ydoc.transact, step = app.history.step;
     ydoc.transact = function () { if (!open) { refuse(); return undefined; } return transact.apply(ydoc, arguments); };
     app.history.step = function () { this.refused = null; if (!open) { refuse(); return false; } return step.apply(this, arguments); };
