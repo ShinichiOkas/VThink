@@ -138,7 +138,8 @@ html, body {
 .toolbar .sheet { color: #555; }
 .toolbar .status { padding: 1px 8px; border-radius: 10px; font-size: 12px; background: #eee; color: #555; }
 .toolbar .status.connected { background: #e3f5ea; color: #1d7a45; }
-.toolbar .status.disconnected { background: #fde8e8; color: #b42318; }
+.toolbar .status.disconnected { background: #d92d20; color: #fff; font-weight: 700; }
+.toolbar .status.disconnected::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 50%; background: #fff; }
 .toolbar .people { display: flex; gap: 4px; }
 .toolbar .chip { color: #fff; border-radius: 10px; padding: 1px 8px; font-size: 12px; }
 .toolbar .chip.me { cursor: pointer; }
@@ -162,6 +163,25 @@ html, body {
   pointer-events: none;
   z-index: 20;
 }
+
+/* ---------- view only while the server is out of reach (web/js/viewonly.js) ---------- */
+.offline-note {
+  position: absolute; top: 48px; left: 50%; transform: translateX(-50%); z-index: 19; pointer-events: none; white-space: nowrap;
+  background: #fff; color: #b42318; border: 1px solid #d92d20; border-radius: 6px; padding: 5px 14px; font-size: 13px; font-weight: 600;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+.offline-note span { font-weight: 400; color: #666; }
+.offline-note.nudge { animation: offline-nudge 0.35s; }
+@keyframes offline-nudge { 25% { margin-left: -8px; } 75% { margin-left: 8px; } }
+body.has-banner .offline-note { top: 84px; }
+body.view-only .toast { top: 88px; }
+/* what floats over the sheet (bars, menus, dialogs being filled in) waits out of sight and comes back as it was; new parts too */
+body.view-only > *:not(#canvas):not(#toolbar):not(#stale-banner):not(#toast):not(#offline-note):not(#name-dialog):not(#guest-overlay):not(.tool-palette) { visibility: hidden !important; }
+body.view-only .tool-palette { opacity: 0.4; }
+body.view-only .toolbar button, body.view-only .toolbar #people { opacity: 0.45; }
+body.view-only .tool-palette *, body.view-only .toolbar button, body.view-only .toolbar .chip.me { cursor: not-allowed; }
+body.view-only #canvas:not(.space):not(.panning) :not(.dv-body):not(.dv-body *) { cursor: default; }
+body.view-only #canvas .handle, body.view-only #canvas .edge-band { visibility: hidden; }
 
 .modal {
   position: absolute;

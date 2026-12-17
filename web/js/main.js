@@ -107,7 +107,7 @@ var VT = window.VT || (window.VT = {});
   app.newEdgeRoute = function () { var v = ysettings.get('newEdgeRoute'); return v === 'ortho' || v === 'curve' ? v : 'straight'; };
   app.setNewEdgeRoute = function (v) {
     v = v === 'ortho' || v === 'curve' ? v : 'straight';
-    ysettings.set('newEdgeRoute', v); // transaction origin null: not tracked by Ctrl+Z
+    app.ydoc.transact(function () { ysettings.set('newEdgeRoute', v); }); // transaction origin null: not tracked by Ctrl+Z
     app.toast(ROUTE_NOTE[v]);
   };
 
@@ -160,10 +160,10 @@ var VT = window.VT || (window.VT = {});
   var elPeople = document.getElementById('people');
   document.getElementById('sheet-name').textContent = sheet;
   var peopleKey = null;
+  var connection = 'first'; // what the page says about the server: 'first' (just opened) | 'on' | 'offline' (viewonly.js)
   function renderToolbar() {
-    var label = { connected: '接続中', connecting: '接続しています…', disconnected: '切断（再接続を試みています）' }[app.status] || app.status;
-    elStatus.textContent = label;
-    elStatus.className = 'status ' + app.status;
+    elStatus.textContent = { on: '接続中', offline: '未接続', first: '読み込み中…' }[connection];
+    elStatus.className = 'status ' + { on: 'connected', offline: 'disconnected', first: 'first' }[connection];
     var list = [];
     if (app.user) list.push({ name: app.user.name, color: app.user.color, me: true });
     for (var i = 0; i < app.ui.peers.length; i++) list.push(app.ui.peers[i]);
@@ -181,6 +181,7 @@ var VT = window.VT || (window.VT = {});
       elPeople.appendChild(chip);
     }
   }
+  app.onConnection = function (c) { connection = c; renderToolbar(); };
   app.onPresence = function () { renderToolbar(); app.requestRenderSoon(); };
 
   app.provider.on('status', function (ev) {
@@ -191,6 +192,8 @@ var VT = window.VT || (window.VT = {});
   app.provider.on('sync', function (isSynced) {
     if (isSynced && !app.synced) { app.synced = true; app.requestRender(); }
   });
+
+  VT.ViewOnly.attach(app); // no editing while the server is out of reach
 
   // ---------- who am I: ask the name once, remember it ----------
   var dlg = document.getElementById('name-dialog');

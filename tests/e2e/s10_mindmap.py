@@ -700,8 +700,10 @@ def sec_together(s):
     for p in (a, b):
         p.evaluate("() => VT.app.sel.clear()")
     swap = """([x, y]) => { const N = VT.app.model.doc.nodes, f = t => Object.keys(N).find(i => VT.app.model.textOf(i) === t); VT.app.model.apply({ type: 'updateNode', id: f(x), patch: { tparent: f(y) } }); VT.app.requestRender(); }"""
+    # an edit made just before the cut, not sent yet: the app itself lets nobody edit while it is cut off (s8_view_only.py)
+    unsent = """([x, y]) => { const N = VT.app.model.doc.nodes, f = t => Object.keys(N).find(i => VT.app.model.textOf(i) === t); VT.app.model.ynodes.get(f(x)).set('tparent', f(y)); }"""
     a.evaluate("() => VT.app.provider.disconnect()")
-    a.evaluate(swap, ["市場", "技術"])
+    a.evaluate(unsent, ["市場", "技術"])
     b.evaluate(swap, ["技術", "市場"])
     b.wait_for_timeout(500)
     ta, tb = tree(a), tree(b)

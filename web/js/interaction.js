@@ -545,8 +545,7 @@ VT.Interaction.prototype.onKeyDown = function (e) {
   if (mod && e.code === 'KeyD') { e.preventDefault(); if (e.shiftKey) app.unlinkSelection(); else app.avatarSelection(); return; }
   if (e.code === 'Space') {
     e.preventDefault();
-    this.spaceDown = true;
-    this.svg.classList.add('space');
+    this.holdSpace();
   } else if (e.key === 'Delete') {
     // Backspace is deliberately ignored: after Enter commits text the box stays
     // selected, and a reflex Backspace must not wipe the whole box.
@@ -613,6 +612,12 @@ VT.Interaction.prototype.dropAnchor = function (targetId, wp) {
     if (d <= tol && d < bestD) { best = as[i]; bestD = d; }
   }
   return best;
+};
+
+// Space held down: a left drag pans (until the key is let go).
+VT.Interaction.prototype.holdSpace = function () {
+  this.spaceDown = true;
+  this.svg.classList.add('space');
 };
 
 VT.Interaction.prototype.onKeyUp = function (e) {

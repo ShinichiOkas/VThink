@@ -26,7 +26,7 @@
 <div id="toolbar" class="toolbar">
   <span class="title">VThink</span>
   <span class="sheet">シート: <b id="sheet-name"></b></span>
-  <span id="status" class="status connecting">接続しています…</span>
+  <span id="status" class="status first">読み込み中…</span>
   <span id="build-badge" class="build-badge" title="ビルド情報（クリックでコピー）">v? · ? · ?</span>
   <span id="people" class="people"></span>
   <button id="btn-clear" type="button">クリア</button>
@@ -42,6 +42,7 @@
   <button type="button" data-layout="grid" title="格子に並べる">グリッド</button>
 </div>
 <div id="stale-banner" class="stale-banner" style="display:none"><span id="stale-text"></span><button id="stale-reload" type="button">再読み込み</button></div>
+<div id="offline-note" class="offline-note" style="display:none">サーバーにつながっていません。見るだけできます<span>（スクロールと拡大／縮小だけ。つながれば自動で戻ります）</span></div>
 <div id="toast" class="toast" style="display:none"></div>
 <div id="name-dialog" class="modal" style="display:none">
   <form id="name-form" class="modal-box">
@@ -52,6 +53,7 @@
   </form>
 </div>
 <script src="/vendor/yjs.js"></script>
+<script src="/js/viewonly.js"></script>
 <script src="/js/util.js"></script>
 <script src="/js/model.js"></script>
 <script src="/js/entity.js"></script>

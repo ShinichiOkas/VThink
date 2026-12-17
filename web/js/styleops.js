@@ -184,7 +184,7 @@ VT.installStyleOps = function (app) {
     all.forEach(function (p) { if (p.kind === snap.kind && p.name === name) id = p.id; }); // the same name replaces
     if (!id) id = VT.newId('st');
     var order = id && ystyles.get(id) ? ystyles.get(id).order : Date.now();
-    ystyles.set(id, { id: id, name: name, kind: snap.kind, a: snap.a, order: order });
+    app.ydoc.transact(function () { ystyles.set(id, { id: id, name: name, kind: snap.kind, a: snap.a, order: order }); });
     noteLookColors(snap);
     app.toast('スタイル「' + name + '」を保存しました（シートの全員が使えます）');
     return id;
@@ -192,7 +192,7 @@ VT.installStyleOps = function (app) {
   function deleteStyle(id) {
     var p = ystyles.get(id);
     if (!p) return;
-    ystyles.delete(id);
+    app.ydoc.transact(function () { ystyles.delete(id); });
     app.toast('スタイル「' + p.name + '」を削除しました');
   }
   function applyStyle(p) {

@@ -55,16 +55,6 @@ VT.Editor.prototype.closeIfGone = function (op) {
 
 VT.Editor.prototype.isEditing = function () { return this.nodeId !== null || !!this.edgeId; };
 
-// Editing while the connection is down works (the text goes out when it comes back), but nobody's lock is seen then: if
-// someone else changes the same text meanwhile, only one side's text stays. Say so when the editing starts (review C-4,
-// decided: tell it on entering the editor, nothing more).
-VT.Editor.prototype.warnOffline = function () {
-  var app = this.app;
-  if (app.synced && app.status && app.status !== 'connected') {
-    app.toast('接続が切れています。書いた文字はつながったときに送ります（同じ所をほかの人も書き換えていたら、片方だけが残ります）');
-  }
-};
-
 // field: which content key to edit (a class node has 'text' = name, 'props', 'ops'); default the main text
 // opts: now = take the focus at once: keys pressed right after this land in the editor (a key made the box);
 //       replace = start empty: what is typed replaces the text (it comes back when nothing was typed)
@@ -80,7 +70,6 @@ VT.Editor.prototype.begin = function (nodeId, isNew, field, opts) {
   if (kind.activate) { kind.activate(this.app, nodeId, field); return; } // picture / file: open / download
   if (this.app.deniedByLock(nodeId)) return; // someone else is moving/editing it
   this.app.presence.acquire(nodeId, 'edit');
-  this.warnOffline();
   this.nodeId = nodeId;
   this.isNew = !!isNew;
   this.field = field && VT.Kinds.fieldsOf(n).indexOf(field) >= 0 && !kind.composite ? field : 'text';
@@ -152,7 +141,6 @@ VT.Editor.prototype.beginEdge = function (edgeId) {
   if (!e) return;
   if (this.app.deniedByLock(edgeId)) return; // someone else is editing this label
   this.app.presence.acquire(edgeId, 'edit');
-  this.warnOffline();
   this.edgeId = edgeId;
   this.app.ui.editingEdgeId = edgeId;
   this.app.sel.only('edge', edgeId);

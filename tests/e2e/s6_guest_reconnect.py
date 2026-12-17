@@ -3,7 +3,7 @@
 Alice = host, Bob = guest through the share URL (--share-bind 127.0.0.1, like s6_invite). Bob reaches the share listener through a
 small TCP relay in this test, so the test can cut Bob off (every connection dropped, new ones closed at once) and let him back in.
   1. Bob is cut off for a while (the state checks fail, the sync is down) -> no "over" overlay;
-     the status says it is reconnecting. Back online -> Bob draws and Alice sees it.
+     the status says 未接続. Back online -> Bob draws and Alice sees it.
   2. Bob is cut off while Alice removes him -> when Bob is back, he is told he was removed (the reason, not "cannot connect").
   3. Once the overlay is up, the page stops asking the host for the state.
 
@@ -141,7 +141,7 @@ def run():
             share_url = start_via_ui(pa)
             pa.click("#share-close-on")
 
-            step("Bob is cut off for a while: no 'over' overlay, the status says reconnecting; back again he keeps working")
+            step("Bob is cut off for a while: no 'over' overlay, the status says not connected; back again he keeps working")
             sp = int(re.match(r"http://[^:/]+:(\d+)/", share_url).group(1))
             relay = Relay(sp)
             relays.append(relay)
@@ -156,11 +156,11 @@ def run():
             time.sleep(12)  # four state checks (every 3 s) fail in a row while the sync is down
             check(not pb.locator("#guest-overlay").is_visible(), "no 'over' overlay while the host is only out of reach")
             st_text = pb.inner_text("#status")
-            check(pb.evaluate("VT.app.status") != "connected" and ("再接続" in st_text or "接続しています" in st_text), f"the status says it is (re)connecting: {st_text}")
+            check(pb.evaluate("VT.app.status") != "connected" and st_text == "未接続", f"the status says it is not connected: {st_text}")
             check("届きません" in pb.inner_text("#guest-badge"), f"the guest tag says the host is out of reach: {pb.inner_text('#guest-badge')}")
             shot(pb, "01_cut_off")
             relay.mend()
-            wait_status(pb, "connected", timeout=60000)
+            pb.wait_for_function("VT.app.canEdit()", timeout=60000)
             add_box(pb, 800, 500, "back again")
             wait_text(pa, "back again", timeout=30000)
             check(True, "Bob's box drawn after coming back reaches Alice")
